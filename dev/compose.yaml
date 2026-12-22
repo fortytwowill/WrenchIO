@@ -1,0 +1,58 @@
+# Local backend for the new web app: unmodified Atlas API plus Postgres and MinIO.
+# Ports avoid the sibling projects' dev stacks.
+name: atlas-dev
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: atlas
+      POSTGRES_USER: atlas
+      POSTGRES_PASSWORD: atlas-dev-only
+    ports: ["127.0.0.1:5440:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atlas", "-d", "atlas"]
+      interval: 2s
+      retries: 30
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: atlasminio
+      MINIO_ROOT_PASSWORD: atlas-dev-only
+    ports: ["127.0.0.1:9010:9000"]
+    volumes: [files:/data]
+  api:
+    image: intelloop/atlas-cmms-backend
+    depends_on:
+      db: { condition: service_healthy }
+      minio: { condition: service_started }
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      DB_URL: db/atlas
+      DB_USER: atlas
+      DB_PWD: atlas-dev-only
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?create dev/.env, see web/README.md}
+      PUBLIC_API_URL: http://localhost:5190/api
+      PUBLIC_FRONT_URL: http://localhost:5190
+      STORAGE_TYPE: minio
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_BUCKET: atlas-bucket
+      MINIO_ACCESS_KEY: atlasminio
+      MINIO_SECRET_KEY: atlas-dev-only
+      PUBLIC_MINIO_ENDPOINT: http://localhost:9010
+      ENABLE_EMAIL_NOTIFICATIONS: "false"
+      INVITATION_VIA_EMAIL: "false"
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+      SMTP_USER: dev
+      SMTP_PWD: dev
+      SMTP_FROM: dev@localhost
+      MAIL_RECIPIENTS: ""
+      SPRING_PROFILES_ACTIVE: ""
+      OAUTH2_PROVIDER: ""
+      OAUTH2_CLIENT_ID: ""
+      OAUTH2_CLIENT_SECRET: ""
+volumes:
+  db:
+  files:

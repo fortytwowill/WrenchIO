@@ -1,0 +1,42 @@
+/* Touch and phone rules carried over from Waycheck. */
+html,
+body {
+  overscroll-behavior-y: contain;
+}
+
+@media (pointer: coarse) {
+  .mantine-Button-root:not([data-size^="compact"]),
+  .mantine-ActionIcon-root,
+  .mantine-Input-input {
+    min-height: 44px;
+  }
+  .mantine-ActionIcon-root {
+    min-width: 44px;
+  }
+  /* 16px inputs stop iOS from zooming on focus. */
+  .mantine-Input-input,
+  .mantine-Textarea-input {
+    font-size: 16px;
+  }
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tabbar-link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 60px;
+  color: var(--mantine-color-dimmed);
+  text-decoration: none;
+  font-size: var(--mantine-font-size-xs);
+}
+.tabbar-link[aria-current="page"] {
+  color: var(--mantine-primary-color-light-color);
+  font-weight: 600;
+}

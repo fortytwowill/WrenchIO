@@ -1,0 +1,63 @@
+const en = {
+  nav: "Analytics",
+  title: "Analytics",
+  range: { d30: "30 days", d90: "90 days", d365: "12 months" },
+  sections: {
+    workOrders: "Work orders",
+    byStatus: "Open work by status",
+    byPriority: "Open work by priority",
+    completion: "Completion",
+    downtime: "Downtime",
+    age: "Open work age",
+  },
+  stats: {
+    open: "Open",
+    inProgress: "In progress",
+    onHold: "On hold",
+    overdue: "Overdue now",
+    completed: "Completed",
+    avgCycleTime: "Average time to complete",
+    mtta: "Average time to first response",
+    compliance: "Completed on time",
+    downtime: "Total downtime",
+    availability: "Availability",
+    downtimeEvents: "Downtime events",
+    openCount: "Open work orders",
+    avgAge: "Average age",
+  },
+  priority: { none: "No priority", low: "Low", medium: "Medium", high: "High" },
+  unit: { days: "{{value}} days", hours: "{{value}} h", percent: "{{value}} %" },
+};
+
+const fr: typeof en = {
+  nav: "Analyses",
+  title: "Analyses",
+  range: { d30: "30 jours", d90: "90 jours", d365: "12 mois" },
+  sections: {
+    workOrders: "Ordres de travail",
+    byStatus: "Travail ouvert par statut",
+    byPriority: "Travail ouvert par priorité",
+    completion: "Achèvement",
+    downtime: "Arrêts",
+    age: "Âge du travail ouvert",
+  },
+  stats: {
+    open: "Ouverts",
+    inProgress: "En cours",
+    onHold: "En attente",
+    overdue: "En retard maintenant",
+    completed: "Terminés",
+    avgCycleTime: "Délai moyen de réalisation",
+    mtta: "Délai moyen de première réponse",
+    compliance: "Terminés à temps",
+    downtime: "Arrêt total",
+    availability: "Disponibilité",
+    downtimeEvents: "Événements d'arrêt",
+    openCount: "Ordres de travail ouverts",
+    avgAge: "Âge moyen",
+  },
+  priority: { none: "Sans priorité", low: "Basse", medium: "Moyenne", high: "Haute" },
+  unit: { days: "{{value}} jours", hours: "{{value}} h", percent: "{{value}} %" },
+};
+
+export default { en, fr };

@@ -1,0 +1,24 @@
+import { ClipboardList } from "lucide-react";
+import type { ModuleDef } from "../../app/modules";
+import { PermissionEntity } from "../../models/owns/role";
+import WorkOrderDetail from "./WorkOrderDetail";
+import WorkOrderList from "./WorkOrderList";
+
+const workOrders: ModuleDef = {
+  routes: [
+    { path: "/work-orders", element: <WorkOrderList /> },
+    { path: "/work-orders/:id", element: <WorkOrderDetail /> },
+  ],
+  nav: [
+    {
+      to: "/work-orders",
+      labelKey: "work-orders:nav",
+      icon: ClipboardList,
+      permission: PermissionEntity.WORK_ORDERS,
+      order: 10,
+      mobileTab: true,
+    },
+  ],
+};
+
+export default workOrders;

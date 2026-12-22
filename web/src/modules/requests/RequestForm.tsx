@@ -1,0 +1,78 @@
+import { Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useSave } from "../../api/hooks";
+import { EntitySelect } from "../../components/EntitySelect";
+import { FormModal } from "../../components/FormModal";
+import { FilePicker } from "../../components/Files";
+import type Request from "../../models/owns/request";
+import type { Priority } from "../../models/owns/workOrder";
+import { carryRequestFields, dateInput, PRIORITIES, toRequestBody, type RequestFormValues } from "./lib";
+
+/** Mount it only while open: its state starts from `request` on each mount. */
+export default function RequestForm({ request, onClose }: { request?: Request; onClose: () => void }) {
+  const { t } = useTranslation("requests");
+  const save = useSave<Record<string, unknown>, Request>("requests");
+  const [v, setV] = useState<RequestFormValues>(() => ({
+    title: request?.title ?? "",
+    description: request?.description ?? "",
+    priority: request?.priority ?? "NONE",
+    asset: request?.asset?.id ?? null,
+    location: request?.location?.id ?? null,
+    primaryUser: request?.primaryUser?.id ?? null,
+    team: request?.team?.id ?? null,
+    category: request?.category?.id ?? null,
+    dueDate: dateInput(request?.dueDate),
+    files: request?.files ?? [],
+    image: request?.image ? [request.image] : [],
+  }));
+  const set = <K extends keyof RequestFormValues>(key: K, value: RequestFormValues[K]) =>
+    setV((prev) => ({ ...prev, [key]: value }));
+
+  const body = toRequestBody(v);
+
+  return (
+    <FormModal
+      opened
+      onClose={onClose}
+      title={request ? t("dialogs.editTitle") : t("dialogs.newTitle")}
+      onSubmit={async () => {
+        if (request) await save.mutateAsync({ id: request.id, values: { ...carryRequestFields(request), ...body } });
+        else await save.mutateAsync({ values: body });
+      }}
+    >
+      <TextInput label={t("fields.title")} required value={v.title} onChange={(e) => set("title", e.currentTarget.value)} />
+      <Textarea
+        label={t("fields.description")}
+        autosize
+        minRows={2}
+        value={v.description}
+        onChange={(e) => set("description", e.currentTarget.value)}
+      />
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Select
+          label={t("fields.priority")}
+          allowDeselect={false}
+          data={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`) }))}
+          value={v.priority}
+          onChange={(p) => set("priority", (p ?? "NONE") as Priority)}
+        />
+        <TextInput
+          label={t("fields.dueDate")}
+          type="date"
+          value={v.dueDate}
+          onChange={(e) => set("dueDate", e.currentTarget.value)}
+        />
+        <EntitySelect kind="asset" label={t("fields.asset")} value={v.asset} onChange={(id) => set("asset", id)} />
+        <EntitySelect kind="location" label={t("fields.location")} value={v.location} onChange={(id) => set("location", id)} />
+        <EntitySelect kind="user" label={t("fields.primaryUser")} value={v.primaryUser} onChange={(id) => set("primaryUser", id)} />
+        <EntitySelect kind="team" label={t("fields.team")} value={v.team} onChange={(id) => set("team", id)} />
+        <EntitySelect kind="workOrderCategory" label={t("fields.category")} value={v.category} onChange={(id) => set("category", id)} />
+      </SimpleGrid>
+      <Stack gap="xs">
+        <FilePicker type="IMAGE" value={v.image} onChange={(files) => set("image", files.slice(-1))} />
+        <FilePicker value={v.files} onChange={(files) => set("files", files)} />
+      </Stack>
+    </FormModal>
+  );
+}

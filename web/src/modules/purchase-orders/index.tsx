@@ -1,0 +1,24 @@
+import { ShoppingCart } from "lucide-react";
+import type { ModuleDef } from "../../app/modules";
+import { PermissionEntity } from "../../models/owns/role";
+import PurchaseOrderNew from "./PurchaseOrderNew";
+import PurchaseOrderPage from "./PurchaseOrderPage";
+import PurchaseOrdersPage from "./PurchaseOrdersPage";
+
+const purchaseOrders: ModuleDef = {
+  routes: [
+    { path: "/purchase-orders", element: <PurchaseOrdersPage /> },
+    { path: "/purchase-orders/new", element: <PurchaseOrderNew /> },
+    { path: "/purchase-orders/:id", element: <PurchaseOrderPage /> },
+  ],
+  nav: [
+    {
+      to: "/purchase-orders",
+      labelKey: "purchase-orders:nav",
+      icon: ShoppingCart,
+      permission: PermissionEntity.PURCHASE_ORDERS,
+      order: 70,
+    },
+  ],
+};
+export default purchaseOrders;
