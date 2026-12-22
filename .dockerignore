@@ -1,0 +1,12 @@
+.git
+node_modules
+dist
+.env
+.env.*
+**/._*
+.DS_Store
+docs
+tests
+test-results
+playwright-report
+backups

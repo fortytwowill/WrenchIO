@@ -1,0 +1,212 @@
+import { and, eq } from "drizzle-orm";
+import { APIError } from "better-auth/api";
+import { fromNodeHeaders } from "better-auth/node";
+import { type Request, type Response, Router } from "express";
+import { z } from "zod";
+import { config } from "../config.ts";
+import { auth, ssoProviderId } from "../auth/auth.ts";
+import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
+import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
+import { limitAnonymous, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
+import { startSession } from "../auth/session.ts";
+import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
+import { actor } from "../lib/context.ts";
+import { sendMail } from "../lib/emails.ts";
+import { Language } from "../lib/enums.ts";
+import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
+import { body, intParam, ok } from "../lib/http.ts";
+import { resetLimit, tryConsume } from "../lib/rate-limit.ts";
+import { localeOf, t } from "../i18n/index.ts";
+import { deleteAccount, findByEmail, mailTokenOwner } from "../services/accounts.ts";
+import { ldapAuthenticate } from "../services/ldap.ts";
+import { appUrl, saveMailToken, signUp } from "../services/signup.ts";
+import { userDtoById } from "../services/users.ts";
+
+export const publicRouter = Router();
+export const router = Router();
+
+publicRouter.get("/auth/providers", (_req, res) => {
+  res.json({ sso: ssoProviderId ?? null, ldap: Boolean(config.LDAP_URL) });
+});
+
+const optionalText = z.string().nullish();
+const signupBody = z.object({
+  email: z.string().trim().pipe(z.email()),
+  password: z.string().min(1),
+  firstName: z.string().trim().min(1),
+  lastName: z.string().trim().min(1),
+  phone: z.string().default(""),
+  role: z.object({ id: z.coerce.number().int() }).nullish(),
+  invitationToken: optionalText,
+  companyName: optionalText,
+  employeesCount: z.coerce.number().int().min(0).default(0),
+  // The web app sends its locale ("EN-CA"); Java's enum only knows the language.
+  language: z.preprocess(
+    (v) => (typeof v === "string" && !(Language as readonly string[]).includes(v) ? v.split(/[-_]/)[0]!.toUpperCase() : v),
+    z.enum(Language).nullish(),
+  ),
+  timeZone: optionalText,
+  utmParams: z
+    .object({
+      utm_source: optionalText,
+      utm_medium: optionalText,
+      utm_campaign: optionalText,
+      utm_term: optionalText,
+      utm_content: optionalText,
+      gclid: optionalText,
+      fbclid: optionalText,
+      referrer: optionalText,
+    })
+    .nullish(),
+});
+
+publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
+  const made = await signUp(body(req, signupBody), localeOf(req));
+  if (!made.enabled) {
+    res.json({ success: true, message: t(localeOf(req), "accounts.checkMailbox"), user: null, refreshToken: null });
+    return;
+  }
+  await startSession(req, res, made.authUserId);
+  res.json({ success: true, message: "OK", user: await userDtoById(made.userId), refreshToken: null });
+});
+
+publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
+  const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
+  const key = input.username.toLowerCase();
+  if (!tryConsume("login", key)) throw new HttpError(429, "errors.tooManyRequests");
+  const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
+  if (local && local.ssoProvider !== "LDAP") {
+    // A local account typed into the LDAP form signs in with its own password.
+    const [person] = await db.select().from(ownUser).where(eq(ownUser.id, local.id));
+    if (!person || !(await verifyPassword(input.password, person.password))) throw new HttpError(403, "accounts.invalidCredentials");
+    await startSession(req, res, person.authUserId);
+  } else {
+    await startSession(req, res, await ldapAuthenticate(input.username, input.password));
+  }
+  resetLimit("login", key);
+  res.json(ok());
+});
+
+const linkToken = (req: Request) => (typeof req.query.token === "string" ? req.query.token : "");
+
+publicRouter.get("/auth/activate-account", limitAnonymous, async (req, res) => {
+  const person = await mailTokenOwner(linkToken(req));
+  if (!person) return res.redirect(302, `${appUrl}/account/register`);
+  await db.transaction(async (tx) => {
+    await tx.update(ownUser).set({ enabled: true, enabledInSubscription: true }).where(eq(ownUser.id, person.id));
+    await tx.delete(verificationToken).where(eq(verificationToken.userId, person.id));
+  });
+  res.redirect(302, `${appUrl}/account/login?email=${encodeURIComponent(person.email)}`);
+});
+
+publicRouter.get("/auth/delete-account-confirm", limitAnonymous, async (req, res) => {
+  const person = await mailTokenOwner(linkToken(req));
+  if (!person) return res.redirect(302, `${appUrl}/account/register`);
+  await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
+  await deleteAccount(person);
+  res.redirect(302, `${appUrl}/account/deleted`);
+});
+
+/** The address comes as ?email=, JSON, or the form the old web page posted. */
+async function emailParam(req: Request): Promise<string> {
+  const sent: unknown = req.body;
+  let value: unknown = req.query.email ?? (sent && typeof sent === "object" && "email" in sent ? sent.email : undefined);
+  const type = req.get("content-type") ?? "";
+  if (value === undefined && /multipart\/form-data|x-www-form-urlencoded/.test(type)) {
+    if (!(Number(req.get("content-length")) <= 4096)) throw badRequest("errors.invalidField", { field: "email" });
+    const raw = Buffer.concat(await Array.fromAsync(req as AsyncIterable<Buffer>));
+    const form = await new Response(raw, { headers: { "content-type": type } }).formData();
+    value = form.get("email");
+  }
+  if (typeof value !== "string" || !value.trim()) throw badRequest("errors.invalidField", { field: "email" });
+  return value.trim().toLowerCase();
+}
+
+async function requestReset(req: Request, res: Response): Promise<void> {
+  const email = await emailParam(req);
+  if (!tryConsume("resetPassword", email)) throw new HttpError(429, "errors.tooManyRequests");
+  if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
+  // The reply is the same whether or not the address exists.
+  await auth.api
+    .requestPasswordReset({ body: { email, redirectTo: `${appUrl}/account/reset-password` }, headers: fromNodeHeaders(req.headers) })
+    .catch((error: unknown) => {
+      if (!(error instanceof APIError)) console.error(error);
+    });
+  res.json(ok(t(localeOf(req), "accounts.resetSent")));
+}
+publicRouter.get("/auth/resetpwd", limitAnonymous, requestReset);
+publicRouter.post("/auth/resetpwd", limitAnonymous, requestReset);
+
+router.get("/auth/me", async (_req, res) => {
+  res.json(await userDtoById(actor().id));
+});
+
+router.post("/auth/updatepwd", async (req, res) => {
+  const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }));
+  assertValidPassword(input.newPassword);
+  const person = actor().user;
+  if (!(await verifyPassword(input.oldPassword, person.password))) throw new HttpError(406, "accounts.invalidCredentials");
+  await setPassword(person, await hashPassword(input.newPassword));
+  // Every session ended above; this browser gets a new one.
+  if (!req.get("x-api-key")) await startSession(req, res, person.authUserId);
+  res.json(ok());
+});
+
+router.post("/auth/logout-all", async (_req, res) => {
+  await endSessions(actor().user);
+  res.json(ok("Logged out from all devices successfully"));
+});
+
+router.get("/auth/switch-account", requireClient, async (req, res) => {
+  const targetId = intParam(req);
+  const me = actor().id;
+  const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
+  // A super account switches to its children; a child switches back to its parent.
+  const [superId, childId] = supervises.length ? [me, targetId] : [targetId, me];
+  const [relation] = await db
+    .select({ id: superAccountRelation.id })
+    .from(superAccountRelation)
+    .where(and(eq(superAccountRelation.superUserId, superId), eq(superAccountRelation.childUserId, childId)));
+  if (!relation) throw forbidden();
+  const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
+  if (!target?.enabled) throw forbidden();
+  await startSession(req, res, target.authUserId);
+  res.json(ok());
+});
+
+router.post("/auth/delete-account-request", async (_req, res) => {
+  if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
+  const me = actor();
+  const token = crypto.randomUUID();
+  await saveMailToken(token, me.id);
+  await sendMail({
+    to: [me.email],
+    subjectKey: "email.deleteAccountSubject",
+    template: "delete-account",
+    params: {
+      deleteConfirmLink: `${appUrl}/api/auth/delete-account-confirm?token=${token}`,
+      ownsCompany: me.ownsCompany,
+      companyName: me.company.name ?? "",
+    },
+    locale: me.locale,
+  });
+  res.json(ok("Account deletion link sent successfully"));
+});
+
+// The two :username routes are the platform operator's, across companies.
+router.get("/auth/:username", requireSuperAdmin, async (req, res) => {
+  const found = await findByEmail(String(req.params.username));
+  if (!found) throw notFound();
+  res.json(await userDtoById(found.id));
+});
+
+router.delete("/auth/:username", requireSuperAdmin, async (req, res) => {
+  const [found] = await db.select().from(ownUser).where(eq(ownUser.username, String(req.params.username)));
+  if (found) {
+    await db.transaction(async (tx) => {
+      await tx.delete(ownUser).where(eq(ownUser.id, found.id));
+      await deleteSignIns([found.authUserId], tx);
+    });
+  }
+  res.type("text/plain").send(String(req.params.username));
+});

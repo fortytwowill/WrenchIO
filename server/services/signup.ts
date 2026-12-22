@@ -1,0 +1,219 @@
+import { randomBytes, createHash } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  company,
+  currency,
+  db,
+  ownUser,
+  role,
+  type Tx,
+  userAppStats,
+  userInvitation,
+  userSettings,
+  verificationToken,
+} from "../db/index.ts";
+import { createSignIn } from "../auth/credentials.ts";
+import { assertValidPassword, hashPassword } from "../auth/password.ts";
+import { config } from "../config.ts";
+import { actorOrNull } from "../lib/context.ts";
+import { createdByActor } from "../lib/audit.ts";
+import { sendMail } from "../lib/emails.ts";
+import { Language } from "../lib/enums.ts";
+import { HttpError } from "../lib/errors.ts";
+import type { Locale } from "../../src/i18n/locales.ts";
+import { createCompany } from "./company.ts";
+import { defaultRole } from "./roles.ts";
+import { cleanText } from "./sanitize.ts";
+
+const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+const hashToken = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
+/** Java's Helper.generateStringId(). */
+export const randomId = (): string =>
+  Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[n % 36]).join("");
+
+export const appUrl = config.APP_URL.replace(/\/+$/, "");
+
+export async function emailTaken(email: string, tx: Tx | typeof db = db): Promise<boolean> {
+  const [found] = await tx.select({ id: ownUser.id }).from(ownUser).where(eq(sql`lower(${ownUser.email})`, email.toLowerCase())).limit(1);
+  return !!found;
+}
+
+/** Saves an invitation and returns the secret for its link. Only the hash is kept. */
+export async function issueInvitation(email: string, roleId: number, tx: Tx | typeof db = db): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await tx.insert(userInvitation).values({
+    ...createdByActor(),
+    email,
+    roleId,
+    tokenHash: hashToken(token),
+    expiresAt: new Date(Date.now() + INVITATION_LIFETIME_MS),
+  });
+  return token;
+}
+
+/** Ends every earlier link this company gave to the address. */
+export async function revokeInvitations(email: string, companyId: number, tx: Tx | typeof db = db): Promise<void> {
+  const members = tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.companyId, companyId));
+  await tx.delete(userInvitation).where(and(eq(sql`lower(${userInvitation.email})`, email.toLowerCase()), inArray(userInvitation.createdBy, members)));
+}
+
+async function usableInvitation(tx: Tx, roleId: number, email: string, token: string | null | undefined) {
+  if (!token?.trim()) return undefined;
+  const hash = hashToken(token);
+  const rows = await tx
+    .select()
+    .from(userInvitation)
+    .where(and(eq(userInvitation.roleId, roleId), eq(sql`lower(${userInvitation.email})`, email)))
+    // One link makes one account.
+    .for("update");
+  return rows.find((r) => r.tokenHash === hash && r.expiresAt && r.expiresAt > new Date());
+}
+
+type NewPerson = Omit<typeof ownUser.$inferInsert, "userSettingsId" | "appStatsId" | "username" | "rate">;
+
+/** Inserts a person with the settings and statistics rows Java created alongside. */
+export async function insertPerson(tx: Tx, values: NewPerson): Promise<number> {
+  const [settings] = await tx
+    .insert(userSettings)
+    .values({
+      emailNotified: true,
+      emailUpdatesForWorkOrders: true,
+      emailUpdatesForRequests: true,
+      emailUpdatesForPurchaseOrders: true,
+      statsForAssignedWorkOrders: true,
+    })
+    .returning({ id: userSettings.id });
+  const [stats] = await tx.insert(userAppStats).values({}).returning({ id: userAppStats.id });
+  const actorId = actorOrNull()?.id ?? null;
+  const [person] = await tx
+    .insert(ownUser)
+    .values({ createdBy: actorId, updatedBy: actorId, ...values, username: randomId(), rate: 0, userSettingsId: settings!.id, appStatsId: stats!.id })
+    .returning({ id: ownUser.id });
+  return person!.id;
+}
+
+export interface SignupInput {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  role?: { id: number } | null;
+  invitationToken?: string | null;
+  companyName?: string | null;
+  employeesCount?: number;
+  language?: Language | null;
+  timeZone?: string | null;
+  utmParams?: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid" | "referrer", string | null>> | null;
+}
+
+export interface SignupResult {
+  userId: number;
+  authUserId: string;
+  /** False when the address first has to be confirmed by e-mail. */
+  enabled: boolean;
+}
+
+const invalidInvitation = () => new HttpError(406, "accounts.invalidInvitation");
+const isLocalhost = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+export const allowedAdmins = () =>
+  config.ALLOWED_ORGANIZATION_ADMINS.split(",").map((a) => a.trim().toLowerCase()).filter(Boolean);
+
+/** Java's UserService.signup: joins a company through an invitation, or creates one. */
+export async function signUp(input: SignupInput, locale: Locale, options: { skipPasswordPolicy?: boolean } = {}): Promise<SignupResult> {
+  if (!options.skipPasswordPolicy) assertValidPassword(input.password);
+  const email = input.email.trim().toLowerCase();
+  const firstName = cleanText(input.firstName);
+  const lastName = cleanText(input.lastName);
+  const passwordHash = await hashPassword(input.password);
+  const roleId = input.role?.id;
+  const utm = input.utmParams;
+  const person = {
+    email,
+    firstName,
+    lastName,
+    phone: cleanText(input.phone),
+    password: passwordHash,
+    enabledInSubscription: true,
+    language: input.language ? Language.indexOf(input.language) : null,
+    utmSource: utm?.utm_source,
+    utmMedium: utm?.utm_medium,
+    utmCampaign: utm?.utm_campaign,
+    utmTerm: utm?.utm_term,
+    utmContent: utm?.utm_content,
+    gclid: utm?.gclid,
+    fbclid: utm?.fbclid,
+    referrer: utm?.referrer,
+  };
+
+  const admins = allowedAdmins();
+  if (roleId == null && admins.length && !admins.includes(email)) throw new HttpError(406, "accounts.signupByInvitationOnly");
+  const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(appUrl);
+  if (confirmByMail && !config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
+  const mailToken = confirmByMail ? crypto.randomUUID() : null;
+
+  const made = await db.transaction(async (tx) => {
+    // Two sign-ups for one address wait for each other.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`signup:${email}`}))`);
+    if (await emailTaken(email, tx)) throw new HttpError(422, "accounts.emailInUse");
+
+    let companyId: number;
+    let newRoleId: number;
+    let invitationId: number | null = null;
+    if (roleId != null) {
+      const [joined] = await tx.select().from(role).where(eq(role.id, roleId));
+      if (!joined) throw new HttpError(406, "accounts.roleNotFound");
+      // Role ids are small numbers anyone can guess, so joining takes the secret from an unexpired link.
+      const invitation = await usableInvitation(tx, joined.id, email, input.invitationToken);
+      if (!invitation) throw invalidInvitation();
+      const [target] =
+        joined.companySettingsId === null
+          ? await tx.select({ id: ownUser.companyId }).from(ownUser).where(eq(ownUser.id, invitation.createdBy ?? 0))
+          : await tx.select({ id: company.id }).from(company).where(eq(company.companySettingsId, joined.companySettingsId));
+      if (!target?.id) throw new HttpError(406, "accounts.inviterNotFound");
+      companyId = target.id;
+      newRoleId = joined.id;
+      invitationId = invitation.id;
+    } else {
+      const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
+      const created = await createCompany(tx, {
+        name: cleanText(input.companyName) ?? null,
+        employeesCount: input.employeesCount ?? 0,
+        currencyId: dollar?.id,
+        language: input.language,
+        timeZone: input.timeZone,
+      });
+      companyId = created.companyId;
+      newRoleId = (await defaultRole("ADMIN", tx))!.id;
+    }
+
+    const authUserId = await createSignIn(tx, { email, name: `${firstName} ${lastName}`.trim(), passwordHash });
+    const userId = await insertPerson(tx, {
+      ...person,
+      authUserId,
+      companyId,
+      roleId: newRoleId,
+      ownsCompany: roleId == null,
+      enabled: !confirmByMail,
+    });
+    if (invitationId !== null) await tx.delete(userInvitation).where(eq(userInvitation.id, invitationId));
+    if (mailToken) await saveMailToken(mailToken, userId, tx);
+    return { userId, authUserId, enabled: !confirmByMail };
+  });
+
+  if (mailToken) {
+    await sendMail({
+      to: [email],
+      subjectKey: "email.signupSubject",
+      template: "signup",
+      params: { verifyTokenLink: `${appUrl}/api/auth/activate-account?token=${mailToken}` },
+      locale,
+    });
+  }
+  return made;
+}
+
+/** Links in account e-mails work for 20 minutes. */
+export async function saveMailToken(token: string, userId: number, tx: Tx | typeof db = db): Promise<void> {
+  await tx.insert(verificationToken).values({ token, userId, createdAt: new Date(), expiryDate: new Date(Date.now() + 20 * 60_000) });
+}

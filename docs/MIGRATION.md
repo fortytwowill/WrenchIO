@@ -1,0 +1,71 @@
+# Migration from Atlas CMMS
+
+Record of the move from the Java fork to WrenchIO. Steps for operators are in
+[DEPLOYMENT.md](DEPLOYMENT.md#upgrading-from-atlas-cmms).
+
+## Checklist
+
+- [x] Audit the Java server and the sibling projects.
+- [x] Single Bun package: web app in `src/`, API in `server/`.
+- [x] Existing schema kept as the baseline; additive upgrade migrations.
+- [x] API rewritten and compared with the Java server.
+- [x] Screens of the old front end ported.
+- [x] Light, dark and system themes; English, French and Spanish.
+- [x] Bug report on every page.
+- [x] Docker image, compose file, backup, restore and upgrade scripts.
+- [x] Upgrade rehearsed on real Atlas volumes; restore rehearsed into empty volumes.
+- [x] Java server, old front ends, mobile app and marketing site removed.
+
+## Rollback points
+
+- Git tag `pre-wrenchio`: the last Java version.
+- Atlas volumes: the upgrade script never changes them.
+- A backup taken before each upgrade (`scripts/backup.sh`).
+
+## How behaviour was checked
+
+While the Java server was still present, parity suites ran the same requests against both servers
+(accounts, assets, inventory, planning, work orders, platform, data import and export). All passed
+before the Java code was removed. The suites needed the Java server, so they were removed with it;
+`tests/integration/` keeps the behaviour covered.
+
+## Removed on purpose
+
+| Removed | Replacement |
+|---|---|
+| Mobile app, its offline endpoints and push notifications | Web app, installable, works offline |
+| Paddle billing, plans, license server, demo data generator and "delete demo data" | None; every feature is available |
+| White-label settings (logo, colours, brand configuration) | None |
+| Marketing site and terms of service link | None |
+| Zapier sample data (`GET /zapier/samples/{eventType}`) | None; webhooks themselves are unchanged |
+| App-rating prompts (`/reviews/*`), used by the mobile app | None |
+| SendGrid SDK | Any SMTP provider |
+| Sign-up notice sent to `MAIL_RECIPIENTS` | None |
+| `POST /auth/signin` tokens | Session cookies, or API keys for integrations |
+| Languages other than en-CA, fr-CA and es-419 | Those three; others show English |
+
+## Behaviour that changed
+
+- Import and export answer when finished instead of reporting progress over a websocket.
+- CSV import only; `.xlsx` files are not accepted.
+- A password reset e-mail holds a link to choose a password.
+- A new purchase order always starts as pending.
+- The public portal accepts only title, description, contact, priority, due date, asset, location and
+  files.
+- A workflow that fails is logged and does not fail the request.
+- A webhook address on a private network is refused.
+- An upload that does not declare its size is refused, as is one with more than 50 files.
+- Microsoft single sign-on needs a tenant of your own; the shared `common` endpoint is refused.
+- Your own password changes only with the current one; `PATCH /users/{id}` no longer sets it.
+- `ALLOWED_ORGANIZATION_ADMINS` also applies to single sign-on.
+- Nobody can invite into, change, disable or set the password of a role that can do more than theirs.
+- Attaching an existing file needs the right to see it, unless you uploaded it.
+- An import that changes a record needs the right to edit it.
+- The public portal answers with the new request's id only.
+- Dates follow the reader's language, with month names; the company date order setting does not change
+  screens.
+- Free text is stored with markup removed, not HTML encoded.
+
+## Known limits kept from Atlas CMMS
+
+See [SECURITY.md](../SECURITY.md#known-limits-carried-over-from-atlas-cmms).

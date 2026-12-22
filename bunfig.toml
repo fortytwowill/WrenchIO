@@ -1,0 +1,9 @@
+# Bun does not read .env by itself here; server/env.ts loads it explicitly, so tests never
+# pick up a developer's real DATABASE_URL.
+env = false
+
+[install]
+# Strict layout: a package can import only what it declares.
+linker = "isolated"
+# A newly published version waits one day before it can be installed.
+minimumReleaseAge = 86400

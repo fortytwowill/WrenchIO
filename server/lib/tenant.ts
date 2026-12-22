@@ -1,0 +1,72 @@
+import { and, eq, getTableColumns, inArray, type SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { db, file, type Tx } from "../db/index.ts";
+import { actor } from "./context.ts";
+import { badRequest, forbidden, notFound } from "./errors.ts";
+import { can } from "./permissions.ts";
+
+/** A table whose rows belong to one company. */
+export type CompanyTable = PgTable & { id: PgColumn; companyId: PgColumn };
+
+/** May the actor touch rows of this company? Own company, super-account children, or platform admin. */
+export function canReach(companyId: unknown): boolean {
+  const who = actor();
+  return who.isSuperAdmin || companyId === who.companyId || who.childCompanyIds.includes(companyId as number);
+}
+
+/** WHERE clause for lists: the actor's own company. */
+export const inCompany = (table: CompanyTable): SQL => eq(table.companyId, actor().companyId);
+
+/** Loads one row by id. 404 when missing, 403 when it belongs to a company the actor cannot reach. */
+export async function findOwned<T extends CompanyTable>(
+  table: T,
+  id: number,
+  tx: Tx | typeof db = db,
+): Promise<T["$inferSelect"]> {
+  const rows = await tx
+    .select()
+    .from(table as CompanyTable)
+    .where(eq(table.id, id));
+  const row = rows[0] as (T["$inferSelect"] & { companyId: number }) | undefined;
+  if (!row) throw notFound();
+  if (!canReach(row.companyId)) throw forbidden();
+  return row;
+}
+
+/** A reference in a request body: `{id}`, a bare id, or nothing. */
+export type Ref = { id?: number | null } | number | null | undefined;
+
+export const refId = (ref: Ref): number | null => (typeof ref === "number" ? ref : (ref?.id ?? null));
+
+/**
+ * Every id a request body points at must exist in the actor's company. Without this, a row could be
+ * linked to another company's asset, user or file.
+ */
+export async function assertRefs(
+  table: CompanyTable | (PgTable & { id: PgColumn }),
+  field: string,
+  refs: Ref | Ref[],
+  tx: Tx | typeof db = db,
+): Promise<void> {
+  const ids = [...new Set((Array.isArray(refs) ? refs : [refs]).map(refId).filter((id) => id !== null))];
+  if (!ids.length) return;
+  const columns = getTableColumns(table);
+  const where = [inArray(table.id, ids)];
+  // A super account also edits its child companies, whose records name their own locations and people.
+  if ("companyId" in columns) where.push(inArray(columns.companyId!, [actor().companyId, ...actor().childCompanyIds]));
+  const found = await tx.select({ id: table.id }).from(table as PgTable & { id: PgColumn }).where(and(...where));
+  if (found.length !== ids.length) throw badRequest("errors.invalidReference", { field });
+}
+
+/**
+ * A reply carries the link of every attached file, so newly attached files must be one's own uploads
+ * unless one may see other people's. Call after `assertRefs`.
+ */
+export async function assertAttachable(refs: Ref[], current: Ref[] = []): Promise<void> {
+  if (can("view", "FILES") && can("viewOther", "FILES")) return;
+  const kept = new Set(current.map(refId));
+  const added = [...new Set(refs.map(refId).filter((id) => id !== null && !kept.has(id)))] as number[];
+  if (!added.length) return;
+  const found = await db.select({ createdBy: file.createdBy }).from(file).where(inArray(file.id, added));
+  if (found.some((f) => f.createdBy !== actor().id)) throw forbidden();
+}

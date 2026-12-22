@@ -1,0 +1,29 @@
+import type { Request, Response } from "express";
+import { Readable } from "node:stream";
+import type { ReadableStream } from "node:stream/web";
+import { config } from "../config.ts";
+
+/**
+ * Serves signed object-storage links from the app's own address, so storage needs no public port.
+ * The signature (checked by storage) is the access control; only GET and HEAD pass.
+ */
+export async function storageProxy(req: Request, res: Response): Promise<void> {
+  if (config.S3_PUBLIC_ENDPOINT || (req.method !== "GET" && req.method !== "HEAD") || !req.url.startsWith("/"))
+    return void res.sendStatus(404);
+  const range = req.get("range");
+  // Appended, never resolved: a path like "//host/x" would otherwise send the request to that host.
+  const upstream = await fetch(new URL(config.S3_ENDPOINT).origin + req.url, {
+    method: req.method,
+    headers: range ? { range } : undefined,
+    redirect: "manual",
+  });
+  res.status(upstream.status);
+  for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
+    const value = upstream.headers.get(name);
+    if (value) res.set(name, value);
+  }
+  // Uploaded files must never run as part of the app.
+  res.set({ "content-security-policy": "sandbox", "cache-control": "private, max-age=3600" });
+  if (!upstream.body || req.method === "HEAD") return void res.end();
+  Readable.fromWeb(upstream.body as unknown as ReadableStream).pipe(res);
+}

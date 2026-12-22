@@ -1,0 +1,95 @@
+/** Upload, the signed download link through /storage, and the size limit. */
+import { createServer, type AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+interface Stored {
+  id: number;
+  name: string;
+  url: string;
+}
+
+const form = (...files: [string, string | Uint8Array, string?][]) => {
+  const data = new FormData();
+  for (const [name, content, type] of files) data.append("files", new File([content as BlobPart], name, { type: type ?? "text/plain" }));
+  return data;
+};
+
+describe.skipIf(!TEST_DATABASE_URL)("files", () => {
+  let server: TestServer;
+  let client: Client;
+  beforeAll(async () => {
+    server = await startServer({ UPLOAD_MAX_FILE_MB: "1" });
+    ({ client } = await server.signUp("files"));
+  }, 60_000);
+  afterAll(async () => await server?.stop());
+
+  /** The link names the public address of the app; here the app listens elsewhere. */
+  const here = (url: string) => {
+    const { pathname, search } = new URL(url);
+    return `${server.url}${pathname}${search}`;
+  };
+  const count = async () =>
+    (await client.post<{ totalElements: number }>("/files/search", { filterFields: [], pageNum: 0, pageSize: 10 })).body.totalElements;
+
+  test("gives back exactly what was uploaded, through a signed link", async () => {
+    const content = crypto.getRandomValues(new Uint8Array(20_000));
+    const made = await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["pièce jointe.bin", content, "application/octet-stream"]));
+    expect(made.status, JSON.stringify(made.body)).toBe(200);
+    expect(made.body[0]!.name).toBe("pièce jointe.bin");
+    const link = new URL(made.body[0]!.url);
+    expect(link.pathname.startsWith("/storage/")).toBe(true);
+
+    const download = await fetch(here(link.href));
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(content);
+    expect(download.headers.get("content-security-policy")).toBe("sandbox");
+
+    // Without the signature, or with another one, storage refuses.
+    expect((await fetch(`${server.url}${link.pathname}`)).status).toBe(403);
+    link.searchParams.set("X-Amz-Signature", "0".repeat(64));
+    expect((await fetch(here(link.href))).status).toBe(403);
+    expect((await fetch(here(made.body[0]!.url), { method: "DELETE" })).status).not.toBe(200);
+  });
+
+  test("never lets /storage reach another host", async () => {
+    let reached = 0;
+    const other = createServer((socket) => {
+      reached++;
+      socket.end("HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\nsecret");
+    });
+    const listening = Promise.withResolvers<void>();
+    other.listen(0, "127.0.0.1", () => listening.resolve());
+    await listening.promise;
+    const host = `127.0.0.1:${(other.address() as AddressInfo).port}`;
+    try {
+      for (const path of [`//${host}/x`, `/%2F${host}/x`]) {
+        const reply = await fetch(`${server.url}/storage${path}`);
+        expect(await reply.text()).not.toBe("secret");
+      }
+      expect(reached).toBe(0);
+    } finally {
+      other.close();
+    }
+  });
+
+  test("refuses a file over the limit and stores nothing", async () => {
+    const before = await count();
+    const big = await client.post("/files/upload?hidden=false&type=OTHER", form(["small.txt", "ok"], ["big.bin", new Uint8Array(1024 * 1024 + 1)]));
+    expect(big.status).toBe(413);
+    expect(await count()).toBe(before);
+    expect((await client.post("/files/upload?hidden=false&type=OTHER", form(["exact.bin", new Uint8Array(1024 * 1024)]))).status).toBe(200);
+  });
+
+  test("refuses empty uploads and strangers", async () => {
+    expect((await client.post("/files/upload?hidden=false&type=OTHER", form(["empty.txt", ""]))).status).toBe(400);
+    expect((await client.post("/files/upload?hidden=false&type=OTHER", new FormData())).status).toBe(400);
+    expect((await server.client().post("/files/upload?hidden=false&type=OTHER", form(["a.txt", "a"]))).status).toBe(401);
+  });
+
+  test("keeps one company's file from another", async () => {
+    const made = await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["mine.txt", "mine"]));
+    const stranger = await server.signUp("other-files");
+    expect([403, 404]).toContain((await stranger.client.get(`/files/${made.body[0]!.id}`)).status);
+  });
+});
