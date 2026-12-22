@@ -23,7 +23,6 @@ export interface GeneralPreferences {
 
   woUpdateForRequesters: boolean;
 
-  simplifiedWorkOrder: boolean;
   autoGenerateAssetBarcode: boolean;
   color: string | null;
 }

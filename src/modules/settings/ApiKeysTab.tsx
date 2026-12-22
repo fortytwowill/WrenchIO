@@ -9,6 +9,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { DataList, useListParams, type Column } from "../../components/DataList";
 import { FormModal } from "../../components/FormModal";
 import { formatDate, personName } from "../../lib/format";
+import { API_DOCS_URL } from "../../lib/links";
 import { SecretModal } from "./SecretModal";
 
 type ApiKey = {
@@ -65,6 +66,9 @@ export default function ApiKeysTab() {
   return (
     <Stack>
       <Group justify="flex-end">
+        <Button component="a" variant="default" href={API_DOCS_URL} target="_blank" rel="noreferrer">
+          {t("apiKeys.docs")}
+        </Button>
         <Button leftSection={<Plus aria-hidden size={16} />} onClick={() => setAdding(true)}>
           {t("apiKeys.add")}
         </Button>

@@ -17,7 +17,6 @@ export type Preferences = {
   askFeedBackOnWOClosed: boolean;
   laborCostInTotalCost: boolean;
   woUpdateForRequesters: boolean;
-  simplifiedWorkOrder: boolean;
   autoGenerateAssetBarcode: boolean;
 };
 

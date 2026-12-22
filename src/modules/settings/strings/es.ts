@@ -65,7 +65,6 @@ const es: typeof en = {
     disableClosedWorkOrdersNotif: "Sin notificaciones de órdenes cerradas",
     askFeedBackOnWOClosed: "Pedir comentarios al cerrar una orden",
     laborCostInTotalCost: "Incluir la mano de obra en el costo total",
-    simplifiedWorkOrder: "Formulario de orden simplificado",
     autoAssignRequests: "Asignar las solicitudes nuevas a quien las crea",
     woUpdateForRequesters: "Avisar a los solicitantes sobre cambios en las órdenes",
     autoGenerateAssetBarcode: "Generar códigos de barras de activos automáticamente",
@@ -146,6 +145,7 @@ const es: typeof en = {
   },
   apiKeys: {
     add: "Nueva clave de API",
+    docs: "Documentación de la API",
     label: "Nombre",
     owner: "Propietario",
     created: "Creada",

@@ -65,7 +65,6 @@ const fr: typeof en = {
     disableClosedWorkOrdersNotif: "Aucune notification pour les bons fermés",
     askFeedBackOnWOClosed: "Demander une rétroaction à la fermeture d'un bon",
     laborCostInTotalCost: "Inclure la main-d'œuvre dans le coût total",
-    simplifiedWorkOrder: "Formulaire de bon de travail simplifié",
     autoAssignRequests: "Assigner les nouvelles demandes à leur créateur",
     woUpdateForRequesters: "Informer les demandeurs des mises à jour des bons",
     autoGenerateAssetBarcode: "Générer automatiquement les codes-barres des actifs",
@@ -146,6 +145,7 @@ const fr: typeof en = {
   },
   apiKeys: {
     add: "Nouvelle clé d'API",
+    docs: "Documentation de l'API",
     label: "Nom",
     owner: "Propriétaire",
     created: "Créée",
