@@ -129,7 +129,7 @@ function OrderForm({ order }: { order?: PORow }) {
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label={t("name")} required value={d.name} onChange={(e) => set("name", e.currentTarget.value)} />
           <EntitySelect kind="purchaseOrderCategory" label={t("category")} value={d.category} onChange={(v) => set("category", v)} />
-          <EntitySelect kind="vendor" label={t("vendor")} value={d.vendor} onChange={(v) => set("vendor", v)} />
+          <EntitySelect kind="vendor" known={order?.vendor ? [order.vendor] : undefined} label={t("vendor")} value={d.vendor} onChange={(v) => set("vendor", v)} />
           <TextInput
             label={t("dueDate")}
             type="date"

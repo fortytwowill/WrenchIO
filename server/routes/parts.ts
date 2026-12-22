@@ -25,7 +25,8 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
+import { linked } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
@@ -71,7 +72,7 @@ const partBody = z.object({
 type PartBody = z.infer<typeof partBody>;
 
 /** A many-to-many link searched by the other side's id. */
-const linked = (join: PgTable, partId: PgColumn, other: PgColumn) => ({
+const searched = (join: PgTable, partId: PgColumn, other: PgColumn) => ({
   column: other,
   exists: (condition: SQL) => exists(db.select({ x: sql`1` }).from(join).where(and(eq(partId, part.id), condition))),
 });
@@ -93,18 +94,21 @@ const fields: SearchFields = {
   updatedAt: part.updatedAt,
   category: part.categoryId,
   "category.id": part.categoryId,
-  assignedTo: linked(tPartUserAssociations, tPartUserAssociations.idPart, tPartUserAssociations.idUser),
-  teams: linked(tPartTeamAssociations, tPartTeamAssociations.idPart, tPartTeamAssociations.idTeam),
-  vendors: linked(tPartVendorAssociations, tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor),
-  customers: linked(tPartCustomerAssociations, tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer),
+  assignedTo: searched(tPartUserAssociations, tPartUserAssociations.idPart, tPartUserAssociations.idUser),
+  teams: searched(tPartTeamAssociations, tPartTeamAssociations.idPart, tPartTeamAssociations.idTeam),
+  vendors: searched(tPartVendorAssociations, tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor),
+  customers: searched(tPartCustomerAssociations, tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer),
 };
 
-async function checkRefs(input: PartBody): Promise<void> {
+async function checkRefs(input: PartBody, partId?: number): Promise<void> {
   if (input.quantity < 0 || input.minQuantity < 0) throw new HttpError(406, "inventory.negativeQuantity");
   await assertRefs(ownUser, "assignedTo", input.assignedTo);
   await assertRefs(team, "teams", input.teams);
   await assertRefs(customer, "customers", input.customers);
   await assertRefs(vendor, "vendors", input.vendors);
+  const held = async (table: PgTable, ref: string) => (partId ? (await linked({ table, owner: "idPart", ref }, [partId])).get(partId) : undefined);
+  await assertPickable(customer, input.customers, await held(tPartCustomerAssociations, "idCustomer"));
+  await assertPickable(vendor, input.vendors, await held(tPartVendorAssociations, "idVendor"));
   await assertRefs(file, "files", input.files);
   await assertRefs(file, "image", input.image as Ref);
   if (input.category) {
@@ -262,7 +266,7 @@ router.patch("/parts/:id", requireClient, async (req, res) => {
   const existing = await findOwned(part, id);
   const usersBefore = (await partUserIds([id])).get(id) ?? [];
   must(canEdit(ENTITY, existing.createdBy) || usersBefore.includes(actor().id));
-  await checkRefs(input);
+  await checkRefs(input, id);
   await assertFreeBarcode(input.barcode, id);
   const before = await partShow(existing);
   const changed = changedFields(before, input);

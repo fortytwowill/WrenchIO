@@ -19,10 +19,10 @@ import { actor } from "../lib/context.ts";
 import { Priority, WorkOrderMeterTriggerCondition } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { assertRefs, findOwned } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { zBool, zCustomValues, zDate, zLong, zRef, zRefs } from "../services/asset-schemas.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
-import { setLinks } from "../services/links.ts";
+import { linked, setLinks } from "../services/links.ts";
 import { accessibleMeter } from "../services/meters.ts";
 import { triggerLinks, triggerShows } from "../services/triggers.ts";
 
@@ -55,7 +55,7 @@ const triggerBody = z.object({
 const createBody = triggerBody.extend({ meter: zRef });
 type TriggerInput = z.infer<typeof triggerBody>;
 
-async function checkRefs(input: TriggerInput): Promise<void> {
+async function checkRefs(input: TriggerInput, triggerId?: number): Promise<void> {
   if (input.estimatedDuration < 0) throw new HttpError(406, "assets.durationNegative");
   await assertRefs(file, "image", input.image);
   await assertRefs(file, "files", input.files);
@@ -65,6 +65,8 @@ async function checkRefs(input: TriggerInput): Promise<void> {
   await assertRefs(ownUser, "primaryUser", input.primaryUser);
   await assertRefs(ownUser, "assignedTo", input.assignedTo);
   await assertRefs(customer, "customers", input.customers);
+  const held = triggerId ? (await linked(triggerLinks.customers, [triggerId])).get(triggerId) : undefined;
+  await assertPickable(customer, input.customers, held);
   if (input.category == null) return;
   const [found] = await db.select().from(workOrderCategory).where(eq(workOrderCategory.id, input.category));
   if (found?.companySettingsId !== actor().companySettings.id) {

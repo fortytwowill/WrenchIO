@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, PasswordInput, SimpleGrid, Stack, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, PasswordInput, SimpleGrid, Stack, Text, TextInput } from "@mantine/core";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -6,6 +6,8 @@ import { api, ApiError } from "../../api/client";
 import { useAuth } from "../../app/auth";
 import { AuthCard } from "./AuthCard";
 import { usePasswordMin } from "./password-rule";
+import { useProviders } from "./providers";
+import { SsoButton } from "./SsoButton";
 
 const EMPTY = { firstName: "", lastName: "", email: "", phone: "", companyName: "", password: "" };
 
@@ -19,6 +21,9 @@ export default function SignUp() {
   const [values, setValues] = useState(() => ({ ...EMPTY, email: params.get("email") ?? "" }));
   const [activate, setActivate] = useState(false);
   const passwordMin = usePasswordMin();
+  const providers = useProviders();
+  // Beside single sign-on a password sign-up only joins a company, through an invitation.
+  const sso = role ? null : (providers.data?.sso ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +60,25 @@ export default function SignUp() {
       setBusy(false);
     }
   };
+
+  if (sso) {
+    return (
+      <AuthCard title={t("createAccount")} size={480}>
+        <Stack>
+          {error && (
+            <Alert color="red" role="alert">
+              {error}
+            </Alert>
+          )}
+          <Text ta="center">{t("ssoSignUp")}</Text>
+          <SsoButton provider={sso} from="/" onError={() => setError(t("signUpFailed"))} />
+          <Anchor component={Link} to="/sign-in" ta="center">
+            {t("signIn")}
+          </Anchor>
+        </Stack>
+      </AuthCard>
+    );
+  }
 
   return (
     <AuthCard title={t("createAccount")} size={480}>

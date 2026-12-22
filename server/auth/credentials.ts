@@ -11,6 +11,16 @@ export interface SignInOwner {
  * Creates the Better Auth identity for a new person and returns its id. `verified` says the address was
  * proven: an invitation token, a mailed link, or LDAP. A sign-up that proves nothing stays unverified.
  */
+/** The operator vouches that the account belongs to its address, where no reset mail can prove it. */
+export async function proveAddress(email: string): Promise<boolean> {
+  const proven = await db
+    .update(user)
+    .set({ emailVerified: true })
+    .where(eq(user.email, email.trim().toLowerCase()))
+    .returning({ id: user.id });
+  return proven.length > 0;
+}
+
 export async function createSignIn(tx: Tx, who: { email: string; name: string; passwordHash: string; verified: boolean }): Promise<string> {
   const id = crypto.randomUUID();
   await tx.insert(user).values({ id, name: who.name, email: who.email, emailVerified: who.verified });

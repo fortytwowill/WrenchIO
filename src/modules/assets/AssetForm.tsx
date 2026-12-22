@@ -146,11 +146,14 @@ export function assetBody(form: AssetFormValues, record?: AssetShowDTO): AssetBo
 
 export function AssetFormModal({
   record,
+  source,
   defaults,
   title,
   onClose,
 }: {
   record?: AssetShowDTO;
+  /** The asset being duplicated, for the names it links to. */
+  source?: AssetShowDTO;
   defaults?: Partial<AssetFormValues>;
   title?: string;
   onClose: () => void;
@@ -207,7 +210,7 @@ export function AssetFormModal({
       <EntityMultiSelect
         kind="vendor"
         label={t("fields.vendors")}
-        known={record?.vendors}
+        known={(record ?? source)?.vendors}
         value={form.vendors}
         onChange={(ids) => set("vendors", ids)}
       />
@@ -220,7 +223,7 @@ export function AssetFormModal({
       <EntityMultiSelect
         kind="customer"
         label={t("fields.customers")}
-        known={record?.customers}
+        known={(record ?? source)?.customers}
         value={form.customers}
         onChange={(ids) => set("customers", ids)}
       />

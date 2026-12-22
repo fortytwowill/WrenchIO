@@ -28,10 +28,14 @@ export type EntityKind = keyof typeof PATHS;
 
 const label = (m: Mini) => m.name ?? m.title ?? m.companyName ?? `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim();
 
-/** `known` names what a record already links to: the list leaves out what the person may not browse. */
-export function useOptions(kind: EntityKind, known: Mini[] = []) {
+/**
+ * `known` names what a record already links to: the list leaves out what the person may not browse.
+ * A `selected` id that neither names shows as its number rather than as an empty field.
+ */
+export function useOptions(kind: EntityKind, known: Mini[] = [], selected: number[] = []) {
   const query = useGet<Mini[]>(PATHS[kind]);
-  const byId = new Map([...known, ...(query.data ?? [])].map((m) => [m.id, m]));
+  const byId = new Map<number, Mini>([...known, ...(query.data ?? [])].map((m) => [m.id, m]));
+  if (query.data) for (const id of selected) if (!byId.has(id)) byId.set(id, { id });
   return [...byId.values()]
     .map((m) => ({ value: String(m.id), label: label(m) || `#${m.id}` }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
@@ -41,13 +45,15 @@ export function EntitySelect({
   kind,
   value,
   onChange,
+  known,
   ...props
 }: Omit<SelectProps, "value" | "onChange" | "data"> & {
   kind: EntityKind;
   value: number | null;
   onChange: (id: number | null) => void;
+  known?: Mini[];
 }) {
-  const data = useOptions(kind);
+  const data = useOptions(kind, known, value === null ? [] : [value]);
   return (
     <Select
       searchable
@@ -72,7 +78,7 @@ export function EntityMultiSelect({
   onChange: (ids: number[]) => void;
   known?: Mini[];
 }) {
-  const data = useOptions(kind, known);
+  const data = useOptions(kind, known, value);
   return (
     <MultiSelect
       searchable

@@ -383,7 +383,7 @@ const writes: Call[] = [
   ["PATCH", (o) => `/preventive-maintenances/${o.pm}`, (r) => ({ ...planning(r, "renamed pm"), name: "renamed pm" })],
   ["PATCH", (o) => `/schedules/${o.schedule}`, () => ({ frequency: 2, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE" })],
   ["POST", (o) => `/preventive-maintenances/${o.pm}/trigger-work-order`, () => ({})],
-  ["POST", () => "/requests", (r) => ({ ...planning(r, "new request"), image: null, files: [] })],
+  ["POST", () => "/requests", (r) => ({ ...planning(r, "new request"), customers: [], image: null, files: [] })],
   ["PATCH", (o) => `/requests/${o.request2}`, (r) => ({ ...planning(r, "renamed request"), audioDescription: ref(r.file) })],
   ["PATCH", (o) => `/requests/${o.request}/approve`, () => ({})],
   ["PATCH", (o) => `/requests/${o.request2}/cancel?reason=no`, () => ({})],
@@ -701,7 +701,7 @@ describe.skipIf(!TEST_DATABASE_URL)("low-privilege roles", () => {
     expect(accepted.sort()).toEqual(allowed(code, c.ids).sort());
     // Attaching would hand back the file's link, so someone who cannot see it cannot attach it.
     if (code === "REQUESTER") {
-      const taken = await member.client.post("/requests", { ...planning(c.ids, "taken"), files: [ref(c.ids.file)] });
+      const taken = await member.client.post("/requests", { ...planning(c.ids, "taken"), customers: [], files: [ref(c.ids.file)] });
       expect(taken.status).toBe(403);
     }
   }, 120_000);

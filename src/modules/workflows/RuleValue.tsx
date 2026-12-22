@@ -5,7 +5,18 @@ import { EntitySelect } from "../../components/EntitySelect";
 import { kindOf, type Draft, type Family } from "./model";
 
 /** The input or inputs a condition or action needs, if any. */
-export function RuleValue({ draft, group, onChange }: { draft: Draft; group: Family; onChange: (next: Partial<Draft>) => void }) {
+export function RuleValue({
+  draft,
+  group,
+  known,
+  onChange,
+}: {
+  draft: Draft;
+  group: Family;
+  /** Names the saved rule already uses. */
+  known?: { id: number; companyName?: string }[];
+  onChange: (next: Partial<Draft>) => void;
+}) {
   const { t } = useTranslation("workflows");
   const kind = kindOf(draft.type, group);
 
@@ -19,6 +30,7 @@ export function RuleValue({ draft, group, onChange }: { draft: Draft; group: Fam
         <EntitySelect
           key={kind.entity}
           kind={kind.entity}
+          known={kind.entity === "vendor" ? known : undefined}
           label={t("value")}
           required
           value={draft.value as number | null}

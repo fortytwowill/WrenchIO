@@ -12,7 +12,7 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { Client as Ldap } from "ldapts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { asListedAdmin, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { beforeSso, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const LDAP_URL = process.env.TEST_LDAP_URL;
 const LDAP_ADMIN = process.env.TEST_LDAP_ADMIN_DN ?? "cn=admin,dc=example,dc=test";
@@ -129,7 +129,7 @@ describe.skipIf(!TEST_DATABASE_URL)("sign-up and invitations", () => {
     expect(me.body).toMatchObject({ ownsCompany: true, role: { code: "ADMIN" } });
     expect(JSON.stringify(me.body)).not.toContain("$argon");
     const again = () => server.client().post("/auth/signup", person(owner.email.toUpperCase(), { companyName: "x" }));
-    expect((await asListedAdmin(owner.email, again)).status).toBe(422);
+    expect((await beforeSso(again)).status).toBe(422);
   });
 
   it("applies the password policy", async () => {
@@ -430,7 +430,7 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("LDAP", () => {
 
   beforeAll(async () => {
     const made = server.client();
-    const reply = await asListedAdmin(LDAP_OWNER, () =>
+    const reply = await beforeSso(() =>
       made.post<{ user: { id: number; companyId: number } }>("/auth/signup", person(LDAP_OWNER, { companyName: "Directory Inc" })),
     );
     owner = reply.body.user;

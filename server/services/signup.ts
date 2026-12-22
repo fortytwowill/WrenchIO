@@ -150,9 +150,10 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
 
   const admins = allowedAdmins();
   const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(appUrl);
-  // Single sign-on trusts addresses, so an open sign-up that cannot prove one is closed beside it.
-  const closed = admins.length > 0 || (ssoProviderId !== undefined && !confirmByMail);
-  if (roleId == null && closed && !admins.includes(email)) throw new HttpError(406, "accounts.signupByInvitationOnly");
+  // Single sign-on joins accounts by address, so beside it companies are only opened through the provider:
+  // a password set by whoever typed the address first must not be waiting for its owner.
+  const closed = ssoProviderId() !== undefined || (admins.length > 0 && !admins.includes(email));
+  if (roleId == null && closed) throw new HttpError(406, "accounts.signupByInvitationOnly");
   if (confirmByMail && !config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const mailToken = confirmByMail ? crypto.randomUUID() : null;
 

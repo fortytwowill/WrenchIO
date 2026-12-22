@@ -93,10 +93,10 @@ export function DownloadReport({ woId, fileName, onClose }: { woId: number; file
   );
 }
 
-export function SendReport({ woId, customerIds, onClose }: { woId: number; customerIds: number[]; onClose: () => void }) {
+export function SendReport({ woId, linked, onClose }: { woId: number; linked: { id: number; name?: string }[]; onClose: () => void }) {
   const { t } = useTranslation("work-orders");
   const [config, setConfig] = useState(allFields);
-  const [customers, setCustomers] = useState(customerIds);
+  const [customers, setCustomers] = useState(() => linked.map((c) => c.id));
   const [message, setMessage] = useState("");
   return (
     <FormModal
@@ -111,7 +111,7 @@ export function SendReport({ woId, customerIds, onClose }: { woId: number; custo
         notifications.show({ color: "green", icon: <Send aria-hidden size={16} />, message: t("report.sent") });
       }}
     >
-      <EntityMultiSelect kind="customer" label={t("report.recipients")} value={customers} onChange={setCustomers} />
+      <EntityMultiSelect kind="customer" known={linked} label={t("report.recipients")} value={customers} onChange={setCustomers} />
       <Textarea
         label={t("report.message")}
         autosize

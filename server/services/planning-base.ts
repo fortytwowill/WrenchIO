@@ -5,7 +5,7 @@ import { z } from "zod";
 import { actor } from "../lib/context.ts";
 import { Priority } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
-import { assertRefs, refId } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, refId } from "../lib/tenant.ts";
 import { cleanText } from "./sanitize.ts";
 
 export const ref = z.object({ id: z.number().int() }).nullish();
@@ -35,7 +35,7 @@ const baseSchema = z.object(baseShape);
 export type BaseInput = z.infer<typeof baseSchema>;
 
 /** Every record the body points at must belong to the actor's company. */
-export async function assertBaseRefs(input: Partial<BaseInput>, tx: Tx | typeof db = db): Promise<void> {
+export async function assertBaseRefs(input: Partial<BaseInput>, currentCustomers: number[] = [], tx: Tx | typeof db = db): Promise<void> {
   await assertRefs(file, "image", input.image, tx);
   await assertRefs(file, "files", input.files ?? [], tx);
   await assertRefs(location, "location", input.location, tx);
@@ -43,6 +43,7 @@ export async function assertBaseRefs(input: Partial<BaseInput>, tx: Tx | typeof 
   await assertRefs(ownUser, "primaryUser", input.primaryUser, tx);
   await assertRefs(ownUser, "assignedTo", input.assignedTo ?? [], tx);
   await assertRefs(customer, "customers", input.customers ?? [], tx);
+  await assertPickable(customer, input.customers ?? [], currentCustomers, tx);
   await assertRefs(asset, "asset", input.asset, tx);
   const categoryId = refId(input.category);
   if (categoryId !== null) {

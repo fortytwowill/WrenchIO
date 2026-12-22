@@ -130,8 +130,12 @@ describeIfDb("permissions the role matrix does not cover", () => {
       expect((await send(o.requester.client, "POST", "/comments", { workOrder: ref(o.wo), content: "nope" })).status).toBe(403);
     });
 
-    it("lets an assignee e-mail the report", async () => {
-      const sent = await send(o.tech.client, "POST", `/work-orders/${o.wo}/report/send`, { customers: [ref(o.customer)] });
+    it("lets an assignee e-mail the report to the customers on the work order", async () => {
+      const report = () => send(o.tech.client, "POST", `/work-orders/${o.wo}/report/send`, { customers: [ref(o.customer)] });
+      // Not on the order, and not one the technician may pick.
+      expect((await report()).status).toBe(403);
+      await made(admin, "PATCH", `/work-orders/${o.wo}`, { title: "perm wo", assignedTo: [ref(o.tech.id)], customers: [ref(o.customer)] });
+      const sent = await report();
       expect(sent.status).toBe(200);
     });
   });

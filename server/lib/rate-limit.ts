@@ -29,7 +29,9 @@ const LIMITS = {
   unauthenticated: [band(20, MINUTE), band(80, HOUR)],
   /** Pages read before sign-in and images; generous, since a whole office can share one address. */
   publicRead: [band(300, MINUTE), band(6000, HOUR)],
+  /** Sign-in attempts for one account from one address, and for one account from anywhere. */
   login: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
+  loginAccount: [band(50, 15 * MINUTE), band(200, 24 * HOUR)],
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
@@ -63,6 +65,17 @@ export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
     })
     .returning({ key: rateLimitBucket.key });
   return taken.length > 0;
+}
+
+/** A sign-in attempt. Counted per address first, so a stranger at one address cannot lock the owner out. */
+export async function tryLogin(account: string, address: string): Promise<boolean> {
+  return (await tryConsume("login", `${account}|${address}`)) && (await tryConsume("loginAccount", account));
+}
+
+/** Forgets the attempts after a successful sign-in. */
+export async function resetLogin(account: string, address: string): Promise<void> {
+  await resetLimit("login", `${account}|${address}`);
+  await resetLimit("loginAccount", account);
 }
 
 /** Forgets the attempts for a key, e.g. after a successful sign-in. */

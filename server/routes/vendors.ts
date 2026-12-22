@@ -9,7 +9,7 @@ import { auditFields, byIds } from "../lib/dto.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
+import { assertRefs, findOwned, inCompany, pickScope } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "../services/custom-fields.ts";
 import { canDelete, canEdit, canView, customFields, must, mustViewList, number, ownScope, ref, requireClient, text } from "../services/inventory.ts";
@@ -105,7 +105,7 @@ router.get("/vendors/mini", requireClient, async (_req, res) => {
     await db
       .select({ id: vendor.id, companyName: vendor.companyName })
       .from(vendor)
-      .where(and(inCompany(vendor), ownScope(ENTITY, vendor.createdBy)))
+      .where(and(inCompany(vendor), pickScope(vendor.createdBy)))
       .orderBy(vendor.id),
   );
 });
@@ -207,7 +207,7 @@ router.get("/customers/mini", requireClient, async (_req, res) => {
     await db
       .select({ id: customer.id, name: customer.name })
       .from(customer)
-      .where(and(inCompany(customer), ownScope(ENTITY, customer.createdBy)))
+      .where(and(inCompany(customer), pickScope(customer.createdBy)))
       .orderBy(customer.id),
   );
 });

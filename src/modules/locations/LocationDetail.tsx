@@ -176,6 +176,7 @@ export default function LocationDetail() {
       {duplicating && (
         <LocationFormModal
           title={t("duplicateLocation")}
+          source={l}
           defaults={{ ...toLocationForm(l), name: t("copyName", { name: l.name }) }}
           onClose={() => setDuplicating(false)}
         />

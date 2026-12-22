@@ -1,11 +1,11 @@
 /**
- * The last of the "Known limits" in SECURITY.md: vendor and customer pick lists, public sign-up beside
- * single sign-on, accounts from before addresses were proven, and rate limits shared between processes.
+ * The last of the "Known limits" in SECURITY.md: vendor and customer names, public sign-up beside single
+ * sign-on, proof of addresses, and rate limits shared between processes.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { beforeSso, type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const run = randomUUID().slice(0, 8);
 const listed = `listed-${run}@example.test`;
@@ -19,7 +19,6 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
       OAUTH2_PROVIDER: "google",
       OAUTH2_CLIENT_ID: "test-client",
       OAUTH2_CLIENT_SECRET: "test-secret",
-      INVITATION_VIA_EMAIL: "false",
       ALLOWED_ORGANIZATION_ADMINS: listed,
     });
   });
@@ -30,12 +29,11 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
   /** Dynamic: server modules read the environment that startServer() sets. */
   const database = async () => ({ ...(await import("../../server/db/index.ts")), ...(await import("drizzle-orm")) });
 
-  it("with single sign-on and no confirmation mail, only a listed address can sign up", async () => {
+  it("beside single sign-on, no password opens a company, not even for a listed address", async () => {
     const company = { password: PASSWORD, firstName: "Some", lastName: "One", companyName: "Co" };
-    const stranger = await server.client().post("/auth/signup", { ...company, email: `stranger-${run}@example.test` });
-    expect(stranger.status).toBe(406);
+    expect((await server.client().post("/auth/signup", { ...company, email: listed })).status).toBe(406);
     boss = server.client();
-    expect((await boss.post("/auth/signup", { ...company, email: listed })).status).toBe(200);
+    expect((await beforeSso(() => boss.post("/auth/signup", { ...company, email: listed }))).status).toBe(200);
   });
 
   it("vendor and customer pick lists show only one's own without view other", async () => {
@@ -63,6 +61,45 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
       expect(own.status, list).toBe(200);
       expect(own.body, list).toEqual([]);
     }
+
+    // Nor can a name be had by putting its id on a record.
+    const vendorId = (await boss.get<{ id: number }[]>("/vendors/mini")).body[0]!.id;
+    const customerId = (await boss.get<{ id: number }[]>("/customers/mini")).body[0]!.id;
+    expect((await tech.post("/locations", { name: "Shed", vendors: [{ id: vendorId }] })).status).toBe(403);
+    expect((await tech.post("/work-orders", { title: "Fix", customers: [{ id: customerId }] })).status).toBe(403);
+
+    // One that is already on the record stays; another cannot be added beside it.
+    const made = await tech.post<{ id: number }>("/locations", { name: "Shed" });
+    expect((await boss.patch(`/locations/${made.body.id}`, { name: "Shed", vendors: [{ id: vendorId }] })).status).toBe(200);
+    expect((await tech.patch(`/locations/${made.body.id}`, { name: "Barn", vendors: [{ id: vendorId }] })).status).toBe(200);
+    const added = { name: "Barn", vendors: [{ id: vendorId }], customers: [{ id: customerId }] };
+    expect((await tech.patch(`/locations/${made.body.id}`, added)).status).toBe(403);
+  });
+
+  it("counts sign-in attempts per address, so one stranger cannot lock the owner out", async () => {
+    const { tryLogin } = await import("../../server/lib/rate-limit.ts");
+    const account = `victim-${run}@example.test`;
+    const from = async (address: string, times: number) => {
+      let allowed = 0;
+      for (let i = 0; i < times; i++) if (await tryLogin(account, address)) allowed++;
+      return allowed;
+    };
+    expect(await from("198.51.100.1", 30)).toBe(5);
+    expect(await from("198.51.100.2", 1)).toBe(1);
+    // Many addresses still share one ceiling for the account.
+    let total = 6;
+    for (let i = 3; i < 16; i++) total += await from(`198.51.100.${i}`, 5);
+    expect(total).toBe(50);
+  });
+
+  it("lets the operator mark an address proven", async () => {
+    const { proveAddress } = await import("../../server/auth/credentials.ts");
+    const { db, user, eq } = await database();
+    const email = `vouched-${run}@example.test`;
+    await db.insert(user).values({ id: `vouched-${run}`, name: "v", email, emailVerified: false });
+    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe(true);
+    expect((await db.select().from(user).where(eq(user.email, email)))[0]!.emailVerified).toBe(true);
+    expect(await proveAddress(`nobody-${run}@example.test`)).toBe(false);
   });
 
   it("the upgrade marks password-only accounts unproven, and leaves directory and provider accounts", async () => {
@@ -93,6 +130,7 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     const { tryConsume, resetLimit } = await import("../../server/lib/rate-limit.ts");
     const { db, rateLimitBucket, sql } = await database();
     const key = `key-${run}`;
+    await db.delete(rateLimitBucket);
     const take = (times: number) => Promise.all(Array.from({ length: times }, () => tryConsume("login", key)));
     const age = (interval: string) => db.update(rateLimitBucket).set({ at: sql.raw(`at - interval '${interval}'`) });
 

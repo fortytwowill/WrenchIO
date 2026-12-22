@@ -5,8 +5,8 @@ import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { config, isProduction, ssoProviderId as oauthProvider, trustedOrigins } from "../config.ts";
-import { resetLimit, tryConsume } from "../lib/rate-limit.ts";
+import { config, isProduction, ssoProviderId, trustedOrigins } from "../config.ts";
+import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
 import { account, apiKey, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
@@ -16,6 +16,8 @@ import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
 import { mirrorPassword } from "./credentials.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
+
+const oauthProvider = ssoProviderId();
 
 const discoveryUrl =
   config.OAUTH2_DISCOVERY_URL ??
@@ -30,6 +32,8 @@ if (oauthProvider && (!discoveryUrl || (oauthProvider === "microsoft" && /\/(com
 const trustedProviders = oauthProvider === "google" || oauthProvider === "microsoft" ? [oauthProvider] : [];
 
 const accountKey = (email: unknown): string => String(email ?? "").trim().toLowerCase();
+/** `clientIp` has replaced this header with the address Express resolved. */
+const clientAddress = (request: Request) => request.headers.get("x-forwarded-for") ?? "unknown";
 
 /** Signs in someone the server has already authenticated (sign-up, LDAP, account switch). Not reachable over HTTP. */
 const serverSessions = {
@@ -125,8 +129,10 @@ export const auth = betterAuth({
       // Guessing one account's password, or mailing it over and over, from many addresses. Server-side
       // calls (no request) are limited by the route that makes them.
       if (ctx.request && (ctx.path === "/sign-in/email" || ctx.path === "/request-password-reset")) {
-        const limit = ctx.path === "/sign-in/email" ? "login" : "resetPassword";
-        if (!(await tryConsume(limit, accountKey(ctx.body?.email)))) {
+        const email = accountKey(ctx.body?.email);
+        const allowed =
+          ctx.path === "/sign-in/email" ? await tryLogin(email, clientAddress(ctx.request)) : await tryConsume("resetPassword", email);
+        if (!allowed) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Please try again later." });
         }
       }
@@ -140,7 +146,9 @@ export const auth = betterAuth({
       if (ctx.path === "/change-password") return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
     }),
     after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession) await resetLimit("login", accountKey(ctx.body?.email));
+      if (ctx.path === "/sign-in/email" && ctx.context.newSession && ctx.request) {
+        await resetLogin(accountKey(ctx.body?.email), clientAddress(ctx.request));
+      }
     }),
   },
   databaseHooks: {

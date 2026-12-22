@@ -23,7 +23,7 @@ import { forbidden, HttpError } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assertRefs, findOwned } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { zCustomValues, zNumber, zRef, zRefs, zShort } from "./asset-schemas.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
@@ -125,7 +125,7 @@ export const locationInput = z.object({
 });
 export type LocationInput = z.infer<typeof locationInput>;
 
-async function checkRefs(input: LocationInput): Promise<void> {
+async function checkRefs(input: LocationInput, locationId?: number): Promise<void> {
   await assertRefs(location, "parentLocation", input.parentLocation);
   await assertRefs(file, "image", input.image);
   await assertRefs(file, "files", input.files);
@@ -133,6 +133,9 @@ async function checkRefs(input: LocationInput): Promise<void> {
   await assertRefs(team, "teams", input.teams);
   await assertRefs(vendor, "vendors", input.vendors);
   await assertRefs(customer, "customers", input.customers);
+  const held = async (link: Link) => (locationId ? (await linked(link, [locationId])).get(locationId) : undefined);
+  await assertPickable(vendor, input.vendors, await held(locationLinks.vendors));
+  await assertPickable(customer, input.customers, await held(locationLinks.customers));
 }
 
 const columns = (input: LocationInput) => ({
@@ -192,7 +195,7 @@ export async function patchLocation(id: number, input: LocationInput) {
   const before = await findOwned(location, id);
   if (!(await locationEditable(before))) throw forbidden();
   if (input.parentLocation === id) throw new HttpError(406, "assets.parentSameLocation");
-  await checkRefs(input);
+  await checkRefs(input, id);
   const usersBefore = await locationUserIds(id);
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx

@@ -45,7 +45,7 @@ import {
 import { badRequest } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
-import { assertRefs, findOwned, refId } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, findOwned, refId } from "../lib/tenant.ts";
 import { date, ref } from "../services/planning-base.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { grouped, userMinisById } from "../services/work-order-dto.ts";
@@ -120,13 +120,14 @@ async function assertSettingsRefs(table: typeof workOrderCategory | typeof purch
   }
 }
 
-async function assertInputRefs(action: ActionInput, conditions: ConditionInput[]): Promise<void> {
+async function assertInputRefs(action: ActionInput, conditions: ConditionInput[], currentVendors: (number | null)[] = []): Promise<void> {
   const both = [action, ...conditions];
   await assertRefs(asset, "asset", both.map((p) => p.asset));
   await assertRefs(location, "location", both.map((p) => p.location));
   await assertRefs(ownUser, "user", both.map((p) => p.user));
   await assertRefs(team, "team", both.map((p) => p.team));
   await assertRefs(vendor, "vendor", both.map((p) => p.vendor));
+  await assertPickable(vendor, both.map((p) => p.vendor), currentVendors);
   await assertRefs(part, "part", conditions.map((c) => c.part));
   await assertSettingsRefs(workOrderCategory, "workOrderCategory", both.map((p) => refId(p.workOrderCategory)));
   await assertSettingsRefs(purchaseOrderCategory, "purchaseOrderCategory", both.map((p) => refId(p.purchaseOrderCategory)));
@@ -322,7 +323,9 @@ router.patch("/workflows/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const row = await findOwned(workflow, intParam(req));
   const input = body(req, workflowInput);
-  await assertInputRefs(input.action, input.secondaryConditions ?? []);
+  const before = (await show(row.id))!;
+  const held = [before.action, ...before.secondaryConditions].map((p) => p.vendor?.id ?? null);
+  await assertInputRefs(input.action, input.secondaryConditions ?? [], held);
   // As in Java, an edit replaces the workflow, so it gets a new id.
   const id = await db.transaction(async (tx) => {
     await removeWorkflow(tx, row);

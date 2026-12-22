@@ -65,11 +65,14 @@ export const toLocationForm = toForm;
 
 export function LocationFormModal({
   record,
+  source,
   defaults,
   title,
   onClose,
 }: {
   record?: LocationShowDTO;
+  /** The location being duplicated, for the names it links to. */
+  source?: LocationShowDTO;
   defaults?: Partial<Form>;
   title?: string;
   onClose: () => void;
@@ -96,11 +99,11 @@ export function LocationFormModal({
       />
       <EntityMultiSelect kind="user" label={t("fields.workers")} value={form.workers} onChange={(ids) => set("workers", ids)} />
       <EntityMultiSelect kind="team" label={t("fields.teams")} value={form.teams} onChange={(ids) => set("teams", ids)} />
-      <EntityMultiSelect kind="vendor" known={record?.vendors} label={t("fields.vendors")} value={form.vendors} onChange={(ids) => set("vendors", ids)} />
+      <EntityMultiSelect kind="vendor" known={(record ?? source)?.vendors} label={t("fields.vendors")} value={form.vendors} onChange={(ids) => set("vendors", ids)} />
       <EntityMultiSelect
         kind="customer"
         label={t("fields.customers")}
-        known={record?.customers}
+        known={(record ?? source)?.customers}
         value={form.customers}
         onChange={(ids) => set("customers", ids)}
       />
