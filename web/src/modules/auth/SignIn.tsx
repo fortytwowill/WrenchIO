@@ -1,14 +1,15 @@
 import { Alert, Button, Card, Container, PasswordInput, Stack, TextInput, Title, Group, Anchor } from "@mantine/core";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { useAuth } from "../../app/auth";
 
 export default function SignIn() {
   const { t } = useTranslation("auth");
   const { signedIn, signIn } = useAuth();
   const from = (useLocation().state as { from?: string } | null)?.from ?? "/";
-  const [email, setEmail] = useState("");
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,9 @@ export default function SignIn() {
               <Button type="submit" loading={busy} fullWidth>
                 {t("signIn")}
               </Button>
+              <Anchor component={Link} to="/recover-password" ta="center">
+                {t("forgot")}
+              </Anchor>
               <Anchor component={Link} to="/sign-up" ta="center">
                 {t("createAccount")}
               </Anchor>

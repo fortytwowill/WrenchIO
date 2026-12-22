@@ -1,7 +1,7 @@
 import { Alert, Button, Card, Container, PasswordInput, SimpleGrid, Stack, TextInput, Title, Anchor } from "@mantine/core";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import { useAuth } from "../../app/auth";
 
@@ -10,7 +10,11 @@ const EMPTY = { firstName: "", lastName: "", email: "", phone: "", companyName: 
 export default function SignUp() {
   const { t, i18n } = useTranslation("auth");
   const { signedIn, signIn } = useAuth();
-  const [values, setValues] = useState(EMPTY);
+  const [params] = useSearchParams();
+  // An invitation link carries the role to join; an invited person does not create a company.
+  const role = Number(params.get("role")) || null;
+  const [values, setValues] = useState(() => ({ ...EMPTY, email: params.get("email") ?? "" }));
+  const [activate, setActivate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,11 +37,14 @@ export default function SignUp() {
     try {
       await api.post("auth/signup", {
         ...values,
+        ...(role ? { role: { id: role } } : {}),
         employeesCount: 0,
         language: i18n.language.toUpperCase(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      await signIn(values.email.trim(), values.password);
+      // With email turned on, the account stays disabled until the link in the message is opened.
+      await signIn(values.email.trim(), values.password).catch(() => setActivate(true));
+      setBusy(false);
     } catch (e) {
       setError((e instanceof Error && e.message) || t("signUpFailed"));
       setBusy(false);
@@ -53,6 +60,11 @@ export default function SignUp() {
         <Card padding="lg">
           <form onSubmit={(e) => void submit(e)}>
             <Stack>
+              {activate && (
+                <Alert color="green" role="alert">
+                  {t("checkEmail")}
+                </Alert>
+              )}
               {error && (
                 <Alert color="red" role="alert">
                   {error}
@@ -62,7 +74,7 @@ export default function SignUp() {
                 <TextInput autoComplete="given-name" {...field("firstName")} />
                 <TextInput autoComplete="family-name" {...field("lastName")} />
               </SimpleGrid>
-              <TextInput autoComplete="organization" {...field("companyName")} />
+              {!role && <TextInput autoComplete="organization" {...field("companyName")} />}
               <TextInput type="tel" autoComplete="tel" {...field("phone")} />
               <TextInput type="email" autoComplete="email" {...field("email")} />
               <PasswordInput autoComplete="new-password" description={t("passwordRule")} minLength={8} {...field("password")} />

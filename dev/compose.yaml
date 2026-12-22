@@ -1,3 +1,4 @@
+# Run with Kiri: kiri compose -f dev/compose.yaml up -d --build
 # Local backend for the new web app: this fork's API (built from ../api) plus Postgres and MinIO.
 # Ports avoid the sibling projects' dev stacks.
 name: atlas-dev
@@ -50,6 +51,7 @@ services:
       SMTP_PWD: dev
       SMTP_FROM: dev@localhost
       MAIL_RECIPIENTS: ""
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
       SPRING_PROFILES_ACTIVE: ""
       OAUTH2_PROVIDER: ""
       OAUTH2_CLIENT_ID: ""

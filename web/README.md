@@ -8,13 +8,19 @@ It talks to the Atlas Java API (license checks removed in this fork) through `/a
 ```bash
 # once: a throwaway signing key for the local API (the API wants base64)
 echo "JWT_SECRET_KEY=$(openssl rand -base64 64 | tr -d '\n')" > ../dev/.env
-docker compose -f ../dev/compose.yaml up -d --build   # API on :8090, Postgres :5440, MinIO :9010
+kiri compose -f ../dev/compose.yaml up -d --build     # API on :8090, Postgres :5440, MinIO :9010
 bun install && bun run dev                    # http://localhost:5190
 bun run typecheck && bun run test && bun run build
 ```
 
 The API refuses browser requests from any other address than `PUBLIC_FRONT_URL` (`http://localhost:5190` in
 the dev compose). In production serve this app and `/api/` from one address and set that variable to it.
+
+## Deploy
+
+The root `docker-compose.yml` builds this folder into an image and serves it with the API:
+`kiri compose up -d --build`. Addresses the API writes into emails (`/app/...`, `/account/...`) are redirected by
+`src/modules/auth/legacy.ts`. Single sign-on is not supported by this app yet.
 
 ## Offline
 

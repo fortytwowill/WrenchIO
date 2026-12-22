@@ -337,6 +337,10 @@ public class UserService {
             User user = findByEmail(email).get();
             if (!user.isEnabled())
                 throw new CustomException("User is disabled", HttpStatus.NOT_ACCEPTABLE);
+            // Fork change: the super admin address is public and not owned by the operator, so never mail it
+            // a reset link. Its password comes from SUPER_ADMIN_PASSWORD.
+            if (user.getRole() != null && user.getRole().getRoleType() == RoleType.ROLE_SUPER_ADMIN)
+                throw new CustomException("No reset for the super admin", HttpStatus.FORBIDDEN);
             Helper helper = new Helper();
             String password = helper.generateString().replace("-", "").substring(0, 8).toUpperCase();
 

@@ -159,6 +159,8 @@ storage:
 
 allowed-organization-admins: ${ALLOWED_ORGANIZATION_ADMINS:}
 cloud-version: ${CLOUD_VERSION:false}
+super-admin:
+  password: ${SUPER_ADMIN_PASSWORD:}
 enable-sso: ${ENABLE_SSO:false}
 oauth2:
   success-redirect-url: ${PUBLIC_FRONT_URL}/oauth2/success
