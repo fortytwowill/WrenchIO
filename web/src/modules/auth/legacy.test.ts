@@ -15,6 +15,7 @@ test.each([
   ["/account/login", "?email=a@b.co", "/sign-in?email=a@b.co"],
   ["/account/recover-password", "", "/recover-password"],
   ["/account/deleted", "", "/sign-in"],
+  ["/App/work-orders/5", "", "/"],
 ])("server link %s%s opens %s", (pathname, search, target) => {
   expect(legacyTarget(pathname, search)).toBe(target);
 });

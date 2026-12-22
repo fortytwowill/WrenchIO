@@ -10,6 +10,9 @@ const PAGES: [RegExp, string][] = [
 ];
 
 export function legacyTarget(pathname: string, search: string): string {
-  const [from, to] = PAGES.find(([from]) => from.test(pathname))!;
+  // The router ignores letter case, these patterns do not: an odd link goes home instead of crashing.
+  const page = PAGES.find(([from]) => from.test(pathname));
+  if (!page) return "/";
+  const [from, to] = page;
   return (pathname.replace(from, to).replace(/\/+$/, "") || "/") + search;
 }

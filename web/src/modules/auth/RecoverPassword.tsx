@@ -15,7 +15,10 @@ export default function RecoverPassword() {
     setBusy(true);
     setResult(null);
     try {
-      await api.get(`auth/resetpwd?email=${encodeURIComponent(email.trim())}`);
+      // In the body, so the address does not end up in server logs.
+      const form = new FormData();
+      form.set("email", email.trim());
+      await api.post("auth/resetpwd", form);
       setResult({ ok: true, text: t("resetSent") });
     } catch (e) {
       // For example: the server has no mail settings.

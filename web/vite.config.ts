@@ -6,6 +6,8 @@ const API = process.env.API_URL ?? "http://localhost:8090";
 const STORAGE = process.env.STORAGE_URL ?? "http://localhost:9010";
 
 export default defineConfig({
+  // Not the default "assets": that is also the app's page address for assets (/assets/:id).
+  build: { assetsDir: "static" },
   plugins: [
     react(),
     VitePWA({
