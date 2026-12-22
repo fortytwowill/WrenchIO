@@ -1,0 +1,16 @@
+gpt-image-2 via omp generate_image on openai-codex OAuth, 2026-12-22. First attempt, used as generated.
+
+Use case: photorealistic-natural
+Asset type: background scene for a 2:1 website hero banner and GitHub social preview. A logo and headline are added later in code over the left half, so the image itself carries no text.
+Primary request: an editorial photograph of a plant room where a maintenance technician tightens a pipe fitting with a wrench.
+
+Scene/backdrop: a tidy industrial plant room in soft daylight. Along the right side stand a navy pump set with a grey electric motor and steel pipework with flanges and valve handwheels, receding into the distance. A wide, clear floor and a pale wall fill the left side.
+Subject: one maintenance technician standing on the right, seen from the hips up in three-quarter view, facing the pipework. Both hands hold a steel combination wrench set on a flange nut at chest height. Navy work shirt with the sleeves rolled, an orange high-visibility vest, clear safety glasses, close-fitting grey work gloves, no hat. Calm, focused expression.
+Supporting detail: one valve handwheel painted orange. A rugged tablet in a dark case rests on the pump base beside the technician, its screen dark. A closed steel tool chest far down the room, small and out of focus.
+Style/medium: photorealistic documentary photograph, 50 mm lens at f/2.8, natural skin texture, real fabric wear, slight dust on the pipework. No stock-photo gloss, no illustration.
+Composition/framing: wide landscape, full bleed, no frame, no rounded corners, no vignette. The technician stands in the right quarter of the frame, centred about 82% of the way across, with the pump and pipework behind and to the right of them. The left half of the frame is the soft, pale, out-of-focus wall and floor with no detail. Detail and colour build from left to right. The top eighth and the bottom eighth are spare margin that will be cropped: keep the head, the wrench and both hands inside the middle of the height.
+Lighting/mood: soft bright daylight from high windows, cool tones, gentle contrast. Calm and orderly.
+Color palette: cool navy and steel blue overall with off-white walls. Orange is the only strong accent: the vest and the one orange handwheel. No warm or sepia grade.
+Constraints: an orderly, safe plant room. The machine is stopped: nothing spins, no spray, no steam, no sparks, no leaks, and the floor is clean and dry. Hands are anatomically correct with five fingers, and the wrench is one plain steel tool held the way a person would hold it. Gauges are small and out of focus with nothing readable. Any tags or labels are small blank rectangles.
+Avoid: any text, letters, numbers, logos, brand marks, signage wording, watermarks, UI panels, borders. No readable gauge dials or nameplates, no check marks, no wrench icon.
+Reminder: the technician stands in the right quarter of the frame and the left half is empty pale wall.

@@ -1,3 +1,15 @@
+<!-- markdownlint-disable MD033 MD041 -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/wrenchio-logo-dark.svg" />
+    <img src=".github/assets/wrenchio-logo.svg" alt="WrenchIO" width="644" />
+  </picture>
+</p>
+<p align="center">
+  <img src=".github/assets/wrenchio-banner.jpg" alt="WrenchIO: maintenance management on your own servers. A maintenance technician tightens a pipe flange with a wrench." />
+</p>
+<!-- markdownlint-enable MD033 MD041 -->
+
 # WrenchIO
 
 Self-hosted maintenance management: work orders, preventive maintenance, assets, locations, meters,
