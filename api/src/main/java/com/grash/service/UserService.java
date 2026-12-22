@@ -169,14 +169,12 @@ public class UserService {
             }
             List<UserInvitation> userInvitations =
                     userInvitationService.findByRoleAndEmail(role.getId(), user.getEmail());
-            if (enableInvitationViaEmail && userInvitations.isEmpty()) {
+            // Fork change: role ids are small numbers anyone can guess, so joining a company always takes an
+            // invitation. Upstream only checked this when invitations were sent by email.
+            if (userInvitations.isEmpty()) {
                 throw new CustomException("You are not invited to this organization for this role",
                         HttpStatus.NOT_ACCEPTABLE);
             }
-            if (!enableInvitationViaEmail && role.getRoleType().equals(RoleType.ROLE_SUPER_ADMIN)
-                    && userInvitations.isEmpty())
-                throw new CustomException("You should enable invitation via email to signup as superadmin",
-                        HttpStatus.FORBIDDEN);
             userInvitations.sort(Comparator.comparing(UserInvitation::getCreatedAt).reversed());
             user.setRole(role);
             if (role.getCompanySettings() == null) {

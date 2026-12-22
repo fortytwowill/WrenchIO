@@ -452,7 +452,7 @@ class UserServiceTest {
         }
 
         @Test
-        void superAdminRole_withoutInvitationEmailOrInvitation_throwsForbidden() {
+        void superAdminRole_withoutInvitationEmailOrInvitation_throws() {
             Role superAdminRole = Role.builder()
                     .id(3L).name("Super Admin").roleType(RoleType.ROLE_SUPER_ADMIN)
                     .code(RoleCode.ADMIN).paid(false).build();
@@ -468,7 +468,7 @@ class UserServiceTest {
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.signup(signupRequest));
-            assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
+            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
         }
 
         @Test
@@ -679,6 +679,28 @@ class UserServiceTest {
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.signup(signupRequest));
             assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
+        }
+
+        @Test
+        void invitedRole_noInvitationWithoutEmailFeature_throwsAndCreatesNothing() {
+            Role invitedRole = Role.builder()
+                    .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
+                    .code(RoleCode.TECHNICIAN).paid(false).build();
+            signupRequest.setRole(invitedRole);
+            mappedUser.setRole(invitedRole);
+            ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", false);
+
+            when(userMapper.toModel(signupRequest)).thenReturn(mappedUser);
+            when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
+            when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
+            when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
+            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
+                    .thenReturn(new ArrayList<>());
+
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> userService.signup(signupRequest));
+            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
+            verify(userRepository, never()).save(any(User.class));
         }
 
         @Test
