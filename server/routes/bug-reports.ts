@@ -10,7 +10,7 @@ import { type Request, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { auth } from "../auth/auth.ts";
-import { requireSuperAdmin } from "../auth/require-actor.ts";
+import { limitPublicRead, requireSuperAdmin } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
 import { bugReport, db, ownUser } from "../db/index.ts";
 import { sendMail } from "../lib/emails.ts";
@@ -83,7 +83,7 @@ async function sender(req: Request): Promise<{ userId: number; companyId: number
 
 export const publicRouter = Router();
 
-publicRouter.get("/bug-reports/limits", (_req, res) => {
+publicRouter.get("/bug-reports/limits", limitPublicRead, (_req, res) => {
   res.json({ maxAttachments: maxFiles, maxAttachmentBytes: maxBytes, appVersion: config.APP_VERSION });
 });
 

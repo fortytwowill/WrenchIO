@@ -58,6 +58,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
   const auth = useAuth();
   const isSelf = user.id === auth.user?.id;
   const canManage = auth.canEdit(PermissionEntity.PEOPLE_AND_TEAMS, user);
+  const canSetRate = auth.canEditOther(PermissionEntity.PEOPLE_AND_TEAMS);
   const locked = isSelf || !canManage;
   const [shift, setShift] = useState(false);
   const save = useWrite(async (body: Record<string, unknown>) => api.patch(`users/${user.id}`, body), "users");
@@ -117,7 +118,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
           </Group>
           <TextInput type="tel" label={t("phone")} value={phone} onChange={(e) => setPhone(e.currentTarget.value)} />
           <TextInput label={t("jobTitle")} value={jobTitle} onChange={(e) => setJobTitle(e.currentTarget.value)} />
-          <NumberInput label={t("rate")} min={0} allowDecimal={false} value={rate} onChange={setRate} />
+          <NumberInput label={t("rate")} min={0} allowDecimal={false} disabled={!canSetRate} value={rate} onChange={setRate} />
           <Select
             label={t("role")}
             required

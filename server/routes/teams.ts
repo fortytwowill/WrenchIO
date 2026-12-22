@@ -12,6 +12,7 @@ import { notify } from "../lib/notifications.ts";
 import { assertCan, assertCanDelete, assertCanEdit, can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
+import { ownScope } from "../services/inventory.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
@@ -55,7 +56,12 @@ const searchFields: SearchFields = {
 router.post("/teams/search", async (req, res) => {
   const isClient = actor().role.type === "ROLE_CLIENT";
   if (isClient) assertCan("view", "PEOPLE_AND_TEAMS");
-  const found = await searchPage(team, searchFields, body(req, searchCriteria), isClient ? inCompany(team) : undefined);
+  const found = await searchPage(
+    team,
+    searchFields,
+    body(req, searchCriteria),
+    and(isClient ? inCompany(team) : undefined, ownScope("PEOPLE_AND_TEAMS", team.createdBy)),
+  );
   const rows = await byIds(team, found.content);
   res.json({ ...found, content: await showDtos(found.content.map((id) => rows.get(id)!)) });
 });

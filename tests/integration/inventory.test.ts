@@ -96,7 +96,7 @@ describe.skipIf(!TEST_DATABASE_URL)("inventory", () => {
 
   test("warns once stock falls under the minimum, not before", async () => {
     const part = await makePart("Belt", 5, { minQuantity: 3 });
-    // The person consuming gets no in-app notice (as in Java), but everyone who manages settings is mailed.
+    // Managers and assignees are mailed; the person consuming gets the in-app notice (see the security hardening tests).
     const alerts = () => mail.received.filter((m) => m.to.includes(email) && m.raw.includes("Belt"));
     const order = await make("/work-orders", { title: "Low" });
     await client.patch(`/part-quantities/work-order/${order}`, [part]);

@@ -68,6 +68,8 @@ router.patch("/part-quantities/work-order/:id", requireClient, async (req, res) 
     await tx.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.id, order.id)).for("update");
     if (!order.firstTimeToReact)
       await tx.update(workOrder).set({ firstTimeToReact: new Date() }).where(eq(workOrder.id, order.id));
+    // Locked, so a concurrent change or delete of one line cannot make stock come back wrong or twice.
+    await tx.select({ id: partQuantity.id }).from(partQuantity).where(eq(partQuantity.workOrderId, order.id)).for("update");
     const lines = await linesOf(partQuantity.workOrderId, order.id, tx);
     const after: AfterCommit[] = [];
     for (const partId of wanted) {
@@ -77,9 +79,10 @@ router.patch("/part-quantities/work-order/:id", requireClient, async (req, res) 
         .insert(partQuantity)
         .values({ companyId: order.companyId, partId, workOrderId: order.id, quantity: 1, isDemo: false, ...createdByActor() });
     }
-    // Removing a line here does not return its stock (as in Java); DELETE /part-quantities/:id does.
-    const removed = lines.filter((l) => !wanted.includes(l.partId)).map((l) => l.id);
-    if (removed.length) await tx.delete(partQuantity).where(inArray(partQuantity.id, removed));
+    for (const line of lines.filter((l) => !wanted.includes(l.partId))) {
+      after.push(await consumePart(tx, { partId: line.partId, quantity: -line.quantity, workOrder: order, deleteConsumption: true }));
+      await tx.delete(partQuantity).where(eq(partQuantity.id, line.id));
+    }
     return after;
   });
   await afterCommit(effects);
@@ -126,20 +129,25 @@ router.post("/part-quantities", requireClient, async (req, res) => {
   const order = input.purchaseOrder ? await editablePurchaseOrder(input.purchaseOrder.id) : undefined;
   const work = input.workOrder ? await editableWorkOrder(input.workOrder.id) : undefined;
   await assertRefs(part, "part", input.part);
-  const [row] = await db
-    .insert(partQuantity)
-    .values({
-      // A super account may be editing a child company's order.
-      companyId: work?.companyId ?? order?.companyId ?? actor().companyId,
-      partId: input.part.id,
-      workOrderId: input.workOrder?.id ?? null,
-      purchaseOrderId: input.purchaseOrder?.id ?? null,
-      quantity: input.quantity,
-      isDemo: false,
-      ...createdByActor(),
-    })
-    .returning();
-  res.json((await partQuantitiesShow([row!]))[0]);
+  const { row, effect } = await db.transaction(async (tx) => {
+    const after = work ? await consumePart(tx, { partId: input.part.id, quantity: input.quantity, workOrder: work }) : async () => {};
+    const [row] = await tx
+      .insert(partQuantity)
+      .values({
+        // A super account may be editing a child company's order.
+        companyId: work?.companyId ?? order?.companyId ?? actor().companyId,
+        partId: input.part.id,
+        workOrderId: input.workOrder?.id ?? null,
+        purchaseOrderId: input.purchaseOrder?.id ?? null,
+        quantity: input.quantity,
+        isDemo: false,
+        ...createdByActor(),
+      })
+      .returning();
+    return { row: row!, effect: after };
+  });
+  await afterCommit([effect]);
+  res.json((await partQuantitiesShow([row]))[0]);
 });
 
 /** Locks the line so two edits cannot both move the same stock. */

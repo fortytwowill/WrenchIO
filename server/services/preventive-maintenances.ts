@@ -1,5 +1,5 @@
 /** Preventive maintenances: what they show, when they run next, and the work order they produce. */
-import { and, asc, desc, eq, exists, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   company,
   companySettings,
@@ -13,6 +13,7 @@ import {
   preventiveMaintenanceFiles,
   schedule,
   scheduleDaysOfWeek,
+  tTeamUserAssociations,
   type Tx,
   workOrder,
 } from "../db/index.ts";
@@ -73,6 +74,27 @@ export const pmSearchFields: SearchFields = {
 export function listedCompanies(): number[] {
   const who = actor();
   return who.childCompanyIds.length ? who.childCompanyIds : [who.companyId];
+}
+
+/** Without "view other", a list shows what `canViewPm` allows: own, primary user, team, or assigned. */
+export function pmListScope(): SQL | undefined {
+  const who = actor();
+  if (who.isSuperAdmin || can("viewOther", "PREVENTIVE_MAINTENANCES")) return undefined;
+  return or(
+    eq(preventiveMaintenance.createdBy, who.id),
+    eq(preventiveMaintenance.primaryUserId, who.id),
+    inArray(
+      preventiveMaintenance.teamId,
+      db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, who.id)),
+    ),
+    inArray(
+      preventiveMaintenance.id,
+      db
+        .select({ id: preventiveMaintenanceAssignedTo.preventiveMaintenanceId })
+        .from(preventiveMaintenanceAssignedTo)
+        .where(eq(preventiveMaintenanceAssignedTo.assignedToId, who.id)),
+    ),
+  );
 }
 
 export async function assignedByPm(ids: number[], tx: Tx | typeof db = db): Promise<Map<number, number[]>> {

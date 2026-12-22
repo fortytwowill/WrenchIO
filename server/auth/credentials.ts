@@ -7,10 +7,13 @@ export interface SignInOwner {
   authUserId: string | null;
 }
 
-/** Creates the Better Auth identity for a new person and returns its id. */
-export async function createSignIn(tx: Tx, who: { email: string; name: string; passwordHash: string }): Promise<string> {
+/**
+ * Creates the Better Auth identity for a new person and returns its id. `verified` says the address was
+ * proven: an invitation token, a mailed link, or LDAP. A sign-up that proves nothing stays unverified.
+ */
+export async function createSignIn(tx: Tx, who: { email: string; name: string; passwordHash: string; verified: boolean }): Promise<string> {
   const id = crypto.randomUUID();
-  await tx.insert(user).values({ id, name: who.name, email: who.email, emailVerified: true });
+  await tx.insert(user).values({ id, name: who.name, email: who.email, emailVerified: who.verified });
   await tx.insert(account).values({ id: crypto.randomUUID(), accountId: id, providerId: "credential", userId: id, password: who.passwordHash });
   return id;
 }

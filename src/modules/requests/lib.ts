@@ -54,7 +54,6 @@ export const carryRequestFields = (r: Request) => ({
   customers: refs((r.customers ?? []).map((c) => c.id)),
   assignedTo: refs((r.assignedTo ?? []).map((u) => u.id)),
   audioDescription: r.audioDescription ? { id: r.audioDescription.id } : null,
-  cancelled: false,
 });
 
 export const statusKey = (r: Request) => (r.cancelled ? "REJECTED" : r.workOrder ? "APPROVED" : "PENDING");

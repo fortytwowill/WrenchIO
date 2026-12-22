@@ -1,4 +1,6 @@
 /** Rules and request shapes shared by the inventory routes. */
+import { eq, type SQL } from "drizzle-orm";
+import type { PgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import type { PermissionEntity } from "../lib/enums.ts";
 import { actor } from "../lib/context.ts";
@@ -15,6 +17,10 @@ export const canEdit = (entity: PermissionEntity, createdBy: number | null) =>
   can("editOther", entity) || createdBy === actor().id;
 export const canDelete = (entity: PermissionEntity, createdBy: number | null) =>
   can("deleteOther", entity) || createdBy === actor().id;
+
+/** The list rule of `canView`: a client without "view other" lists only what it created. */
+export const ownScope = (entity: PermissionEntity, createdBy: PgColumn): SQL | undefined =>
+  can("viewOther", entity) || actor().role.type !== "ROLE_CLIENT" ? undefined : eq(createdBy, actor().id);
 
 export function must(allowed: boolean): void {
   if (!allowed) throw forbidden();

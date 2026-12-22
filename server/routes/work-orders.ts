@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, location, partQuantity, workOrder } from "../db/index.ts";
@@ -13,7 +13,7 @@ import { findOwned } from "../lib/tenant.ts";
 import { viewableAsset } from "../services/assets.ts";
 import { locationViewable } from "../services/locations.ts";
 import { viewablePart } from "../services/parts.ts";
-import { viewableWorkOrder } from "../services/work-order-access.ts";
+import { viewableWhere, viewableWorkOrder } from "../services/work-order-access.ts";
 import { baseMiniOf, orderedWorkOrders, workOrderShow, workOrderShows } from "../services/work-order-dto.ts";
 import { changeStatusBody, idRef, patchBody, postBody } from "../services/work-order-input.ts";
 import { calendarEvents, countUrgent, workOrderFields, workOrderSearch } from "../services/work-order-search.ts";
@@ -60,26 +60,33 @@ const showWhere = async (ids: { id: number }[]) => workOrderShows(ids.map((r) =>
 
 router.get("/work-orders/asset/:id", async (req, res) => {
   const found = await viewableAsset(intParam(req));
-  res.json(await showWhere(await db.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.assetId, found.id))));
+  res.json(
+    await showWhere(
+      await db.select({ id: workOrder.id }).from(workOrder).where(and(eq(workOrder.assetId, found.id), viewableWhere())),
+    ),
+  );
 });
 
 router.get("/work-orders/location/:id", async (req, res) => {
   const found = await findOwned(location, intParam(req));
   if (!(await locationViewable(found))) throw forbidden();
   res.json(
-    await showWhere(await db.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.locationId, found.id))),
+    await showWhere(
+      await db.select({ id: workOrder.id }).from(workOrder).where(and(eq(workOrder.locationId, found.id), viewableWhere())),
+    ),
   );
 });
 
 router.get("/work-orders/part/:id", async (req, res) => {
   const id = intParam(req);
   await viewablePart(id);
+  const linked = db.select({ id: partQuantity.workOrderId }).from(partQuantity).where(eq(partQuantity.partId, id));
   const rows = await db
-    .select({ id: partQuantity.workOrderId })
-    .from(partQuantity)
-    .where(and(eq(partQuantity.partId, id), isNotNull(partQuantity.workOrderId)));
-  const ids = [...new Set(rows.map((r) => r.id!))].sort((a, b) => a - b);
-  res.json(await workOrderShows(ids));
+    .select({ id: workOrder.id })
+    .from(workOrder)
+    .where(and(inArray(workOrder.id, linked), viewableWhere()))
+    .orderBy(asc(workOrder.id));
+  res.json(await showWhere(rows));
 });
 
 router.get("/work-orders/:id", async (req, res) => {

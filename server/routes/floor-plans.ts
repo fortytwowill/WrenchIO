@@ -7,6 +7,7 @@ import { actor } from "../lib/context.ts";
 import { byIds, fileThumbnail } from "../lib/dto.ts";
 import { badRequest, forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
+import { assertCan } from "../lib/permissions.ts";
 import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { zRef } from "../services/asset-schemas.ts";
 import { locationEditable, locationViewable } from "../services/locations.ts";
@@ -56,6 +57,7 @@ router.get("/floor-plans/:id", async (req, res) => {
 });
 
 router.post("/floor-plans", requireClient, async (req, res) => {
+  assertCan("create", "LOCATIONS");
   const input = body(req, createBody);
   if (input.location == null) throw badRequest("errors.invalidReference", { field: "location" });
   await assertRefs(location, "location", input.location);

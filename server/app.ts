@@ -5,7 +5,7 @@ import { toNodeHandler } from "better-auth/node";
 import { resolve } from "node:path";
 import { config, isProduction, trustedOrigins } from "./config.ts";
 import { auth } from "./auth/auth.ts";
-import { requireActor } from "./auth/require-actor.ts";
+import { limitPublicRead, requireActor } from "./auth/require-actor.ts";
 import { limitAuthBody } from "./lib/auth-body-limit.ts";
 import { clientIp, trustProxySetting } from "./lib/client-ip.ts";
 import { errorHandler, HttpError, notFound } from "./lib/errors.ts";
@@ -41,8 +41,8 @@ export async function createApp(): Promise<Express> {
   app.set("trust proxy", trustProxySetting());
   app.use(securityHeaders);
   app.use(compression());
-  app.get("/health-check", (_req, res) => void res.json({ success: true, message: "Service is up and running" }));
-  app.use("/storage", storageProxy);
+  app.get("/health-check", limitPublicRead, (_req, res) => void res.json({ success: true, message: "Service is up and running" }));
+  app.use("/storage", limitPublicRead, storageProxy);
   app.use("/api", cors({ origin: trustedOrigins, credentials: true }));
   app.use("/api", createOriginGuard(trustedOrigins));
 

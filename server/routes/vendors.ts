@@ -1,5 +1,5 @@
 /** Vendors and customers: the directory of outside companies. */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, currency, customer, vendor } from "../db/index.ts";
@@ -12,7 +12,7 @@ import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts"
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "../services/custom-fields.ts";
-import { canDelete, canEdit, canView, customFields, must, mustViewList, number, ref, requireClient, text } from "../services/inventory.ts";
+import { canDelete, canEdit, canView, customFields, must, mustViewList, number, ownScope, ref, requireClient, text } from "../services/inventory.ts";
 import { afterCommit } from "../services/parts.ts";
 import { cleanText } from "../services/sanitize.ts";
 
@@ -94,7 +94,7 @@ router.post("/vendors/search", async (req, res) => {
     vendor,
     { ...searchable(vendor), companyName: vendor.companyName, vendorType: vendor.vendorType },
     criteria,
-    inCompany(vendor),
+    and(inCompany(vendor), ownScope(ENTITY, vendor.createdBy)),
   );
   const byId = await byIds(vendor, found.content);
   res.json({ ...found, content: await vendorsShow(found.content.map((id) => byId.get(id)!)) });
@@ -196,7 +196,7 @@ router.post("/customers/search", async (req, res) => {
     customer,
     { ...searchable(customer), customerType: customer.customerType, billingName: customer.billingName },
     criteria,
-    inCompany(customer),
+    and(inCompany(customer), ownScope(ENTITY, customer.createdBy)),
   );
   const byId = await byIds(customer, found.content);
   res.json({ ...found, content: await customersShow(found.content.map((id) => byId.get(id)!)) });

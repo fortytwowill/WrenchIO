@@ -38,7 +38,6 @@ export const router = Router();
 export const publicRouter = Router();
 
 const requestInput = z.object({ ...baseShape, contact: z.string().max(255).nullish(), audioDescription: ref });
-const patchInput = requestInput.extend({ cancelled: z.boolean().nullish() });
 
 router.post("/requests/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
@@ -109,7 +108,7 @@ router.patch("/requests/:id", requireClient, async (req, res) => {
   if (!can("editOther", "REQUESTS") && row.createdBy !== who.id && !(await workers(row, assigned)).includes(who.id)) {
     throw forbidden();
   }
-  const input = body(req, patchInput);
+  const input = body(req, requestInput);
   await assertBaseRefs(input);
   await assertRefs(file, "audioDescription", input.audioDescription);
   const attached = await db.select({ id: requestFiles.filesId }).from(requestFiles).where(eq(requestFiles.requestId, row.id));
@@ -126,7 +125,6 @@ router.patch("/requests/:id", requireClient, async (req, res) => {
         title: columns.title!,
         contact: cleanText(input.contact ?? null),
         audioDescriptionId: input.audioDescription?.id ?? null,
-        cancelled: input.cancelled ?? false,
         ...updatedByActor(),
       })
       .where(eq(request.id, row.id));
@@ -250,10 +248,12 @@ publicRouter.post("/requests/portal/:uuid", limitAnonymous, async (req, res) => 
   const attached = [...new Set([...fileIds, ...[input.image?.id, input.audioDescription?.id].filter((id) => id !== undefined)])];
   await assertPortalFiles(attached, companyId, portal.uuid);
 
-  // A portal can be tied to one asset or location; that choice wins over the submitter's.
+  // Only an asset or location field lets the submitter pick one; a fixed choice in that field wins.
   const fields = await db.select().from(requestPortalField).where(eq(requestPortalField.requestPortalId, portal.id));
-  const assetId = fields.find((f) => f.type === "ASSET" && f.assetId !== null)?.assetId ?? input.asset?.id ?? null;
-  const locationId = fields.find((f) => f.type === "LOCATION" && f.locationId !== null)?.locationId ?? input.location?.id ?? null;
+  const assetField = fields.find((f) => f.type === "ASSET");
+  const locationField = fields.find((f) => f.type === "LOCATION");
+  const assetId = assetField ? (assetField.assetId ?? input.asset?.id ?? null) : null;
+  const locationId = locationField ? (locationField.locationId ?? input.location?.id ?? null) : null;
   await assertPortalRefs(companyId, assetId, locationId);
 
   const { settingsId, locale } = await portalCompany(companyId);

@@ -1,6 +1,8 @@
 /** Outbound webhooks: URL checks and queueing. Delivery is `server/jobs/webhook-delivery.job.ts`. */
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { BlockList, type LookupFunction, isIP } from "node:net";
 import { and, eq, inArray } from "drizzle-orm";
 import {
   db,
@@ -43,8 +45,18 @@ for (const [address, prefix] of [
 ] as const)
   blocked.addSubnet(address, prefix, "ipv6");
 
-/** WebhookUrlValidator: http(s) only, and every address the host resolves to must be public. */
-export async function assertWebhookUrl(url: string | null | undefined): Promise<void> {
+/** A URL that passed the check, with the address the check approved. */
+export interface WebhookTarget {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+/**
+ * WebhookUrlValidator: http(s) only, and every address the host resolves to must be public.
+ * The connection goes to the first approved address (see `postToTarget`), not to a second lookup.
+ */
+export async function resolveWebhookTarget(url: string | null | undefined): Promise<WebhookTarget> {
   if (!url?.trim()) throw badRequest("notifications.webhookUrlEmpty");
   const parsed = URL.parse(url);
   if (!parsed?.hostname) throw badRequest("notifications.webhookUrlInvalid");
@@ -57,8 +69,49 @@ export async function assertWebhookUrl(url: string | null | undefined): Promise<
     : await lookup(host, { all: true }).catch(() => {
         throw badRequest("notifications.webhookUrlUnresolved");
       });
+  if (!addresses.length) throw badRequest("notifications.webhookUrlUnresolved");
   if (addresses.some((a) => blocked.check(a.address, a.family === 6 ? "ipv6" : "ipv4")))
     throw badRequest("notifications.webhookUrlBlocked");
+  const [first] = addresses;
+  return { url: parsed, address: first!.address, family: first!.family === 6 ? 6 : 4 };
+}
+
+export async function assertWebhookUrl(url: string | null | undefined): Promise<void> {
+  await resolveWebhookTarget(url);
+}
+
+/**
+ * POSTs to the approved address and returns the status. The socket's lookup is pinned to that address,
+ * so a DNS answer that changed after the check cannot move the connection; TLS still checks the
+ * certificate against the host name, which also sets SNI and the Host header.
+ */
+export function postToTarget(target: WebhookTarget, headers: Record<string, string>, body: string, timeoutMs: number): Promise<number> {
+  const { url, address, family } = target;
+  const pinned: LookupFunction = (_host, options, callback) => {
+    if (options.all) callback(null, [{ address, family }]);
+    else callback(null, address, family);
+  };
+  const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  const { promise, resolve, reject } = Promise.withResolvers<number>();
+  const req = send(
+    {
+      hostname: url.hostname,
+      port: url.port,
+      path: `${url.pathname}${url.search}`,
+      method: "POST",
+      headers: { ...headers, "content-length": Buffer.byteLength(body) },
+      lookup: pinned,
+    },
+    (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    },
+  );
+  const timer = setTimeout(() => req.destroy(new Error("Webhook timed out")), timeoutMs);
+  req.on("close", () => clearTimeout(timer));
+  req.on("error", reject);
+  req.end(body);
+  return promise;
 }
 
 export interface Delivery {

@@ -356,7 +356,7 @@ export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
   );
 }
 
-export function CommentsCard({ woId }: { woId: number }) {
+export function CommentsCard({ woId, canComment }: { woId: number; canComment: boolean }) {
   const { t } = useTranslation("work-orders");
   const { user } = useAuth();
   const report = useReport();
@@ -387,7 +387,7 @@ export function CommentsCard({ woId }: { woId: number }) {
               <Text size="xs" c="dimmed">
                 {labelOf(c.user)} · {formatDateTime(c.createdAt)}
               </Text>
-              {c.user?.id === user?.id && (
+              {canComment && c.user?.id === user?.id && (
                 <ConfirmButton size="compact-xs" onConfirm={() => remove.mutateAsync(c.id)} />
               )}
             </Group>
@@ -397,16 +397,20 @@ export function CommentsCard({ woId }: { woId: number }) {
           </Stack>
         ))}
       </Stack>
-      <Textarea
-        label={t("comments.placeholder")}
-        autosize
-        minRows={2}
-        value={draft}
-        onChange={(e) => setDraft(e.currentTarget.value)}
-      />
-      <Button style={{ alignSelf: "flex-end" }} disabled={!draft.trim()} loading={sending} onClick={send}>
-        {t("comments.send")}
-      </Button>
+      {canComment && (
+        <>
+          <Textarea
+            label={t("comments.placeholder")}
+            autosize
+            minRows={2}
+            value={draft}
+            onChange={(e) => setDraft(e.currentTarget.value)}
+          />
+          <Button style={{ alignSelf: "flex-end" }} disabled={!draft.trim()} loading={sending} onClick={send}>
+            {t("comments.send")}
+          </Button>
+        </>
+      )}
     </Section>
   );
 }

@@ -7,9 +7,9 @@ import { config } from "../config.ts";
 import { auth, ssoProviderId } from "../auth/auth.ts";
 import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
-import { limitAnonymous, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
+import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
-import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
+import { db, ownUser, superAccountRelation, user, verificationToken } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
@@ -25,7 +25,7 @@ import { userDtoById } from "../services/users.ts";
 export const publicRouter = Router();
 export const router = Router();
 
-publicRouter.get("/auth/providers", (_req, res) => {
+publicRouter.get("/auth/providers", limitPublicRead, (_req, res) => {
   res.json({ sso: ssoProviderId ?? null, ldap: Boolean(config.LDAP_URL) });
 });
 
@@ -90,17 +90,19 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
 const linkToken = (req: Request) => (typeof req.query.token === "string" ? req.query.token : "");
 
 publicRouter.get("/auth/activate-account", limitAnonymous, async (req, res) => {
-  const person = await mailTokenOwner(linkToken(req));
+  const person = await mailTokenOwner(linkToken(req), "activate");
   if (!person) return res.redirect(302, `${appUrl}/account/register`);
   await db.transaction(async (tx) => {
     await tx.update(ownUser).set({ enabled: true, enabledInSubscription: true }).where(eq(ownUser.id, person.id));
+    // Only the mailbox holder can open this link, so the address is now proven.
+    if (person.authUserId) await tx.update(user).set({ emailVerified: true }).where(eq(user.id, person.authUserId));
     await tx.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   });
   res.redirect(302, `${appUrl}/account/login?email=${encodeURIComponent(person.email)}`);
 });
 
 publicRouter.get("/auth/delete-account-confirm", limitAnonymous, async (req, res) => {
-  const person = await mailTokenOwner(linkToken(req));
+  const person = await mailTokenOwner(linkToken(req), "delete");
   if (!person) return res.redirect(302, `${appUrl}/account/register`);
   await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   await deleteAccount(person);
@@ -178,7 +180,7 @@ router.post("/auth/delete-account-request", async (_req, res) => {
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const me = actor();
   const token = crypto.randomUUID();
-  await saveMailToken(token, me.id);
+  await saveMailToken(token, me.id, "delete");
   await sendMail({
     to: [me.email],
     subjectKey: "email.deleteAccountSubject",

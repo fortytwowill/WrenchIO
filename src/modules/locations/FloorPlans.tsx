@@ -11,7 +11,7 @@ import { formatNumber } from "../../lib/format";
 
 type FloorPlan = { id: number; name: string; area: number; image: { id: number; name: string; url: string } | null };
 
-export function FloorPlans({ locationId, canEdit }: { locationId: number; canEdit: boolean }) {
+export function FloorPlans({ locationId, canCreate, canEdit }: { locationId: number; canCreate: boolean; canEdit: boolean }) {
   const { t } = useTranslation(["locations", "common"]);
   const query = useGet<FloorPlan[]>(`floor-plans/location/${locationId}`);
   const remove = useWrite((id: number) => api.del(`floor-plans/${id}`), "floor-plans");
@@ -19,7 +19,7 @@ export function FloorPlans({ locationId, canEdit }: { locationId: number; canEdi
 
   return (
     <Stack>
-      {canEdit && (
+      {canCreate && (
         <Group>
           <Button variant="default" onClick={() => setAdding(true)}>
             {t("floorPlans.add")}

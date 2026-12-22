@@ -94,7 +94,12 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
   const passwordHash = await hashPassword(crypto.randomUUID());
   const roleId = await roleFor(entry.dn);
   return db.transaction(async (tx) => {
-    const authUserId = await createSignIn(tx, { email: found.email, name: `${found.firstName} ${found.lastName}`.trim(), passwordHash });
+    const authUserId = await createSignIn(tx, {
+      email: found.email,
+      name: `${found.firstName} ${found.lastName}`.trim(),
+      passwordHash,
+      verified: true,
+    });
     return insertPerson(tx, {
       ...found,
       authUserId,

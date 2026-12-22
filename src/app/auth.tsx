@@ -50,6 +50,8 @@ type Auth = {
   canView: (entity: PermissionEntity) => boolean;
   canCreate: (entity: PermissionEntity) => boolean;
   canEdit: (entity: PermissionEntity, record?: Audited | null) => boolean;
+  /** Edits any record of the entity, not only one this person created. */
+  canEditOther: (entity: PermissionEntity) => boolean;
   canDelete: (entity: PermissionEntity, record?: Audited | null) => boolean;
 };
 
@@ -109,6 +111,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     canView: (e) => !!role?.viewPermissions.includes(e),
     canCreate: (e) => !!role?.createPermissions.includes(e),
     canEdit: (e, record) => !!record && (record.createdBy === user?.id || !!role?.editOtherPermissions.includes(e)),
+    canEditOther: (e) => !!role?.editOtherPermissions.includes(e),
     canDelete: (e, record) => !!record && (record.createdBy === user?.id || !!role?.deleteOtherPermissions.includes(e)),
   };
 

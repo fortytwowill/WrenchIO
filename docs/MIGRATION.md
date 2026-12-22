@@ -66,6 +66,17 @@ before the Java code was removed. The suites needed the Java server, so they wer
   screens.
 - Free text is stored with markup removed, not HTML encoded.
 
-## Known limits kept from Atlas CMMS
+## Closed security holes
 
-See [SECURITY.md](../SECURITY.md#known-limits-carried-over-from-atlas-cmms).
+The access holes carried over from Atlas CMMS are closed, so some requests that used to work are now
+refused:
+
+- Search and record pages list only the work orders, preventive maintenances, vendors, customers, people
+  and teams the person may open.
+- Meter readings, comments, floor plans, task files and report e-mails need the matching edit or create
+  right.
+- Only people who may edit others set an hourly rate.
+- A request portal lists assets or locations only when it has that field open.
+- Single sign-on joins a password account only after its address was proven by mail.
+
+What is left is in [SECURITY.md](../SECURITY.md#known-limits).

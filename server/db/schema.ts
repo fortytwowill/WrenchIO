@@ -1587,6 +1587,8 @@ export const userInvitation = pgTable("user_invitation", {
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	tokenHash: varchar("token_hash", { length: 64 }),
 	expiresAt: timestamp("expires_at", { mode: 'date' }),
+	/** The link went to the address's mailbox only, so using it proves who owns the address. */
+	mailed: boolean().notNull().default(false),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
 			columns: [table.roleId],

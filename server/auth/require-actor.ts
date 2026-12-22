@@ -6,7 +6,7 @@ import { config } from "../config.ts";
 import { apiKey, db, ownUser } from "../db/index.ts";
 import { type Actor, loadActor, runAs } from "../lib/context.ts";
 import { forbidden, HttpError } from "../lib/errors.ts";
-import { tryConsume } from "../lib/rate-limit.ts";
+import { type Limit, tryConsume } from "../lib/rate-limit.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { auth } from "./auth.ts";
 
@@ -55,13 +55,18 @@ async function resolve(req: Request): Promise<Actor | null> {
   return who;
 }
 
-/** Java's RateLimitFilter for callers who are not signed in: a budget per address. */
-export function limitAnonymous(req: Request, _res: Response, next: NextFunction): void {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !tryConsume("unauthenticated", req.ip ?? "unknown")) {
+/** A budget per address for one kind of anonymous request. */
+export const limitBy = (limit: Limit) => (req: Request, _res: Response, next: NextFunction): void => {
+  if (config.RATE_LIMIT_ENABLED !== "false" && !tryConsume(limit, req.ip ?? "unknown")) {
     throw new HttpError(429, "errors.tooManyRequests");
   }
   next();
-}
+};
+
+/** Java's RateLimitFilter for callers who are not signed in: a budget per address. */
+export const limitAnonymous = limitBy("unauthenticated");
+/** Configuration, health and images read before sign-in. */
+export const limitPublicRead = limitBy("publicRead");
 
 /** Signed-in people and API keys only. The rest of the request runs as that person. */
 export async function requireActor(req: Request, _res: Response, next: NextFunction): Promise<void> {

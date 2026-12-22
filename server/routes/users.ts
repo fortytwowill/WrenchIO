@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gte, inArray, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, notExists, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { endSessions, setPassword } from "../auth/credentials.ts";
@@ -45,12 +45,16 @@ const searchFields: SearchFields = {
 };
 
 router.post("/users/search", async (req, res) => {
-  const isClient = actor().role.type === "ROLE_CLIENT";
+  const me = actor();
+  const isClient = me.role.type === "ROLE_CLIENT";
   if (isClient) assertCan("view", "PEOPLE_AND_TEAMS");
   const criteria = body(req, searchCriteria);
+  // Same rule as GET /users/:id: without view other, only people one created, and oneself.
+  const visible = isClient && !can("viewOther", "PEOPLE_AND_TEAMS") ? or(eq(ownUser.createdBy, me.id), eq(ownUser.id, me.id)) : undefined;
   const scope = and(
     isClient ? inCompany(ownUser) : undefined,
     req.query.enabledOnly === "false" ? undefined : eq(ownUser.enabled, true),
+    visible,
   );
   const found = await searchPage(ownUser, searchFields, criteria, scope);
   const rows = await byIds(ownUser, found.content);
@@ -77,7 +81,7 @@ router.post("/users/invite", async (req, res) => {
     for (const email of input.emails) {
       if (!z.email().safeParse(email).success || (await emailTaken(email, tx))) throw new HttpError(406, "accounts.emailInUse");
       await revokeInvitations(email, me.companyId, tx);
-      const token = await issueInvitation(email, joined.id, tx);
+      const token = await issueInvitation(email, joined.id, tx, mailed);
       made.push({ email, url: `${appUrl}/account/register?email=${encodeURIComponent(email)}&role=${joined.id}&token=${token}` });
     }
     if (made.length && !me.company.invitedUsers) await tx.update(company).set({ invitedUsers: true }).where(eq(company.id, me.companyId));
@@ -177,6 +181,9 @@ router.patch("/users/:id", requireClient, async (req, res) => {
     if (config.INVITATION_VIA_EMAIL) throw new HttpError(404, "accounts.askForReset");
     assertValidPassword(input.newPassword);
   }
+  // The rate is what the company pays and bills, so only someone who may edit other people sets it.
+  const maySetRate = can("editOther", "PEOPLE_AND_TEAMS");
+  if (!maySetRate && input.rate != null && input.rate !== target.rate) throw new HttpError(406, "errors.forbidden");
   const passwordHash = input.newPassword ? await hashPassword(input.newPassword) : null;
   await db.transaction(async (tx) => {
     const firstName = cleanText(input.firstName);
@@ -188,7 +195,7 @@ router.patch("/users/:id", requireClient, async (req, res) => {
         ...updatedByActor(),
         firstName,
         lastName,
-        rate: input.rate ?? 0,
+        rate: maySetRate ? (input.rate ?? 0) : target.rate,
         phone: cleanText(input.phone) ?? null,
         jobTitle: cleanText(input.jobTitle) ?? null,
         locationId: refId(input.location),

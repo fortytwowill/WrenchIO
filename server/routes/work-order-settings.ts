@@ -26,7 +26,7 @@ import { assertCan, can } from "../lib/permissions.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { assertTaskBaseRefs, createTaskBase, taskBaseInput, taskBaseParts } from "../services/tasks.ts";
 import type { CategoryTable } from "../services/work-order-settings.ts";
-import { userEntities } from "../services/work-order-users.ts";
+import { userMinisById } from "../services/work-order-dto.ts";
 
 export const router = Router();
 
@@ -125,7 +125,7 @@ async function checklistShows(rows: ChecklistRow[]) {
     .orderBy(asc(taskBase.createdAt), asc(taskBase.id));
   const [parts, users] = await Promise.all([
     taskBaseParts(links.map((l) => l.base)),
-    userEntities(links.map((l) => l.base.userId)),
+    userMinisById(links.map((l) => l.base.userId)),
   ]);
   return rows.map((row) => ({
     createdAt: row.createdAt,

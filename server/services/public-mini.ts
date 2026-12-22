@@ -23,8 +23,8 @@ function take(ip: string): void {
 }
 
 /**
- * The company behind a portal UUID. Refused when the portal pins a single `type`, since it then has
- * no reason to list them all.
+ * The company behind a portal UUID. Refused unless the portal has a `type` field left open for the
+ * submitter: without one it has no reason to list the company's records, and a pinned one needs none.
  */
 export async function portalCompany(uuid: string, ip: string, type: PortalFieldType, refused: string): Promise<number> {
   take(ip);
@@ -32,6 +32,7 @@ export async function portalCompany(uuid: string, ip: string, type: PortalFieldT
   if (!portal) throw notFound();
   const fields = await db.select().from(requestPortalField).where(eq(requestPortalField.requestPortalId, portal.id));
   const column = type === "ASSET" ? "assetId" : "locationId";
-  if (fields.some((f) => f.type === type && f[column] != null)) throw new HttpError(403, refused);
+  const field = fields.find((f) => f.type === type);
+  if (!field || field[column] != null) throw new HttpError(403, refused);
   return portal.companyId;
 }
