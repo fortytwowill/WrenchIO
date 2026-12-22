@@ -6,6 +6,7 @@ const en = {
   forgot: "Forgot password?", resetTitle: "Reset password", resetSend: "Send reset link",
   resetSent: "If that address has an account, a message is on its way.",
   checkEmail: "Account created. Open the link we emailed you, then sign in.",
+  inviteInvalid: "This invitation link is invalid or has expired. Ask for a new one.",
 };
 const fr: typeof en = {
   email: "Courriel", password: "Mot de passe", signIn: "Se connecter", failed: "Courriel ou mot de passe incorrect.",
@@ -15,5 +16,6 @@ const fr: typeof en = {
   forgot: "Mot de passe oublié ?", resetTitle: "Réinitialiser le mot de passe", resetSend: "Envoyer le lien",
   resetSent: "Si cette adresse a un compte, un message est en route.",
   checkEmail: "Compte créé. Ouvrez le lien reçu par courriel, puis connectez-vous.",
+  inviteInvalid: "Ce lien d'invitation est invalide ou expiré. Demandez-en un nouveau.",
 };
 export default { en, fr };

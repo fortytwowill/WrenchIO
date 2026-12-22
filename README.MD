@@ -1,7 +1,8 @@
 > **This is a modified fork** ([fortytwowill/atlas-cmms](https://github.com/fortytwowill/atlas-cmms), AGPL-3.0).
 > Changed on 2026-12-21: license-key checks removed from the API, so every feature is available when self-hosted,
 > a new front end added in [`web/`](web/README.md), the public default super admin password removed, and joining a
-> company with a role now always requires an invitation.
+> company with a role now takes the secret link of an invitation, which works once and expires after 7 days.
+> Invitations made before that change no longer work and must be sent again.
 > `docker-compose.yml` builds the API and `web/` from this source. To run it with Kiri: copy `.env.example` to
 > `.env`, fill it in, then `kiri compose up -d --build`. Phones need HTTPS in front to install the app, work
 > offline and use the camera.

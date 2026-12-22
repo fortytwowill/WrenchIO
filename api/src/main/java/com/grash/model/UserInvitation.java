@@ -1,5 +1,7 @@
 package com.grash.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.Date;
 import com.grash.model.abstracts.Audit;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
@@ -25,6 +27,13 @@ public class UserInvitation extends Audit {
     @NotNull
     @Schema(description = "Email address of the invited user", requiredMode = Schema.RequiredMode.REQUIRED)
     private String email;
+
+    /** Fork change: SHA-256 of the secret in the invitation link. The secret itself is never stored. */
+    @JsonIgnore
+    private String tokenHash;
+
+    @JsonIgnore
+    private Date expiresAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @NotNull

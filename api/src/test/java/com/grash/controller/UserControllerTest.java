@@ -1,5 +1,7 @@
 package com.grash.controller;
 
+import com.grash.dto.InvitationLink;
+import com.grash.dto.InvitationResponse;
 import com.grash.advancedsearch.FilterField;
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.configuration.PasswordPolicyProperties;
@@ -372,14 +374,15 @@ class UserControllerTest extends AbstractControllerTest {
             setCurrentUser(clientUser);
             when(userService.whoami(any())).thenReturn(clientUser);
             when(userService.inviteUsers(any(UserInvitationDTO.class), eq(clientUser)))
-                    .thenReturn(new SuccessResponse(true, "Users have been invited"));
+                    .thenReturn(new InvitationResponse(List.of(new InvitationLink("new@test.com", "https://cmms.test/join"))));
 
             mockMvc.perform(post("/users/invite")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"role\":{\"id\":1},\"emails\":[\"new@test.com\"]}"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.success").value(true))
-                    .andExpect(jsonPath("$.message").value("Users have been invited"));
+                    .andExpect(jsonPath("$.message").value("Users have been invited"))
+                    .andExpect(jsonPath("$.links[0].url").value("https://cmms.test/join"));
         }
 
         @Test

@@ -91,7 +91,8 @@ public class ApplicationInitializer implements SmartInitializingSingleton {
         if (superAdmins.isEmpty()) {
             log.info("Creating super admin user...");
             UserSignupRequest signupRequest = getSuperAdminSignupRequest(savedSuperAdminRole);
-            userInvitationService.create(new UserInvitation(signupRequest.getEmail(), savedSuperAdminRole));
+            signupRequest.setInvitationToken(
+                    userInvitationService.issue(signupRequest.getEmail(), savedSuperAdminRole));
             userService.signup(signupRequest);
         } else {
             log.info("Super admin user already exists");

@@ -2,7 +2,7 @@ import { Alert, Button, Card, Container, PasswordInput, SimpleGrid, Stack, TextI
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { api, ApiError } from "../../api/client";
 import { useAuth } from "../../app/auth";
 
 const EMPTY = { firstName: "", lastName: "", email: "", phone: "", companyName: "", password: "" };
@@ -13,6 +13,7 @@ export default function SignUp() {
   const [params] = useSearchParams();
   // An invitation link carries the role to join; an invited person does not create a company.
   const role = Number(params.get("role")) || null;
+  const invitationToken = params.get("token");
   const [values, setValues] = useState(() => ({ ...EMPTY, email: params.get("email") ?? "" }));
   const [activate, setActivate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export default function SignUp() {
     try {
       await api.post("auth/signup", {
         ...values,
-        ...(role ? { role: { id: role } } : {}),
+        ...(role ? { role: { id: role }, invitationToken } : {}),
         employeesCount: 0,
         language: i18n.language.toUpperCase(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -46,7 +47,8 @@ export default function SignUp() {
       await signIn(values.email.trim(), values.password).catch(() => setActivate(true));
       setBusy(false);
     } catch (e) {
-      setError((e instanceof Error && e.message) || t("signUpFailed"));
+      const badLink = role && e instanceof ApiError && e.status === 406;
+      setError(badLink ? t("inviteInvalid") : (e instanceof Error && e.message) || t("signUpFailed"));
       setBusy(false);
     }
   };
