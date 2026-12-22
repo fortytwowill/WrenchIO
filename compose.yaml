@@ -1,0 +1,85 @@
+# Run with Kiri:
+#   everything:        kiri compose up -d --build
+#   services for dev:  kiri compose up -d db minio mailpit     then: bun run dev
+# Every credential comes from .env (see .env.example); none are written here.
+name: wrenchio
+
+services:
+  app:
+    build: .
+    image: wrenchio:${WRENCHIO_TAG:-local}
+    ports:
+      - "${APP_PORT:-3201}:3201"
+    # Every setting in .env reaches the app (docs/ENVIRONMENT.md lists them). The entries
+    # below are the ones this file requires or derives.
+    env_file: .env
+    environment:
+      PORT: "3201"
+      DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-wrenchio}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+      APP_URL: ${APP_URL:?set APP_URL to the address people open}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+      APP_VERSION: ${WRENCHIO_TAG:-local}
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "bun", "-e", "await fetch('http://127.0.0.1:3201/health-check').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  db:
+    image: postgres:19.0-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-wrenchio}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5440}:5432"
+    volumes:
+      # Parent directory, not .../data: since PostgreSQL 18 each major has its own subdirectory.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    # MinIO treats a directory as a bucket, so this creates it on first start.
+    entrypoint: ["sh", "-c", "mkdir -p /data/${S3_BUCKET:-wrenchio} && exec minio server /data"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9010}:9000"
+    volumes:
+      - files:/data
+    restart: unless-stopped
+
+  # Used by scripts/backup.sh and restore.sh to read and write the file volume (MinIO has no tar).
+  files-tool:
+    image: alpine:3.23
+    profiles: ["tools"]
+    volumes:
+      - files:/data
+
+  # Development mail catcher: http://localhost:8026. Set SMTP_URL=smtp://mailpit:1025 to use it.
+  mailpit:
+    image: axllent/mailpit:v1.33.0
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1026}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8026}:8025"
+
+volumes:
+  pgdata:
+  files:

@@ -1,0 +1,122 @@
+import { Router } from "express";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { z } from "zod";
+import { requireClient } from "../auth/require-actor.ts";
+import { db, location, partQuantity, workOrder } from "../db/index.ts";
+import { actor } from "../lib/context.ts";
+import { fileShow } from "../lib/dto.ts";
+import { forbidden } from "../lib/errors.ts";
+import { body, intParam, ok } from "../lib/http.ts";
+import { can } from "../lib/permissions.ts";
+import { searchCriteria, searchPage } from "../lib/search.ts";
+import { findOwned } from "../lib/tenant.ts";
+import { viewableAsset } from "../services/assets.ts";
+import { locationViewable } from "../services/locations.ts";
+import { viewablePart } from "../services/parts.ts";
+import { viewableWorkOrder } from "../services/work-order-access.ts";
+import { baseMiniOf, orderedWorkOrders, workOrderShow, workOrderShows } from "../services/work-order-dto.ts";
+import { changeStatusBody, idRef, patchBody, postBody } from "../services/work-order-input.ts";
+import { calendarEvents, countUrgent, workOrderFields, workOrderSearch } from "../services/work-order-search.ts";
+import { changeStatus } from "../services/work-order-status.ts";
+import {
+  addWorkOrderFiles,
+  createWorkOrderByUser,
+  deleteWorkOrder,
+  patchWorkOrder,
+  removeWorkOrderFile,
+} from "../services/work-orders.ts";
+
+export const router = Router();
+
+router.post("/work-orders/search", async (req, res) => {
+  const { criteria, scope } = await workOrderSearch(body(req, searchCriteria));
+  const found = await searchPage(workOrder, workOrderFields, criteria, scope);
+  res.json({ ...found, content: await workOrderShows(found.content) });
+});
+
+router.post("/work-orders/search/mini", async (req, res) => {
+  const { criteria, scope } = await workOrderSearch(body(req, searchCriteria));
+  const found = await searchPage(workOrder, workOrderFields, criteria, scope);
+  res.json({ ...found, content: (await orderedWorkOrders(found.content)).map(baseMiniOf) });
+});
+
+const dateRange = z.object({
+  start: z.coerce.date(),
+  end: z.coerce.date(),
+  filterFields: searchCriteria.shape.filterFields.nullish(),
+});
+
+router.post("/work-orders/events", requireClient, async (req, res) => {
+  const companyId = req.query.companyId === undefined ? null : intParam(req, "companyId");
+  res.json(await calendarEvents(body(req, dateRange), companyId));
+});
+
+router.get("/work-orders/urgent", async (_req, res) => {
+  if (actor().role.type !== "ROLE_CLIENT" || !can("view", "REQUESTS")) throw forbidden();
+  res.json(ok(String(await countUrgent())));
+});
+
+const showWhere = async (ids: { id: number }[]) => workOrderShows(ids.map((r) => r.id));
+
+router.get("/work-orders/asset/:id", async (req, res) => {
+  const found = await viewableAsset(intParam(req));
+  res.json(await showWhere(await db.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.assetId, found.id))));
+});
+
+router.get("/work-orders/location/:id", async (req, res) => {
+  const found = await findOwned(location, intParam(req));
+  if (!(await locationViewable(found))) throw forbidden();
+  res.json(
+    await showWhere(await db.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.locationId, found.id))),
+  );
+});
+
+router.get("/work-orders/part/:id", async (req, res) => {
+  const id = intParam(req);
+  await viewablePart(id);
+  const rows = await db
+    .select({ id: partQuantity.workOrderId })
+    .from(partQuantity)
+    .where(and(eq(partQuantity.partId, id), isNotNull(partQuantity.workOrderId)));
+  const ids = [...new Set(rows.map((r) => r.id!))].sort((a, b) => a - b);
+  res.json(await workOrderShows(ids));
+});
+
+router.get("/work-orders/:id", async (req, res) => {
+  const row = await viewableWorkOrder(intParam(req));
+  res.json(await workOrderShow(row.id));
+});
+
+router.post("/work-orders", requireClient, async (req, res) => {
+  const id = await createWorkOrderByUser(body(req, postBody));
+  res.json(await workOrderShow(id));
+});
+
+router.patch("/work-orders/files/:id/add", requireClient, async (req, res) => {
+  const files = body(req, z.array(idRef));
+  const rows = await addWorkOrderFiles(intParam(req), files.map((f) => f.id));
+  res.json(rows.map(fileShow));
+});
+
+router.delete("/work-orders/files/:id/:fileId/remove", requireClient, async (req, res) => {
+  const rows = await removeWorkOrderFile(intParam(req), intParam(req, "fileId"));
+  res.json(rows.map(fileShow));
+});
+
+router.patch("/work-orders/:id/change-status", requireClient, async (req, res) => {
+  const id = intParam(req);
+  await changeStatus(id, body(req, changeStatusBody));
+  res.json(await workOrderShow(id));
+});
+
+router.patch("/work-orders/:id", requireClient, async (req, res) => {
+  const id = intParam(req);
+  const present = { image: req.body?.image !== undefined, files: req.body?.files !== undefined };
+  await patchWorkOrder(id, body(req, patchBody), present, req.query.attachmentsOnly === "true");
+  res.json(await workOrderShow(id));
+});
+
+router.delete("/work-orders/:id", requireClient, async (req, res) => {
+  await deleteWorkOrder(intParam(req));
+  res.json(ok("Deleted successfully"));
+});

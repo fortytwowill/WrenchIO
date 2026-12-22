@@ -1,0 +1,103 @@
+/** Custom field VALUES on any record (Java CustomFieldValueService). Definitions belong to Accounts. */
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { companyCustomFieldOptions, customField, customFieldValue, db, type Tx } from "../db/index.ts";
+import { actor } from "../lib/context.ts";
+import { createdByActor } from "../lib/audit.ts";
+import type { CustomFieldEntityType } from "../lib/enums.ts";
+import { HttpError } from "../lib/errors.ts";
+import { cleanText } from "./sanitize.ts";
+
+export type CustomFieldOwner =
+  | "workOrderId"
+  | "assetId"
+  | "locationId"
+  | "customerId"
+  | "vendorId"
+  | "partId"
+  | "meterId"
+  | "preventiveMaintenanceId"
+  | "requestId"
+  | "workOrderMeterTriggerId";
+
+export interface CustomFieldValueInput {
+  id?: number | null;
+  value?: string | null;
+}
+
+/**
+ * Replaces a record's custom field values. `id` is the CustomField id; it must be a field of this
+ * company for `entityType`. Call only with a non-empty list to copy Java's "empty means unchanged".
+ */
+export async function setCustomFieldValues(
+  entityType: CustomFieldEntityType,
+  ownerColumn: CustomFieldOwner,
+  ownerId: number,
+  values: CustomFieldValueInput[],
+  tx: Tx | typeof db = db,
+  companySettingsId: number = actor().companySettings.id,
+): Promise<void> {
+  const fields = await tx
+    .select({ id: customField.id })
+    .from(customField)
+    .where(and(eq(customField.companySettingsId, companySettingsId), eq(customField.entityType, entityType)));
+  const known = new Set(fields.map((f) => f.id));
+  if (values.some((v) => v.id == null || !known.has(v.id))) throw new HttpError(404, "assets.customFieldNotFound");
+  await tx.delete(customFieldValue).where(eq(customFieldValue[ownerColumn], ownerId));
+  if (values.length) {
+    await tx.insert(customFieldValue).values(
+      values.map((v) => ({
+        customFieldId: v.id!,
+        value: cleanText(v.value),
+        [ownerColumn]: ownerId,
+        ...createdByActor(),
+      })),
+    );
+  }
+}
+
+export interface CustomFieldValueShow {
+  customField: Record<string, unknown>;
+  value: string | null;
+}
+
+/** `CustomFieldValueShowDTO` lists for many records, keyed by owner id. */
+export async function customFieldValuesByOwner(
+  ownerColumn: CustomFieldOwner,
+  ids: number[],
+): Promise<Map<number, CustomFieldValueShow[]>> {
+  const out = new Map<number, CustomFieldValueShow[]>();
+  if (!ids.length) return out;
+  const rows = await db
+    .select({ value: customFieldValue, field: customField })
+    .from(customFieldValue)
+    .innerJoin(customField, eq(customField.id, customFieldValue.customFieldId))
+    .where(inArray(customFieldValue[ownerColumn], ids))
+    .orderBy(asc(customFieldValue.id));
+  const fieldIds = [...new Set(rows.map((r) => r.field.id))];
+  const options = fieldIds.length
+    ? await db.select().from(companyCustomFieldOptions).where(inArray(companyCustomFieldOptions.fieldId, fieldIds))
+    : [];
+  for (const { value, field } of rows) {
+    const owner = value[ownerColumn]!;
+    const list = out.get(owner) ?? [];
+    list.push({
+      customField: {
+        id: field.id,
+        createdBy: field.createdBy,
+        updatedBy: field.updatedBy,
+        createdAt: field.createdAt,
+        updatedAt: field.updatedAt,
+        label: field.label,
+        fieldType: field.fieldType,
+        entityType: field.entityType,
+        required: field.required,
+        copyOnRepeat: field.copyOnRepeat,
+        options: options.filter((o) => o.fieldId === field.id).map((o) => o.optionValue),
+        order: field.fieldOrder,
+      },
+      value: value.value,
+    });
+    out.set(owner, list);
+  }
+  return out;
+}

@@ -1,0 +1,260 @@
+/** Notifications, e-mails in every language, the PDF report and webhooks. */
+import { createHmac } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { type Mailbox, pdfText, startMailbox, untranslated } from "./mailbox.ts";
+import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+const DAY = 86_400_000;
+type Row = Record<string, any>;
+interface Person {
+  client: Client;
+  id: number;
+  email: string;
+}
+
+const LANGUAGES = [
+  { locale: "en-CA", language: "EN", workOrder: "New work order", report: "Work order report", file: "Work Order Report", assigned: "assigned" },
+  { locale: "fr-CA", language: "FR", workOrder: "bon de travail", report: "Rapport de bon de travail", file: "Rapport", assigned: "assign" },
+  { locale: "es-419", language: "ES", workOrder: "orden de trabajo", report: "Informe de orden de trabajo", file: "Informe", assigned: "asign" },
+] as const;
+
+describe("message catalogs", () => {
+  test("every language has every key, with the same placeholders", async () => {
+    const { messages } = await import("../../server/i18n/index.ts");
+    const shape = (locale: keyof typeof messages) =>
+      Object.entries(messages[locale])
+        .flatMap(([area, entries]) => Object.entries(entries).map(([key, text]) => `${area}.${key} ${[...new Set(text.match(/\{\{\w+\}\}/g))].sort().join("")}`))
+        .sort();
+    for (const locale of ["fr-CA", "es-419"] as const) expect(shape(locale)).toEqual(shape("en-CA"));
+  });
+});
+
+describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
+  let server: TestServer;
+  let box: Mailbox;
+  let data: typeof import("../../server/db/index.ts");
+
+  beforeAll(async () => {
+    box = await startMailbox();
+    server = await startServer({ SMTP_URL: box.url, EMAIL_NOTIFICATIONS: "true", INVITATION_VIA_EMAIL: "true" });
+    data = await import("../../server/db/index.ts");
+  }, 90_000);
+  afterAll(async () => {
+    await server?.stop();
+    box?.stop();
+  });
+
+  const ok = async <T = Row>(reply: Promise<{ status: number; body: unknown }>): Promise<T> => {
+    const { status, body } = await reply;
+    expect({ status, body: status === 200 ? "" : body }).toEqual({ status: 200, body: "" });
+    return body as T;
+  };
+
+  /** A company of the given language and a colleague who joins through the mailed invitation. */
+  async function team(language: string) {
+    const email = `boss-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    const client = server.client();
+    const made = await ok(client.post("/auth/signup", { email, password: PASSWORD, firstName: "Boss", lastName: "Admin", phone: "5550100", companyName: `${language} Inc`, employeesCount: 3, language }));
+    const boss: Person = { client, id: made.user.id, email };
+    const preferences = async () => (await data.db.select().from(data.companySettings).where(eq(data.companySettings.id, made.user.companySettingsId)))[0]!.generalPreferencesId!;
+    return { boss, preferences, join: (as: string, code = "LIMITED_ADMIN") => invite(boss, as, code) };
+  }
+
+  async function invite(boss: Person, language: string, code: string): Promise<Person> {
+    const email = `mate-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    const roles = await ok<Row[]>(boss.client.get("/roles"));
+    const role = { id: roles.find((r) => r.code === code)!.id };
+    await ok(boss.client.post("/users/invite", { role, emails: [email] }));
+    const link = /href="([^"]*\/account\/register[^"]*)"/.exec(box.to(email)[0]!.html)![1]!.replace(/&#38;/g, "&");
+    const client = server.client();
+    const made = await ok(
+      client.post("/auth/signup", { email, password: PASSWORD, firstName: `Mate ${language}`, lastName: "Member", phone: "5550101", role, invitationToken: new URL(link).searchParams.get("token"), language }),
+    );
+    return { client, id: made.user.id, email };
+  }
+
+  /** Every mail must be complete in its language: no keys, no placeholders, no holes. */
+  function clean() {
+    for (const mail of box.mails) expect({ subject: mail.subject, left: untranslated(`${mail.subject}\n${mail.html.replace(/https?:[^"<\s]+/g, "")}`) }).toEqual({ subject: mail.subject, left: [] });
+  }
+  const langOf = (mail: { html: string }) => /<html lang="([^"]+)"/.exec(mail.html)![1];
+  const notices = async (person: Person) => (await data.db.select().from(data.notification).where(eq(data.notification.userId, person.id))).map((n) => n.message);
+
+  for (const spec of LANGUAGES) {
+    test(`${spec.locale}: every mail of a work order's and a request's life arrives translated`, async () => {
+      box.clear();
+      const { boss, preferences, join } = await team(spec.language);
+      const mate = await join(spec.language);
+      expect(box.to(mate.email).map(langOf)).toEqual([spec.locale]);
+      clean();
+      box.clear();
+
+      const order = await ok(boss.client.post("/work-orders", { title: "Pump", assignedTo: [{ id: mate.id }] }));
+      expect(box.to(mate.email)).toHaveLength(1);
+      expect(box.to(mate.email)[0]!.subject.toLowerCase()).toContain(spec.workOrder.toLowerCase());
+      await ok(mate.client.post("/comments", { workOrder: { id: order.id }, content: `@[Boss](user:${boss.id}) look` }));
+      const comment = await ok<Row[] | Row>(boss.client.post("/comments/search/" + order.id, { filterFields: [], pageNum: 0, pageSize: 5 }));
+      await ok(mate.client.patch(`/comments/${(Array.isArray(comment) ? comment : comment.content)[0].id}`, { content: "looked" }));
+      await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "COMPLETE", feedback: "ok" }));
+      await ok(boss.client.del(`/work-orders/${order.id}`));
+
+      await data.db.update(data.generalPreferences).set({ woUpdateForRequesters: true }).where(eq(data.generalPreferences.id, await preferences()));
+      const tenant = await join(spec.language, "REQUESTER");
+      const wanted = await ok(tenant.client.post("/requests", { title: "Door" }));
+      const unwanted = await ok(tenant.client.post("/requests", { title: "Window" }));
+      const made = await ok(boss.client.patch(`/requests/${wanted.id}/approve`, {}));
+      await ok(boss.client.patch(`/work-orders/${made.id}/change-status`, { status: "IN_PROGRESS" }));
+      await ok(boss.client.patch(`/requests/${unwanted.id}/cancel?reason=no`));
+
+      const part = await ok(boss.client.post("/parts", { name: "Belt", quantity: 10, minQuantity: 5, cost: 2, assignedTo: [{ id: mate.id }] }));
+      await ok(boss.client.patch(`/parts/${part.id}`, { name: "Belt", quantity: 1, minQuantity: 5, cost: 2, assignedTo: [{ id: mate.id }] }));
+
+      const templates = new Set(box.mails.map((m) => m.subject));
+      expect(templates.size).toBeGreaterThanOrEqual(8);
+      expect(new Set(box.mails.map(langOf))).toEqual(new Set([spec.locale]));
+      clean();
+      const inbox = await notices(mate);
+      expect(inbox.length).toBeGreaterThanOrEqual(3);
+      expect(inbox.flatMap(untranslated)).toEqual([]);
+      expect(inbox.join("\n").toLowerCase()).toContain(spec.assigned);
+    }, 60_000);
+
+    test(`${spec.locale}: the PDF report is complete and is mailed to the customer`, async () => {
+      box.clear();
+      const { boss } = await team(spec.language);
+      const customer = await ok(boss.client.post("/customers", { name: "Acme", email: `acme-${spec.locale}@example.test` }));
+      const location = await ok(boss.client.post("/locations", { name: "Hall", address: "1 Main St" }));
+      const order = await ok(boss.client.post("/work-orders", { title: "Boiler overhaul", description: "Full service", priority: "HIGH", location: { id: location.id }, customers: [{ id: customer.id }], primaryUser: { id: boss.id }, estimatedDuration: 2, dueDate: new Date() }));
+      const other = await ok(boss.client.post("/work-orders", { title: "Second job" }));
+      await ok(boss.client.post("/relations", { parent: { id: order.id }, child: { id: other.id }, relationType: "BLOCKS" }));
+      await ok(boss.client.patch(`/tasks/work-order/${order.id}`, [{ label: "Check valve", taskType: "SUBTASK" }]));
+      await ok(boss.client.post("/labors", { workOrder: { id: order.id }, startedAt: new Date(), duration: 93_600, hourlyRate: 10, assignedTo: { id: boss.id } }));
+      await ok(boss.client.post("/additional-costs", { workOrder: { id: order.id }, cost: 12, description: "Gasket" }));
+      await ok(boss.client.post("/comments", { workOrder: { id: order.id }, content: "All good" }));
+      await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "ON_HOLD" }));
+      await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "COMPLETE", feedback: "Done", signature: null }));
+      box.clear();
+
+      await ok(boss.client.post(`/work-orders/${order.id}/report/send`, { customers: [{ id: customer.id }], message: "See attached" }));
+      const [mail] = box.to(`acme-${spec.locale}@example.test`);
+      expect(mail!.subject).toBe(spec.report);
+      expect(mail!.html).toContain("See attached");
+      clean();
+      const [attachment] = mail!.attachments;
+      expect(attachment!.filename).toContain(spec.file);
+      const text = pdfText(attachment!.bytes);
+      for (const piece of ["Boiler overhaul", "Full service", "Check valve", "Gasket", "All good", "Second job", "Hall", "Acme"]) expect(text).toContain(piece);
+      expect(untranslated(text)).toEqual([]);
+
+      const stream = await boss.client.post<string>(`/work-orders/report/${order.id}/stream`, {});
+      expect(stream.status).toBe(200);
+      expect(stream.headers.get("content-type")).toContain("application/pdf");
+      const stored = await ok(boss.client.get(`/work-orders/report/${order.id}`));
+      const fetched = await fetch(new URL(new URL(stored.message).pathname + new URL(stored.message).search, server.url));
+      expect(Buffer.from(await fetched.arrayBuffer()).subarray(0, 4).toString()).toBe("%PDF");
+      expect((await (await server.signUp("report-stranger")).client.get(`/work-orders/report/${order.id}`)).status).toBeGreaterThanOrEqual(403);
+    }, 60_000);
+  }
+
+  test("one assignment to people of different languages reaches each in their own", async () => {
+    const { boss, join } = await team("EN");
+    const french = await join("FR", "TECHNICIAN");
+    const spanish = await join("ES", "TECHNICIAN");
+    box.clear();
+    await ok(boss.client.post("/work-orders", { title: "Shared", assignedTo: [{ id: french.id }, { id: spanish.id }] }));
+    expect(box.to(french.email).map(langOf)).toEqual(["fr-CA"]);
+    expect(box.to(spanish.email).map(langOf)).toEqual(["es-419"]);
+    expect(box.to(boss.email)).toEqual([]);
+    expect(await notices(french)).not.toEqual(await notices(spanish));
+
+    box.clear();
+    await ok(server.client().post("/auth/request-password-reset", { email: french.email, redirectTo: "/reset-password" }));
+    await expect.poll(() => box.to(french.email).map(langOf)).toEqual(["fr-CA"]);
+    clean();
+  });
+
+  test("respects each person's preferences, and lets only them read their notifications", async () => {
+    const { boss, join } = await team("EN");
+    const quiet = await join("EN", "TECHNICIAN");
+    const settings = (await ok(quiet.client.get("/auth/me"))).userSettingsId;
+    await ok(quiet.client.patch(`/user-settings/${settings}`, { emailUpdatesForWorkOrders: false }));
+    box.clear();
+    await ok(boss.client.post("/work-orders", { title: "Silent", assignedTo: [{ id: quiet.id }] }));
+    expect(box.to(quiet.email)).toEqual([]);
+
+    const list = await ok<Row[]>(quiet.client.get("/notifications"));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ seen: false, notificationType: "WORK_ORDER" });
+    expect((await boss.client.patch(`/notifications/${list[0]!.id}`, { seen: true })).status).toBeGreaterThanOrEqual(403);
+    await ok(quiet.client.patch(`/notifications/${list[0]!.id}`, { seen: true }));
+    await ok(boss.client.post("/work-orders", { title: "Silent 2", assignedTo: [{ id: quiet.id }] }));
+    await ok(quiet.client.get("/notifications/read-all"));
+    expect((await ok<Row[]>(quiet.client.get("/notifications"))).map((n) => n.seen)).toEqual([true, true]);
+  });
+
+  test("tells a meter's people when a reading passes its trigger", async () => {
+    const { boss, join } = await team("EN");
+    const reader = await join("EN", "TECHNICIAN");
+    const asset = await ok(boss.client.post("/assets", { name: "Generator" }));
+    const meter = await ok(boss.client.post("/meters", { name: "Hours", unit: "h", updateFrequency: 1, asset: { id: asset.id }, users: [{ id: reader.id }] }));
+    await ok(boss.client.post("/work-order-meter-triggers", { name: "Low", title: "Refill", triggerCondition: "LESS_THAN", value: 20, meter: { id: meter.id } }));
+    await ok(boss.client.post("/readings", { value: 3, meter: { id: meter.id } }));
+    const found = (await notices(reader)).filter((m) => m.includes("Hours"));
+    expect(found).toHaveLength(1);
+    expect(found.flatMap(untranslated)).toEqual([]);
+  });
+
+  test("reminds of a coming maintenance in the company's language", async () => {
+    const { boss, preferences } = await team("FR");
+    await data.db.update(data.generalPreferences).set({ daysBeforePrevMaintNotification: 5 }).where(eq(data.generalPreferences.id, await preferences()));
+    box.clear();
+    const pm = await ok(boss.client.post("/preventive-maintenances", { title: "Filtre", name: "Filtre", frequency: 1, recurrenceType: "MONTHLY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + 2 * DAY) }));
+    const { runSchedules } = await import("../../server/services/schedules.ts");
+    await runSchedules([pm.schedule.id]);
+    expect(box.to(boss.email)).toHaveLength(1);
+    expect(box.to(boss.email)[0]!.html).toContain(`/preventive-maintenances/${pm.id}`);
+    expect(langOf(box.to(boss.email)[0]!)).toBe("fr-CA");
+    clean();
+  });
+
+  test("queues signed webhooks for the subscribed events, delivers them and retries failures", async () => {
+    const { boss } = await team("EN");
+    expect((await boss.client.post("/webhook-endpoints", { url: "http://127.0.0.1:9/x", event: "NEW_WORK_ORDER" })).status).toBe(400);
+    const url = "http://93.184.216.34/hook";
+    const created = await ok(boss.client.post("/webhook-endpoints", { url, event: "NEW_WORK_ORDER", serialize: true }));
+    await ok(boss.client.post("/webhook-endpoints", { url, event: "WORK_ORDER_STATUS_CHANGE", workOrderStatuses: ["COMPLETE"] }));
+    const [endpoint] = await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, created.id));
+
+    const { boss: queue } = await import("../../server/jobs/queue.ts");
+    const { default: job } = await import("../../server/jobs/webhook-delivery.job.ts");
+    const queued = async () => (await queue.fetch<any>("webhook-delivery", { batchSize: 50 })).map((j) => j.data);
+    await queued();
+    const order = await ok(boss.client.post("/work-orders", { title: "Hooked" }));
+    await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "ON_HOLD" }));
+    const first = await queued();
+    expect(first.map((d) => d.event)).toEqual(["NEW_WORK_ORDER"]);
+    await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "COMPLETE", feedback: "ok" }));
+    expect((await queued()).map((d) => d.event)).toEqual(["WORK_ORDER_STATUS_CHANGE"]);
+
+    // The validator refuses local addresses, so the public one is rerouted to a receiver here.
+    const got: { headers: Headers; body: string }[] = [];
+    let answer = 500;
+    const receiver = Bun.serve({ port: 0, fetch: async (r) => (got.push({ headers: r.headers, body: await r.text() }), new Response(null, { status: answer })) });
+    const real = globalThis.fetch;
+    globalThis.fetch = ((input: any, init?: RequestInit) => real(String(input) === url ? `http://127.0.0.1:${receiver.port}/hook` : input, init)) as typeof fetch;
+    try {
+      await expect(job.handler(first[0])).rejects.toThrow("500");
+      answer = 200;
+      await job.handler(first[0]);
+    } finally {
+      globalThis.fetch = real;
+      await receiver.stop(true);
+    }
+    const sent = got[1]!;
+    expect(sent.headers.get("x-webhook-signature")).toBe(createHmac("sha256", endpoint!.secret).update(sent.body).digest("hex"));
+    expect(sent.headers.get("x-webhook-event")).toBe("NEW_WORK_ORDER");
+    expect(sent.headers.get("x-webhook-id")).toBe(first[0].deliveryId);
+    expect(JSON.parse(sent.body)).toMatchObject({ workOrderId: order.id, newWorkOrder: { title: "Hooked" } });
+  });
+});

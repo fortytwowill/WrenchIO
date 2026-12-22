@@ -1,0 +1,206 @@
+/** Preventive maintenance, requests, the request portal, workflows and meter triggers. */
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+const DAY = 86_400_000;
+type Row = Record<string, any>;
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpEqQAAAABJRU5ErkJggg==", "base64");
+
+describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
+  let server: TestServer;
+  let admin: Client;
+  let me: { id: number; companyId: number };
+  let data: typeof import("../../server/db/index.ts");
+  let schedules: typeof import("../../server/services/schedules.ts");
+
+  beforeAll(async () => {
+    server = await startServer();
+    ({ client: admin, user: me } = await server.signUp("planning"));
+    data = await import("../../server/db/index.ts");
+    schedules = await import("../../server/services/schedules.ts");
+  }, 90_000);
+  afterAll(async () => await server?.stop());
+
+  const ok = async <T = Row>(reply: Promise<{ status: number; body: unknown }>): Promise<T> => {
+    const { status, body } = await reply;
+    expect({ status, body: status === 200 ? "" : body }).toEqual({ status: 200, body: "" });
+    return body as T;
+  };
+  const workOrder = (id: number, as = admin) => ok(as.get(`/work-orders/${id}`));
+  const company = async (label: string) => (await server.signUp(label)).client;
+
+  test("a maintenance creates its work order with the planned content, numbers itself and can be run by hand", async () => {
+    const body = { title: "Grease bearings", name: "Greasing", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", priority: "MEDIUM", estimatedDuration: 2, dueDateDelay: 3, assignedTo: [{ id: me.id }] };
+    const later = await ok(admin.post("/preventive-maintenances", { ...body, startsOn: new Date(Date.now() + 30 * DAY) }));
+    expect(await ok<Row[]>(admin.get(`/preventive-maintenances/${later.id}/recent-work-orders`))).toEqual([]);
+
+    const now = await ok(admin.post("/preventive-maintenances", { ...body, startsOn: new Date(Date.now() - 60_000) }));
+    expect(Number(/\d+$/.exec(now.customId)![0])).toBe(Number(/\d+$/.exec(later.customId)![0]) + 1);
+    const [made] = await ok<Row[]>(admin.get(`/preventive-maintenances/${now.id}/recent-work-orders`));
+    const order = await workOrder(made!.id);
+    expect(order).toMatchObject({ title: "Grease bearings", priority: "MEDIUM", estimatedDuration: 2 });
+    expect(order.assignedTo.map((u: Row) => u.id)).toEqual([me.id]);
+    expect(new Date(order.dueDate).getTime()).toBeGreaterThan(Date.now() + 2 * DAY);
+
+    await ok(admin.patch(`/tasks/preventive-maintenance/${now.id}`, [{ label: "Purge old grease", taskType: "SUBTASK" }]));
+    const manual = await ok(admin.post(`/preventive-maintenances/${now.id}/trigger-work-order`));
+    expect((await ok<Row[]>(admin.get(`/tasks/work-order/${manual.id}`))).map((t) => t.taskBase.label)).toEqual(["Purge old grease"]);
+
+    expect((await admin.post("/preventive-maintenances", { ...body, frequency: 0 })).status).toBe(406);
+    expect((await admin.post("/preventive-maintenances", { ...body, recurrenceType: "WEEKLY", daysOfWeek: [] })).status).toBe(400);
+    const stranger = await company("pm-stranger");
+    expect([403, 404]).toContain((await stranger.get(`/preventive-maintenances/${now.id}`)).status);
+    expect([403, 404]).toContain((await stranger.post(`/preventive-maintenances/${now.id}/trigger-work-order`)).status);
+
+    await ok(admin.del(`/preventive-maintenances/${now.id}`));
+    expect((await admin.get(`/preventive-maintenances/${now.id}`)).status).toBe(404);
+    expect((await workOrder(made!.id)).title).toBe("Grease bearings");
+  });
+
+  test("an edited schedule runs on its new terms", async () => {
+    const pm = await ok(admin.post("/preventive-maintenances", { title: "Inspect", name: "Inspect", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + 2 * DAY) }));
+    const scheduleId = pm.schedule.id;
+    const orders = () => data.db.select().from(data.workOrder).where(eq(data.workOrder.parentPreventiveMaintenanceId, pm.id));
+    const plan = { frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: pm.schedule.startsOn };
+    await ok(admin.patch(`/schedules/${scheduleId}`, { ...plan, endsOn: new Date(Date.now() + DAY) }));
+    await schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY));
+    expect(await orders()).toHaveLength(0);
+    await ok(admin.patch(`/schedules/${scheduleId}`, { ...plan, endsOn: null }));
+    await schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY));
+    expect(await orders()).toHaveLength(1);
+  });
+
+  test("a request is approved into one work order that carries its content", async () => {
+    const asset = await ok(admin.post("/assets", { name: "Compressor" }));
+    const made = await ok(admin.post("/requests", { title: "Noise", description: "Rattles", priority: "HIGH", asset: { id: asset.id }, assignedTo: [{ id: me.id }] }));
+    const second = await ok(admin.post("/requests", { title: "Another" }));
+    expect(Number(/\d+$/.exec(second.customId)![0])).toBe(Number(/\d+$/.exec(made.customId)![0]) + 1);
+    const pending = async () => Number((await ok(admin.get("/requests/pending"))).message);
+    const before = await pending();
+
+    await ok(admin.patch(`/requests/${made.id}`, { title: "Loud noise", description: "Rattles", priority: "HIGH", asset: { id: asset.id }, assignedTo: [{ id: me.id }] }));
+    const stranger = await company("request-stranger");
+    expect((await stranger.patch(`/requests/${made.id}/approve`, {})).status).toBe(404);
+
+    const both = await Promise.all([1, 2].map(() => admin.patch(`/requests/${made.id}/approve`, {})));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 406]);
+    const order = both.find((r) => r.status === 200)!.body as Row;
+    expect(order).toMatchObject({ title: "Loud noise", description: "Rattles", priority: "HIGH", status: "OPEN" });
+    expect(order.asset.id).toBe(asset.id);
+    expect((await ok(admin.get(`/requests/${made.id}`))).workOrder.id).toBe(order.id);
+    expect(await pending()).toBe(before - 1);
+    expect((await admin.patch(`/requests/${made.id}`, { title: "Late" })).status).toBe(406);
+    expect((await admin.patch(`/requests/${made.id}/cancel?reason=no`)).status).toBe(406);
+    expect((await admin.patch("/requests/999999/approve", {})).status).toBe(404);
+
+    // The requester hears about progress, if the company wants that.
+    await ok(admin.del(`/work-orders/${order.id}`));
+    expect((await ok(admin.get(`/requests/${made.id}`))).workOrder).toBeNull();
+  });
+
+  test("a request can be cancelled once, with a reason, and deleted", async () => {
+    const { id } = await ok(admin.post("/requests", { title: "Paint" }));
+    expect((await admin.patch(`/requests/${id}/cancel?reason=`)).status).toBe(406);
+    const cancelled = await ok(admin.patch(`/requests/${id}/cancel?reason=Duplicate`));
+    expect(cancelled).toMatchObject({ cancelled: true, cancellationReason: "Duplicate" });
+    expect((await admin.patch(`/requests/${id}/cancel?reason=again`)).status).toBe(406);
+    expect((await admin.patch(`/requests/${id}/approve`, {})).status).toBe(406);
+    await ok(admin.del(`/requests/${id}`));
+    expect((await admin.get(`/requests/${id}`)).status).toBe(404);
+  });
+
+  test("the public portal takes a request with uploaded files, and nothing else", async () => {
+    const asset = await ok(admin.post("/assets", { name: "Lift" }));
+    const portal = await ok(admin.post("/request-portals", { title: "Tenants", fields: [{ type: "ASSET", asset: { id: asset.id }, required: true }, { type: "FILES" }] }));
+    const anyone = server.client();
+    const upload = async () => {
+      const form = new FormData();
+      form.append("files", new File([PNG], "photo.png", { type: "image/png" }));
+      return (await ok<Row[]>(anyone.request("POST", `/files/upload/request-portal/${portal.uuid}?type=IMAGE`, form)))[0]!;
+    };
+    const photo = await upload();
+    const sent = await ok(anyone.post(`/requests/portal/${portal.uuid}`, { title: "Stuck", contact: "tenant@example.test", files: [{ id: photo.id }] }));
+    // The anonymous sender gets the id and nothing else.
+    expect(Object.keys(sent)).toEqual(["id"]);
+    const saved = await ok(admin.get(`/requests/${sent.id}`));
+    expect(saved).toMatchObject({ title: "Stuck", contact: "tenant@example.test" });
+    expect(saved.asset.id).toBe(asset.id);
+    expect(saved.files.map((f: Row) => f.id)).toEqual([photo.id]);
+    expect(saved.requestPortal.id).toBe(portal.id);
+
+    // A file already attached, or one of the company's own, cannot be claimed.
+    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Again", files: [{ id: photo.id }] })).status).toBe(400);
+    const form = new FormData();
+    form.append("files", new File([PNG], "private.png", { type: "image/png" }));
+    const [own] = await ok<Row[]>(admin.request("POST", "/files/upload?hidden=true&type=IMAGE", form));
+    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Steal", files: [{ id: own!.id }] })).status).toBe(400);
+    expect((await anyone.post("/requests/portal/nope", { title: "x" })).status).toBe(404);
+
+    const order = await ok(admin.patch(`/requests/${sent.id}/approve`, {}));
+    expect(order.files.map((f: Row) => f.id)).toEqual([photo.id]);
+  });
+
+  test("workflows act on creation, completion, archiving, requests and task answers", async () => {
+    const own = await company("workflows");
+    const flow = (mainCondition: string, action: Row, secondaryConditions: Row[] = []) => ok(own.post("/workflows", { title: mainCondition, mainCondition, action, secondaryConditions }));
+    const created = await flow("WORK_ORDER_CREATED", { workOrderAction: "ASSIGN_PRIORITY", priority: "HIGH" });
+    const asset = await ok(own.post("/assets", { name: "Boiler" }));
+    const first = await ok(own.post("/work-orders", { title: "A" }));
+    expect((await workOrder(first.id, own)).priority).toBe("HIGH");
+
+    await ok(own.del(`/workflows/${created.id}`));
+    await flow("WORK_ORDER_CLOSED", { workOrderAction: "ASSIGN_ASSET", asset: { id: asset.id } }, [{ workOrderCondition: "PRIORITY_IS", priority: "LOW" }]);
+    const low = await ok(own.post("/work-orders", { title: "Low", priority: "LOW" }));
+    const none = await ok(own.post("/work-orders", { title: "None" }));
+    for (const { id } of [low, none]) await ok(own.patch(`/work-orders/${id}/change-status`, { status: "COMPLETE", feedback: "ok" }));
+    expect((await workOrder(low.id, own)).asset?.id).toBe(asset.id);
+    expect((await workOrder(none.id, own)).asset).toBeNull();
+
+    await flow("WORK_ORDER_ARCHIVED", { workOrderAction: "ASSIGN_PRIORITY", priority: "MEDIUM" });
+    await ok(own.patch(`/work-orders/${none.id}`, { title: "None", archived: true }));
+    expect((await workOrder(none.id, own)).priority).toBe("MEDIUM");
+
+    await flow("REQUEST_CREATED", { requestAction: "APPROVE" }, [{ requestCondition: "PRIORITY_IS", priority: "HIGH" }]);
+    const urgent = await ok(own.post("/requests", { title: "Urgent", priority: "HIGH" }));
+    const calm = await ok(own.post("/requests", { title: "Calm", priority: "LOW" }));
+    expect((await ok(own.get(`/requests/${urgent.id}`))).workOrder).toBeTruthy();
+    expect((await ok(own.get(`/requests/${calm.id}`))).workOrder).toBeNull();
+
+    await flow("TASK_UPDATED", { taskAction: "SET_ASSET_STATUS", assetStatus: "DOWN" }, [{ taskCondition: "NUMBER_VALUE_SUPERIOR", numberValue: 90 }]);
+    const [task] = await ok<Row[]>(own.patch(`/tasks/work-order/${low.id}`, [{ label: "Temperature", taskType: "NUMBER" }]));
+    await ok(own.patch(`/tasks/${task!.id}`, { value: "80" }));
+    expect((await ok(own.get(`/assets/${asset.id}`))).status).toBe("OPERATIONAL");
+    await ok(own.patch(`/tasks/${task!.id}`, { value: "95" }));
+    expect((await ok(own.get(`/assets/${asset.id}`))).status).toBe("DOWN");
+  });
+
+  test("a location rule covers the places inside it, and only those", async () => {
+    const own = await company("locations");
+    const building = await ok(own.post("/locations", { name: "Building" }));
+    const room = await ok(own.post("/locations", { name: "Room", parentLocation: { id: building.id } }));
+    const elsewhere = await ok(own.post("/locations", { name: "Elsewhere" }));
+    await ok(own.post("/workflows", { title: "auto", mainCondition: "REQUEST_CREATED", action: { requestAction: "APPROVE" }, secondaryConditions: [{ requestCondition: "LOCATION_IS", location: { id: building.id } }] }));
+    const inside = await ok(own.post("/requests", { title: "In", location: { id: room.id } }));
+    const outside = await ok(own.post("/requests", { title: "Out", location: { id: elsewhere.id } }));
+    expect((await ok(own.get(`/requests/${inside.id}`))).workOrder).toBeTruthy();
+    expect((await ok(own.get(`/requests/${outside.id}`))).workOrder).toBeNull();
+  });
+
+  test("a meter reading past its trigger makes a work order", async () => {
+    const gauge = await ok(admin.post("/assets", { name: "Generator" }));
+    const meter = await ok(admin.post("/meters", { name: "Hours", unit: "h", updateFrequency: 1, asset: { id: gauge.id }, users: [{ id: me.id }] }));
+    await ok(admin.post("/work-order-meter-triggers", { name: "Service", title: "Service at 100 h", triggerCondition: "MORE_THAN", value: 100, priority: "HIGH", meter: { id: meter.id } }));
+    const orders = () => data.db.select().from(data.workOrder).where(eq(data.workOrder.title, "Service at 100 h"));
+    const reading = await ok(admin.post("/readings", { value: 100, meter: { id: meter.id } }));
+    expect(await orders()).toHaveLength(0);
+    // One reading per period.
+    expect((await admin.post("/readings", { value: 200, meter: { id: meter.id } })).status).toBe(406);
+    await ok(admin.patch(`/readings/${reading.id}`, { value: 101 }));
+    expect(await orders()).toHaveLength(1);
+    await ok(admin.patch(`/readings/${reading.id}`, { value: 99 }));
+    expect(await orders()).toHaveLength(1);
+    expect(await ok<Row[]>(admin.get(`/readings/meter/${meter.id}`))).toMatchObject([{ value: 99 }]);
+    expect((await (await company("meter-stranger")).post("/readings", { value: 500, meter: { id: meter.id } })).status).toBeGreaterThanOrEqual(400);
+  });
+});

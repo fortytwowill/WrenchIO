@@ -1,0 +1,142 @@
+# Environment
+
+All settings are environment variables. Put them in `.env` at the repository root
+(start from `.env.example`). Never commit `.env`. The server reads and checks them at start
+(`server/config.ts`) and refuses to start when a required one is missing or invalid.
+
+## Required
+
+| Variable | Meaning |
+|---|---|
+| `APP_URL` | The address people open. Used for links in e-mails and for the cross-site request check. `http://localhost:3201` for the container, `http://localhost:5190` with `bun run dev`. |
+| `BETTER_AUTH_SECRET` | Signs sessions. At least 32 characters (`openssl rand -base64 32`). Changing it signs everyone out. |
+| `DATABASE_URL` | PostgreSQL address. Compose builds it from the `POSTGRES_*` values. |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose only: account of the bundled database. |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage keys, also the root account of the bundled MinIO (secret of 8 characters or more). |
+
+## Server
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `3201` | Port the server listens on. The container always uses 3201; use `APP_PORT` to publish another. |
+| `TRUSTED_ORIGINS` | empty | Extra origins allowed to call the API with cookies, comma separated. |
+| `TRUST_PROXY` | off | Behind a reverse proxy: hop count or CIDR. Without it every visitor shares the proxy's address for rate limits. |
+| `RATE_LIMIT_ENABLED` | `true` | 100 requests a minute and 1000 an hour for each person or API key. `false` turns it off. |
+| `SUPER_ADMIN_PASSWORD` | random | Password of the platform administrator `superadmin@test.com`, 12 characters or more. |
+| `SENTRY_DSN` | empty | Error reporting. |
+| `APP_VERSION` | `dev` | Shown in bug reports. Compose sets it from `WRENCHIO_TAG`. |
+
+## Object storage
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `S3_ENDPOINT` | host `http://localhost:9010`, compose `http://minio:9000` | Any S3-compatible service. |
+| `S3_PUBLIC_ENDPOINT` | empty | Set only when browsers can reach storage directly. Otherwise the app serves files under `/storage`. |
+| `S3_BUCKET` | `wrenchio` | Bucket name. Upgraded installations keep their old one (`atlas-bucket`). |
+| `S3_REGION` | `us-east-1` | Region. |
+
+For Google Cloud Storage use `S3_ENDPOINT=https://storage.googleapis.com` with HMAC
+interoperability keys.
+
+## E-mail
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SMTP_URL` | empty | `smtp://user:password@host:587`. |
+| `EMAIL_FROM` | `WrenchIO <no-reply@wrenchio.local>` | Sender. |
+| `EMAIL_NOTIFICATIONS` | `false` | Send notification e-mails. |
+| `INVITATION_VIA_EMAIL` | `false` | Send invitations by e-mail. |
+
+## Sign-up and passwords
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. |
+| `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `12` / `128` | Rules for new passwords. |
+| `PASSWORD_CHECK_COMMON` | `true` | Refuse well-known passwords. |
+| `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | empty | Challenge on the public request portal. |
+
+## Single sign-on
+
+Set the first three to turn it on. Register `<APP_URL>/api/auth/callback/<provider>` as the
+redirect address at the identity provider.
+
+| Variable | Meaning |
+|---|---|
+| `OAUTH2_PROVIDER` | `google`, `microsoft`, or a name for another OpenID Connect provider. |
+| `OAUTH2_CLIENT_ID`, `OAUTH2_CLIENT_SECRET` | Client credentials. |
+| `OAUTH2_DISCOVERY_URL` | Required for every provider except `google`. |
+
+For Microsoft use your own tenant:
+`https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`. The shared
+`common` endpoint is refused. A provider other than Google or Microsoft must send `email_verified`
+for a person to sign in to an account that already exists.
+
+## LDAP
+
+Setting `LDAP_URL` turns LDAP sign-in on. See [DEPLOYMENT.md](DEPLOYMENT.md#ldap).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LDAP_URL` | empty | `ldaps://host`. |
+| `LDAP_ORG_ADMIN` | empty | Required with LDAP: e-mail of the company owner that directory users join. |
+| `LDAP_BASE_DN` | empty | Base of the directory. |
+| `LDAP_MANAGER_DN`, `LDAP_MANAGER_PASSWORD` | empty | Account used to search. |
+| `LDAP_USER_SEARCH_BASE` | empty | Bases below the base DN, separated by `\|`. |
+| `LDAP_USER_SEARCH_FILTER` | `(uid={0})` | `{0}` is the typed user name. |
+| `LDAP_GROUP_ROLE_MAPPINGS` | empty | `ou=ROLE_CODE` pairs separated by `\|`. |
+| `LDAP_DEFAULT_ROLE` | `TECHNICIAN` | Role when no mapping matches. |
+| `LDAP_ATTR_USERNAME`, `LDAP_OBJECT_CLASS` | `uid`, `inetOrgPerson` | Directory schema. |
+| `LDAP_EMAIL_ATTRIBUTE`, `LDAP_FIRST_NAME_ATTRIBUTE`, `LDAP_LAST_NAME_ATTRIBUTE` | `mail`, `givenName`, `sn` | Attribute names. |
+| `LDAP_PHONE_ATTRIBUTE`, `LDAP_JOB_TITLE_ATTRIBUTE` | `telephoneNumber`, `title` | Attribute names. |
+| `LDAP_SYNC_ENABLED` | `false` | Scheduled synchronization. |
+| `LDAP_SYNC_CRON` | `0 0,12 * * *` | Five-field cron. |
+| `LDAP_SYNC_CREATE`, `LDAP_SYNC_UPDATE` | `true` | Add and update people. |
+| `LDAP_SYNC_DISABLE` | `false` | Disable people who left the directory. |
+
+## Uploads and bug reports
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `UPLOAD_MAX_FILE_MB` | `35` | Largest uploaded file. |
+| `BUG_REPORT_EMAIL` | empty | Also send reports by e-mail. They are always stored. |
+| `BUG_REPORT_MAX_ATTACHMENTS` | `5` | Screenshots in one report. |
+| `BUG_REPORT_MAX_ATTACHMENT_MB` | `5` | Largest screenshot. |
+
+## Compose and development only
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `POSTGRES_DB` | `wrenchio` | Database name. |
+| `APP_PORT`, `POSTGRES_PORT`, `MINIO_PORT` | `3201`, `5440`, `9010` | Published ports. |
+| `MAILPIT_SMTP_PORT`, `MAILPIT_UI_PORT` | `1026`, `8026` | Development mail catcher. |
+| `WRENCHIO_TAG` | `local` | Image tag and reported version. |
+| `VITE_WEB_PORT`, `VITE_API_PROXY_TARGET` | `5190`, `http://localhost:3201` | Development web server. |
+| `SEED_URL` | `http://localhost:3201` | Server used by `bun run db:seed`. |
+
+Test variables are in [TESTING.md](TESTING.md).
+
+## Names that changed from Atlas CMMS
+
+| Before | Now |
+|---|---|
+| `PUBLIC_SERVER_URL`, `PUBLIC_FRONT_URL`, `PUBLIC_API_URL` | `APP_URL` |
+| `POSTGRES_PWD`, `DB_URL`, `DB_USER`, `DB_PWD` | `POSTGRES_PASSWORD`, `DATABASE_URL` |
+| `JWT_SECRET_KEY` | `BETTER_AUTH_SECRET` (use a new value) |
+| `MINIO_USER`, `MINIO_PASSWORD`, `MINIO_ENDPOINT`, `MINIO_BUCKET` | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_ENDPOINT`, `S3_BUCKET` |
+| `PUBLIC_MINIO_ENDPOINT` | `S3_PUBLIC_ENDPOINT` (leave empty to use `/storage`) |
+| `STORAGE_TYPE`, `GCP_*` | S3 settings with HMAC keys |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PWD`, `SENDGRID_*`, `MAIL_TYPE` | `SMTP_URL` |
+| `SMTP_FROM` | `EMAIL_FROM` |
+| `ENABLE_EMAIL_NOTIFICATIONS` | `EMAIL_NOTIFICATIONS` |
+| `ENABLE_SSO` | set the `OAUTH2_*` values |
+| `TRUSTED_PROXY_IPS`, `SINGLE_INGRESS` | `TRUST_PROXY` |
+| `ENABLE_CORS` | `TRUSTED_ORIGINS` |
+| `LDAP_ENABLED` | set `LDAP_URL` |
+| `LDAP_USER_SEARCH_BASES` | `LDAP_USER_SEARCH_BASE` |
+| `LDAP_OU_ROLE_MAPPINGS` | `LDAP_GROUP_ROLE_MAPPINGS` (same format) |
+| `LDAP_ATTR_EMAIL`, `LDAP_ATTR_FIRSTNAME`, `LDAP_ATTR_LASTNAME` | `LDAP_EMAIL_ATTRIBUTE`, `LDAP_FIRST_NAME_ATTRIBUTE`, `LDAP_LAST_NAME_ATTRIBUTE` |
+| `LDAP_SYNC_CRON` (six or seven fields) | `LDAP_SYNC_CRON` (five fields) |
+
+Removed with their features: `PADDLE_*`, `KEYGEN_PRODUCT_TOKEN`, `LOGO_PATHS`, `CUSTOM_COLORS`,
+`BRAND_CONFIG`, `MAIL_RECIPIENTS`, `SPRING_PROFILES_ACTIVE`.

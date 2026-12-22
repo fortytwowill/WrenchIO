@@ -1,0 +1,10 @@
+{
+  "config": {
+    "default": true,
+    "MD013": false,
+    // Table pipe spacing is cosmetic.
+    "MD060": false
+  },
+  // CLAUDE.md is a single import line.
+  "globs": ["*.md", "docs/**/*.md", "!CLAUDE.md"]
+}

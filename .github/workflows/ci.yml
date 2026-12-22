@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19.0
+        env:
+          POSTGRES_USER: wrenchio
+          POSTGRES_PASSWORD: wrenchio
+          POSTGRES_DB: wrenchio
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wrenchio"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://wrenchio:wrenchio@127.0.0.1:5432/wrenchio
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Third-party action, so pinned to a commit rather than a tag that can move.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      # Object storage for the file tests. MinIO treats a directory as a bucket.
+      - name: Start object storage
+        run: |
+          docker run -d -p 9010:9000 -e MINIO_ROOT_USER=wrenchio -e MINIO_ROOT_PASSWORD=wrenchio-dev-only \
+            --entrypoint sh pgsty/minio:RELEASE.2026-08-04T00-00-00Z -c 'mkdir -p /data/wrenchio && exec minio server /data'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Audit dependencies (high and critical)
+        if: ${{ !cancelled() }}
+        run: bun audit --audit-level=high
+
+      # Each step runs even if an earlier one failed, so one run reports every problem.
+      - name: Typecheck
+        if: ${{ !cancelled() }}
+        run: bun run typecheck
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: bun run lint
+
+      - name: Unit and integration tests
+        if: ${{ !cancelled() }}
+        run: bun run test
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: bun run build
+
+      - name: Documentation checks
+        if: ${{ !cancelled() }}
+        run: bun run docs:check
+
+      - name: Browser tests
+        if: ${{ !cancelled() }}
+        run: |
+          bun x playwright install --with-deps chromium
+          bun run e2e

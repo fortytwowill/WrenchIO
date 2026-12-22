@@ -1,0 +1,83 @@
+import { createHash } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { fromNodeHeaders } from "better-auth/node";
+import type { NextFunction, Request, Response } from "express";
+import { config } from "../config.ts";
+import { apiKey, db, ownUser } from "../db/index.ts";
+import { type Actor, loadActor, runAs } from "../lib/context.ts";
+import { forbidden, HttpError } from "../lib/errors.ts";
+import { tryConsume } from "../lib/rate-limit.ts";
+import { localeFromTag } from "../../src/i18n/locales.ts";
+import { auth } from "./auth.ts";
+
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      actor?: Actor;
+    }
+  }
+}
+
+/** Keys are stored as base64(SHA-256), the form the Java app wrote, so existing keys keep working. */
+export const hashApiKey = (raw: string): string => createHash("sha256").update(raw, "utf8").digest("base64");
+
+const lastUsedWritten = new Map<number, number>();
+
+async function actorFromApiKey(raw: string): Promise<Actor> {
+  const [key] = await db.select().from(apiKey).where(eq(apiKey.code, hashApiKey(raw)));
+  if (!key) throw new HttpError(401, "errors.unauthorized");
+  if (key.revokedAt) throw new HttpError(401, "errors.apiKeyRevoked");
+  if (key.expiresAt && key.expiresAt < new Date()) throw new HttpError(401, "errors.apiKeyExpired");
+  const who = await loadActor(key.userId!);
+  if (!who?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  if (Date.now() - (lastUsedWritten.get(key.id) ?? 0) > 5 * 60_000) {
+    lastUsedWritten.set(key.id, Date.now());
+    await db.update(apiKey).set({ lastUsed: new Date() }).where(eq(apiKey.id, key.id));
+  }
+  return who;
+}
+
+async function actorFromSession(req: Request): Promise<Actor | null> {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+  if (!session) return null;
+  const [person] = await db.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, session.user.id));
+  const who = person && (await loadActor(person.id));
+  if (!who?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  return who;
+}
+
+async function resolve(req: Request): Promise<Actor | null> {
+  const key = req.get("x-api-key");
+  const who = key ? await actorFromApiKey(key) : await actorFromSession(req);
+  const header = req.get("x-locale");
+  if (who && header) who.locale = localeFromTag(header);
+  return who;
+}
+
+/** Java's RateLimitFilter for callers who are not signed in: a budget per address. */
+export function limitAnonymous(req: Request, _res: Response, next: NextFunction): void {
+  if (config.RATE_LIMIT_ENABLED !== "false" && !tryConsume("unauthenticated", req.ip ?? "unknown")) {
+    throw new HttpError(429, "errors.tooManyRequests");
+  }
+  next();
+}
+
+/** Signed-in people and API keys only. The rest of the request runs as that person. */
+export async function requireActor(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  const who = await resolve(req);
+  if (!who) throw new HttpError(401, "errors.unauthorized");
+  req.actor = who;
+  runAs(who, () => next());
+}
+
+/** Java's `hasRole('ROLE_CLIENT')`: everyone except the platform super admin. */
+export function requireClient(req: Request, _res: Response, next: NextFunction): void {
+  if (req.actor!.role.type !== "ROLE_CLIENT") throw forbidden();
+  next();
+}
+
+export function requireSuperAdmin(req: Request, _res: Response, next: NextFunction): void {
+  if (!req.actor!.isSuperAdmin) throw forbidden();
+  next();
+}

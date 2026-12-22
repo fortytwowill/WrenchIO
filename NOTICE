@@ -1,0 +1,14 @@
+WrenchIO
+Copyright (C) 2026 the WrenchIO contributors
+
+WrenchIO is a modified version of Atlas CMMS (https://github.com/Grashjs/cmms),
+Copyright (C) Intelloop / Grashjs and the Atlas CMMS contributors.
+
+It is free software under the GNU Affero General Public License, version 3 (see LICENSE).
+Modified from December 2026: the Java/Spring server was rewritten in TypeScript on Bun, the web
+application was replaced, billing and licence checks and the mobile application were removed, and the
+project was renamed. "Atlas CMMS" is the name of the original project and is not used to promote
+this one.
+
+If you let people use a modified version over a network, the licence requires you to offer them its
+source (section 13). The application's account menu links to it.
