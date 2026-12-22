@@ -12,8 +12,6 @@ import { NotificationBell } from "../modules/notifications/NotificationBell";
 import { useAuth } from "./auth";
 import { navItems } from "./modules";
 
-// AGPL-3.0 section 13: people using the app over a network are offered its source.
-
 function SyncStatus() {
   const { t } = useTranslation();
   const { online } = useNetwork();
