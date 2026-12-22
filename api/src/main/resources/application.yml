@@ -159,6 +159,8 @@ storage:
 
 allowed-organization-admins: ${ALLOWED_ORGANIZATION_ADMINS:}
 cloud-version: ${CLOUD_VERSION:false}
+super-admin:
+  password: ${SUPER_ADMIN_PASSWORD:}
 enable-sso: ${ENABLE_SSO:false}
 oauth2:
   success-redirect-url: ${PUBLIC_FRONT_URL}/oauth2/success
@@ -166,9 +168,6 @@ oauth2:
   provider: ${OAUTH2_PROVIDER:}
   client-id: ${OAUTH2_CLIENT_ID:}
   client-secret: ${OAUTH2_CLIENT_SECRET:}
-license-key: ${LICENSE_KEY:}
-license-fingerprint-required: ${LICENSE_FINGERPRINT_REQUIRED:false}
-license-file-path: ${LICENSE_FILE_PATH:}
 white-labeling:
   logo-paths: ${LOGO_PATHS:}
   custom-colors: ${CUSTOM_COLORS:}

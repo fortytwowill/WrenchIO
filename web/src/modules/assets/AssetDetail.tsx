@@ -1,0 +1,325 @@
+import { Anchor, Button, Group, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
+import { notifications } from "@mantine/notifications";
+import { Pencil, QrCode } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { api } from "../../api/client";
+import { useGet, useRemove, useSave, useWrite } from "../../api/hooks";
+import { useAuth } from "../../app/auth";
+import { ConfirmButton } from "../../components/ConfirmButton";
+import { Field } from "../../components/Field";
+import { FormModal } from "../../components/FormModal";
+import { PageHeader } from "../../components/PageHeader";
+import { Empty, Failed, Loading } from "../../components/States";
+import { formatDate, formatDateTime } from "../../lib/format";
+import type { AssetStatus } from "../../models/owns/asset";
+import { PermissionEntity } from "../../models/owns/role";
+import { AssetFormModal, assetBody, toAssetForm, type AssetBody } from "./AssetForm";
+import { StatusBadge, statusOptions } from "./AssetStatus";
+import { AssetLabelModal } from "./AssetLabel";
+import type { AssetShowDTO } from "./types";
+
+type WorkOrderRow = { id: number; title: string; status: string; priority: string; dueDate: string | null };
+type DowntimeRow = { id: number; startsOn: string; duration: number };
+type MeterRow = { id: number; name: string; unit: string };
+
+const P = PermissionEntity.ASSETS;
+
+export default function AssetDetail() {
+  const { id } = useParams();
+  const assetId = Number(id);
+  const { t } = useTranslation(["assets", "common"]);
+  const { canView, canCreate, canEdit, canDelete } = useAuth();
+  const navigate = useNavigate();
+  const [editing, setEditing] = useState(false);
+  const [subAdding, setSubAdding] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
+  const [downtimeOpen, setDowntimeOpen] = useState(false);
+
+  const allowed = canView(P);
+  const asset = useGet<AssetShowDTO>(`assets/${assetId}`, allowed);
+  const workOrders = useGet<WorkOrderRow[]>(`work-orders/asset/${assetId}`, allowed);
+  const subAssets = useGet<AssetShowDTO[]>(`assets/children/${assetId}`, allowed);
+  const downtimes = useGet<DowntimeRow[]>(`asset-downtimes/asset/${assetId}`, allowed);
+  const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed);
+  const save = useSave<AssetBody, AssetShowDTO>("assets");
+  const remove = useRemove("assets");
+
+  if (!allowed) return <Failed error={new Error(t("common:notAllowed"))} />;
+  if (asset.isPending) return <Loading />;
+  if (asset.isError || !asset.data) return <Failed error={asset.error} onRetry={() => void asset.refetch()} />;
+  const a = asset.data;
+
+  const changeStatus = async (status: AssetStatus) => {
+    try {
+      await save.mutateAsync({ id: a.id, values: assetBody({ ...toAssetForm(a), status }, a) });
+      notifications.show({ color: "green", message: t("statusChanged") });
+    } catch (e) {
+      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("statusFailed") });
+    }
+  };
+
+  return (
+    <Stack>
+      <PageHeader
+        back="/assets"
+        title={a.name}
+        actions={
+          <>
+            <Button variant="default" leftSection={<QrCode aria-hidden size={16} />} onClick={() => setLabelOpen(true)}>
+              {t("qrLabel")}
+            </Button>
+            {canEdit(P, a) && (
+              <Button variant="default" leftSection={<Pencil aria-hidden size={16} />} onClick={() => setEditing(true)}>
+                {t("common:actions.edit")}
+              </Button>
+            )}
+            {canDelete(P, a) && (
+              <ConfirmButton
+                onConfirm={async () => {
+                  await remove.mutateAsync(a.id);
+                  navigate("/assets");
+                }}
+              />
+            )}
+          </>
+        }
+      />
+
+      <Group align="flex-end" wrap="wrap">
+        <Stack gap={4}>
+          <Text size="sm" c="dimmed">
+            {t("fields.status")}
+          </Text>
+          <StatusBadge status={a.status} />
+        </Stack>
+        {canEdit(P, a) && (
+          <Select
+            aria-label={t("fields.status")}
+            allowDeselect={false}
+            data={statusOptions(t)}
+            value={a.status}
+            disabled={save.isPending}
+            onChange={(v) => v && v !== a.status && void changeStatus(v as AssetStatus)}
+            w={240}
+          />
+        )}
+      </Group>
+
+      <Tabs defaultValue="details">
+        <Tabs.List style={{ flexWrap: "wrap" }}>
+          <Tabs.Tab value="details">{t("tabs.details")}</Tabs.Tab>
+          <Tabs.Tab value="workOrders">{t("tabs.workOrders")}</Tabs.Tab>
+          <Tabs.Tab value="subAssets">{t("tabs.subAssets")}</Tabs.Tab>
+          <Tabs.Tab value="downtime">{t("tabs.downtime")}</Tabs.Tab>
+          <Tabs.Tab value="meters">{t("tabs.meters")}</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="details" pt="md">
+          <Stack>
+            <Field label={t("fields.customId")}>{a.customId}</Field>
+            <Field label={t("fields.description")}>{a.description}</Field>
+            <Field label={t("fields.location")}>
+              {a.location && <Anchor component={Link} to={`/locations/${a.location.id}`}>{a.location.name}</Anchor>}
+            </Field>
+            <Field label={t("fields.parentAsset")}>
+              {a.parentAsset && <Anchor component={Link} to={`/assets/${a.parentAsset.id}`}>{a.parentAsset.name}</Anchor>}
+            </Field>
+            <Field label={t("fields.category")}>{a.category?.name}</Field>
+            <Field label={t("fields.primaryUser")}>
+              {a.primaryUser && `${a.primaryUser.firstName} ${a.primaryUser.lastName}`}
+            </Field>
+            <Field label={t("fields.teams")}>{a.teams.map((x) => x.name).join(", ")}</Field>
+            <Field label={t("fields.vendors")}>{a.vendors.map((x) => x.name).join(", ")}</Field>
+            <Field label={t("fields.serialNumber")}>{a.serialNumber}</Field>
+            <Field label={t("fields.model")}>{a.model}</Field>
+            <Field label={t("fields.manufacturer")}>{a.manufacturer}</Field>
+            <Field label={t("fields.barCode")}>{a.barCode}</Field>
+            <Field label={t("fields.files")}>
+              {a.files.map((f) => (
+                <Anchor key={f.id} href={f.url} target="_blank" rel="noreferrer" display="block">
+                  {f.name}
+                </Anchor>
+              ))}
+            </Field>
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="workOrders" pt="md">
+          <Stack>
+            {canCreate(PermissionEntity.WORK_ORDERS) && (
+              <Group>
+                <Button component={Link} to={`/work-orders?new=1&asset=${a.id}`} variant="default">
+                  {t("newWorkOrder")}
+                </Button>
+              </Group>
+            )}
+            <WorkOrderList rows={workOrders} />
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="subAssets" pt="md">
+          <Stack>
+            {canCreate(P) && (
+              <Group>
+                <Button variant="default" onClick={() => setSubAdding(true)}>
+                  {t("addSubAsset")}
+                </Button>
+              </Group>
+            )}
+            <DataRows
+              query={subAssets}
+              empty={t("noSubAssets")}
+              render={(s) => (
+                <Anchor component={Link} to={`/assets/${s.id}`}>
+                  {s.name}
+                </Anchor>
+              )}
+            />
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="downtime" pt="md">
+          <Stack>
+            {canCreate(P) && (
+              <Group>
+                <Button variant="default" onClick={() => setDowntimeOpen(true)}>
+                  {t("downtime.add")}
+                </Button>
+              </Group>
+            )}
+            <DataRows
+              query={downtimes}
+              empty={t("downtime.empty")}
+              render={(d) => (
+                <Text size="sm">
+                  {formatDateTime(d.startsOn)} · {t("downtime.duration")}: {formatDuration(d.duration)}
+                </Text>
+              )}
+            />
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="meters" pt="md">
+          <DataRows
+            query={meters}
+            empty={t("noMeters")}
+            render={(m) => (
+              <Anchor component={Link} to={`/meters/${m.id}`}>
+                {m.name} ({m.unit})
+              </Anchor>
+            )}
+          />
+        </Tabs.Panel>
+      </Tabs>
+
+      {editing && <AssetFormModal record={a} onClose={() => setEditing(false)} />}
+      {subAdding && (
+        <AssetFormModal
+          defaults={{ parentAsset: a.id, location: a.location?.id ?? null }}
+          onClose={() => setSubAdding(false)}
+        />
+      )}
+      {labelOpen && <AssetLabelModal id={a.id} name={a.name} customId={a.customId} onClose={() => setLabelOpen(false)} />}
+      {downtimeOpen && <DowntimeModal assetId={a.id} onClose={() => setDowntimeOpen(false)} />}
+    </Stack>
+  );
+}
+
+type Query<T> = { data?: T[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+
+function WorkOrderList({ rows }: { rows: Query<WorkOrderRow> }) {
+  const { t } = useTranslation("assets");
+  return (
+    <DataRows
+      query={rows}
+      empty={t("noWorkOrders")}
+      render={(w) => (
+        <Stack gap={2}>
+          <Anchor component={Link} to={`/work-orders/${w.id}`}>
+            {w.title}
+          </Anchor>
+          <Text size="sm" c="dimmed">
+            {t(`woStatus.${w.status}`)} · {t(`priority.${w.priority}`)}
+            {w.dueDate ? ` · ${formatDate(w.dueDate)}` : ""}
+          </Text>
+        </Stack>
+      )}
+    />
+  );
+}
+
+function DataRows<T extends { id: number }>({
+  query,
+  render,
+  empty,
+}: {
+  query: Query<T>;
+  render: (row: T) => ReactNode;
+  empty: string;
+}) {
+  if (query.isError && !query.data) return <Failed error={query.error} onRetry={() => void query.refetch()} />;
+  if (!query.data) return <Loading rows={2} />;
+  if (query.data.length === 0) return <Empty message={empty} />;
+  return (
+    <Stack gap="sm">
+      {query.data.map((row) => (
+        <div key={row.id}>{render(row)}</div>
+      ))}
+    </Stack>
+  );
+}
+
+function formatDuration(seconds: number) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h}h ${m}m`;
+}
+
+function DowntimeModal({ assetId, onClose }: { assetId: number; onClose: () => void }) {
+  const { t } = useTranslation(["assets", "common"]);
+  const [startsOn, setStartsOn] = useState("");
+  const [hours, setHours] = useState("0");
+  const [minutes, setMinutes] = useState("0");
+  const add = useWrite((body: object) => api.post("asset-downtimes", body), "asset-downtimes", "assets");
+  return (
+    <FormModal
+      opened
+      onClose={onClose}
+      title={t("downtime.add")}
+      onSubmit={() =>
+        add.mutateAsync({
+          startsOn: new Date(startsOn).toISOString(),
+          duration: Number(hours) * 3600 + Number(minutes) * 60,
+          asset: { id: assetId },
+        })
+      }
+    >
+      <TextInput
+        type="datetime-local"
+        label={t("downtime.startsOn")}
+        required
+        value={startsOn}
+        onChange={(e) => setStartsOn(e.currentTarget.value)}
+      />
+      <Group grow>
+        <TextInput
+          type="number"
+          min={0}
+          label={t("downtime.hours")}
+          value={hours}
+          onChange={(e) => setHours(e.currentTarget.value)}
+        />
+        <TextInput
+          type="number"
+          min={0}
+          max={59}
+          label={t("downtime.minutes")}
+          value={minutes}
+          onChange={(e) => setMinutes(e.currentTarget.value)}
+        />
+      </Group>
+    </FormModal>
+  );
+}

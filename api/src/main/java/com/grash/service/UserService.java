@@ -1,5 +1,9 @@
 package com.grash.service;
 
+import com.grash.dto.InvitationLink;
+import com.grash.dto.InvitationResponse;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.advancedsearch.SpecificationBuilder;
 import com.grash.dto.AuthTokens;
@@ -167,20 +171,16 @@ public class UserService {
             if (role.isPaid()) {
                 checkUsageBasedLimit(1);
             }
-            List<UserInvitation> userInvitations =
-                    userInvitationService.findByRoleAndEmail(role.getId(), user.getEmail());
-            if (enableInvitationViaEmail && userInvitations.isEmpty()) {
-                throw new CustomException("You are not invited to this organization for this role",
-                        HttpStatus.NOT_ACCEPTABLE);
-            }
-            if (!enableInvitationViaEmail && role.getRoleType().equals(RoleType.ROLE_SUPER_ADMIN)
-                    && userInvitations.isEmpty())
-                throw new CustomException("You should enable invitation via email to signup as superadmin",
-                        HttpStatus.FORBIDDEN);
-            userInvitations.sort(Comparator.comparing(UserInvitation::getCreatedAt).reversed());
+            // Fork change: role ids are small numbers anyone can guess, so joining a company takes the secret
+            // from an unexpired invitation link for this address and role.
+            UserInvitation invitation = userInvitationService
+                    .findUsable(role.getId(), user.getEmail(), userReq.getInvitationToken())
+                    .orElseThrow(() -> new CustomException(
+                            "This invitation link is invalid or has expired. Ask for a new one.",
+                            HttpStatus.NOT_ACCEPTABLE));
             user.setRole(role);
             if (role.getCompanySettings() == null) {
-                Optional<User> optionalInviter = findById(userInvitations.get(0).getCreatedBy());
+                Optional<User> optionalInviter = findById(invitation.getCreatedBy());
                 if (optionalInviter.isEmpty())
                     throw new CustomException("Inviter not found", HttpStatus.NOT_ACCEPTABLE);
                 user.setCompany(optionalInviter.get().getCompany());
@@ -192,13 +192,15 @@ public class UserService {
                     throw new CustomException("You have reached the maximum number of users for your subscription",
                             HttpStatus.NOT_ACCEPTABLE);
             }
-            return enableAndReturnToken(user, true, userReq);
+            SignupSuccessResponse<User> response = enableAndReturnToken(user, true, userReq);
+            userInvitationService.delete(invitation.getId());
+            return response;
         }
         //create company with default roles
         if (!licenseService.hasEntitlement(LicenseEntitlement.MULTI_INSTANCE) && companyService.existsAtLeastOneWithMinWorkOrders())
             throw new CustomException("You need a license to create another company", HttpStatus.FORBIDDEN);
         Subscription subscription =
-                Subscription.builder().usersCount(300).monthly(cloudVersion)
+                Subscription.builder().usersCount(Integer.MAX_VALUE).monthly(cloudVersion)
                         .startsOn(new Date())
                         .endsOn(cloudVersion ? Helper.incrementDays(new Date(), 15) : null)
                         .subscriptionPlan(subscriptionPlanService.findByCode("BUSINESS").get()).build();
@@ -337,6 +339,10 @@ public class UserService {
             User user = findByEmail(email).get();
             if (!user.isEnabled())
                 throw new CustomException("User is disabled", HttpStatus.NOT_ACCEPTABLE);
+            // Fork change: the super admin address is public and not owned by the operator, so never mail it
+            // a reset link. Its password comes from SUPER_ADMIN_PASSWORD.
+            if (user.getRole() != null && user.getRole().getRoleType() == RoleType.ROLE_SUPER_ADMIN)
+                throw new CustomException("No reset for the super admin", HttpStatus.FORBIDDEN);
             Helper helper = new Helper();
             String password = helper.generateString().replace("-", "").substring(0, 8).toUpperCase();
 
@@ -410,23 +416,30 @@ public class UserService {
                     HttpStatus.NOT_ACCEPTABLE);
     }
 
-    public void invite(String email, Role role, User inviter, Boolean disableSendingMails) {
-        if (!userRepository.existsByEmailIgnoreCase(email) && Helper.isValidEmailAddress(email)) {
-            if (role.isPaid()) checkUsageBasedLimit(1);
-            userInvitationService.create(new UserInvitation(email, role));
-            if (!enableInvitationViaEmail || !enableMails) return;
-            Map<String, Object> variables = new HashMap<String, Object>() {{
-                put("joinLink", frontendUrl + "/account/register?" + "email=" + email + "&role=" + role.getId());
-                put("inviter", inviter.getFirstName() + " " + inviter.getLastName());
-                put("company", inviter.getCompany().getName());
-            }};
-            if (!Boolean.TRUE.equals(disableSendingMails))
-                mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{email},
-                        messageSource.getMessage(
-                                "invitation_to_use", new String[]{brandingService.getBrandConfig().getName()},
-                                Helper.getLocale(inviter)), variables, "invite.html",
-                        Helper.getLocale(inviter), null);
-        } else throw new CustomException("Email already in use", HttpStatus.NOT_ACCEPTABLE);
+    /**
+     * Fork change: returns the invitation link when nothing is mailed, so the inviter can pass it on.
+     * A mailed link is only given to its mailbox, which proves who owns the address.
+     */
+    public String invite(String email, Role role, User inviter, Boolean disableSendingMails) {
+        if (userRepository.existsByEmailIgnoreCase(email) || !Helper.isValidEmailAddress(email))
+            throw new CustomException("Email already in use", HttpStatus.NOT_ACCEPTABLE);
+        if (role.isPaid()) checkUsageBasedLimit(1);
+        userInvitationService.revoke(email, inviter.getCompany().getId());
+        String token = userInvitationService.issue(email, role);
+        String joinLink = frontendUrl + "/account/register?email=" + URLEncoder.encode(email, StandardCharsets.UTF_8)
+                + "&role=" + role.getId() + "&token=" + token;
+        if (!enableInvitationViaEmail || !enableMails || Boolean.TRUE.equals(disableSendingMails)) return joinLink;
+        Map<String, Object> variables = new HashMap<String, Object>() {{
+            put("joinLink", joinLink);
+            put("inviter", inviter.getFirstName() + " " + inviter.getLastName());
+            put("company", inviter.getCompany().getName());
+        }};
+        mailServiceFactory.getMailService().sendMessageUsingThymeleafTemplate(new String[]{email},
+                messageSource.getMessage(
+                        "invitation_to_use", new String[]{brandingService.getBrandConfig().getName()},
+                        Helper.getLocale(inviter)), variables, "invite.html",
+                Helper.getLocale(inviter), null);
+        return null;
     }
 
     @org.springframework.transaction.annotation.Transactional
@@ -529,7 +542,7 @@ public class UserService {
         return body.toString();
     }
 
-    public SuccessResponse inviteUsers(UserInvitationDTO invitation, User user) {
+    public InvitationResponse inviteUsers(UserInvitationDTO invitation, User user) {
         if (!user.getRole().getCreatePermissions().contains(PermissionEntity.PEOPLE_AND_TEAMS))
             throw new CustomException("Access denied", HttpStatus.FORBIDDEN);
         int companyUsersCount =
@@ -541,11 +554,13 @@ public class UserService {
         if (role.isPaid() && companyUsersCount + invitation.getEmails().size() > user.getCompany().getSubscription().getUsersCount())
             throw new CustomException("Your current subscription doesn't allow you to invite that many users"
                     , HttpStatus.NOT_ACCEPTABLE);
-        invitation.getEmails().forEach(email ->
-                invite(email, role, user, invitation.getDisableSendingEmail())
-        );
+        List<InvitationLink> links = new ArrayList<>();
+        invitation.getEmails().forEach(email -> {
+            String link = invite(email, role, user, invitation.getDisableSendingEmail());
+            if (link != null) links.add(new InvitationLink(email, link));
+        });
         fireFirstUsersInvitedEventIfFirst(invitation, user);
-        return new SuccessResponse(true, "Users have been invited");
+        return new InvitationResponse(links);
     }
 
     private void fireFirstUsersInvitedEventIfFirst(UserInvitationDTO invitation, User user) {

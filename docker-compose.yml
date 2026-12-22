@@ -1,3 +1,4 @@
+# Run with Kiri: kiri compose up -d --build   (settings in .env, see .env.example)
 name: atlas-cmms
 services:
   postgres:
@@ -13,7 +14,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   api:
-    image: intelloop/atlas-cmms-backend
+    # Built from this fork: the published Atlas image still asks for a license key.
+    build: ./api
+    image: atlas-cmms-api:fork
     container_name: atlas-cmms-backend
     depends_on:
       - postgres
@@ -50,10 +53,8 @@ services:
       OAUTH2_PROVIDER: ${OAUTH2_PROVIDER}
       OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID}
       OAUTH2_CLIENT_SECRET: ${OAUTH2_CLIENT_SECRET}
-      LICENSE_KEY: ${LICENSE_KEY:-}
-      LICENSE_FINGERPRINT_REQUIRED: ${LICENSE_FINGERPRINT_REQUIRED:-false}
-      LICENSE_FILE_PATH: ${LICENSE_FILE_PATH:-}
       ALLOWED_ORGANIZATION_ADMINS: ${ALLOWED_ORGANIZATION_ADMINS:-}
+      SUPER_ADMIN_PASSWORD: ${SUPER_ADMIN_PASSWORD:-}
       LOGO_PATHS: ${LOGO_PATHS:-}
       CUSTOM_COLORS: ${CUSTOM_COLORS:-}
       BRAND_CONFIG: ${BRAND_CONFIG:-}
@@ -92,33 +93,11 @@ services:
     expose:
       - "8080"
 
-  frontend:
-    image: intelloop/atlas-cmms-frontend
-    container_name: atlas-cmms-frontend
-    environment:
-      API_URL: /api
-      GOOGLE_KEY: ${GOOGLE_KEY:- }
-      GOOGLE_TRACKING_ID: ${GOOGLE_TRACKING_ID:- }
-      INVITATION_VIA_EMAIL: ${INVITATION_VIA_EMAIL:-false}
-      CLOUD_VERSION: ${CLOUD_VERSION:-false}
-      NODE_ENV: production
-      ENABLE_SSO: ${ENABLE_SSO:-false}
-      OAUTH2_PROVIDER: ${OAUTH2_PROVIDER:- }
-      LOGO_PATHS: ${LOGO_PATHS:- }
-      CUSTOM_COLORS: ${CUSTOM_COLORS:- }
-      BRAND_CONFIG: ${BRAND_CONFIG:- }
-      DEMO_LINK: ${DEMO_LINK:- }
-      HOME_URL: ${HOME_URL:-https://atlas-cmms.com}
-      PADDLE_SECRET_TOKEN: ${PADDLE_SECRET_TOKEN:- }
-      PADDLE_ENVIRONMENT: ${PADDLE_ENVIRONMENT:-sandbox}
-      RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:- }
-      LDAP_ENABLED: ${LDAP_ENABLED:-false}
-      SENTRY_DSN: ${SENTRY_DSN:- }
-      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:- }
-      SENTRY_RELEASE: ${SENTRY_RELEASE:- }
-      CLARITY_ID: ${CLARITY_ID:- }
-    expose:
-      - "3000"
+  # The web app in ./web. Atlas's old one (./frontend) is no longer served.
+  web:
+    build: ./web
+    image: atlas-cmms-web:fork
+    container_name: atlas_web
     depends_on:
       - api
 
@@ -140,7 +119,7 @@ services:
     image: nginx:1.31.9-alpine
     container_name: atlas_nginx
     depends_on:
-      - frontend
+      - web
       - api
       - minio
     volumes:
@@ -148,7 +127,7 @@ services:
       # If terminating TLS directly in this container, also mount certs:
       # - ./certs:/etc/nginx/certs:ro
     ports:
-      - "3000:80"
+      - "${HTTP_PORT:-3000}:80"
       # - "443:443"
 
 volumes:

@@ -28,6 +28,9 @@ public class UserSignupRequest {
     @Schema(implementation = IdDTO.class)
     private Role role;
 
+    @Schema(description = "Secret from the invitation link. Required whenever a role is given")
+    private String invitationToken;
+
     @NotNull
     private String firstName;
 

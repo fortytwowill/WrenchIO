@@ -210,7 +210,9 @@ public class AuthController {
     }
 
     @PreAuthorize("permitAll()")
-    @GetMapping(value = "/resetpwd", produces = "application/json")
+    // Fork change: POST keeps the address out of server logs. GET stays for the Atlas mobile app.
+    @RequestMapping(value = "/resetpwd", method = {RequestMethod.GET, RequestMethod.POST},
+            produces = "application/json")
     public SuccessResponse resetPassword(@Parameter(description = "User email address for password reset") @RequestParam String email) {
         String key = bruteForceKey(email);
         if (rateLimiterService.isBruteForceEnabled()) {

@@ -1,5 +1,6 @@
 package com.grash.controller;
 
+import com.grash.dto.InvitationResponse;
 import com.grash.advancedsearch.FilterField;
 import com.grash.advancedsearch.SearchCriteria;
 import com.grash.dto.*;
@@ -57,7 +58,7 @@ public class UserController {
 
     @PostMapping("/invite")
     @PreAuthorize("permitAll()")
-    public SuccessResponse invite(@Parameter(description = "User invitation data") @RequestBody UserInvitationDTO invitation,
+    public InvitationResponse invite(@Parameter(description = "User invitation data") @RequestBody UserInvitationDTO invitation,
                                   @Parameter(hidden = true) @CurrentUser User user) {
         return userService.inviteUsers(invitation, user);
     }

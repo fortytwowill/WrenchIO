@@ -53,6 +53,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class UserServiceTest {
 
+    private static final String TOKEN = "link-secret";
+
     @InjectMocks
     private UserService userService;
 
@@ -236,6 +238,7 @@ class UserServiceTest {
                     .phone("555-0100")
                     .companyName("NewCo")
                     .employeesCount(5)
+                    .invitationToken(TOKEN)
                     .build();
             mappedUser = new User();
             mappedUser.setEmail("new@test.com");
@@ -361,8 +364,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(99L)).thenReturn(Optional.empty());
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -388,8 +391,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
             when(jwtTokenProvider.createToken(eq("new@test.com"), anyList()))
@@ -399,6 +402,7 @@ class UserServiceTest {
 
             assertTrue(response.isSuccess());
             assertNotNull(response.getUser());
+            verify(userInvitationService).delete(1L);
         }
 
         @Test
@@ -416,8 +420,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -452,7 +456,7 @@ class UserServiceTest {
         }
 
         @Test
-        void superAdminRole_withoutInvitationEmailOrInvitation_throwsForbidden() {
+        void superAdminRole_withoutInvitationEmailOrInvitation_throws() {
             Role superAdminRole = Role.builder()
                     .id(3L).name("Super Admin").roleType(RoleType.ROLE_SUPER_ADMIN)
                     .code(RoleCode.ADMIN).paid(false).build();
@@ -463,12 +467,12 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(3L)).thenReturn(Optional.of(superAdminRole));
-            when(userInvitationService.findByRoleAndEmail(3L, "new@test.com"))
-                    .thenReturn(new ArrayList<>());
+            when(userInvitationService.findUsable(3L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.empty());
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.signup(signupRequest));
-            assertEquals(HttpStatus.FORBIDDEN, ex.getHttpStatus());
+            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
         }
 
         @Test
@@ -489,8 +493,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(3L)).thenReturn(Optional.of(superAdminRole));
-            when(userInvitationService.findByRoleAndEmail(3L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(3L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
             when(jwtTokenProvider.createToken(eq("new@test.com"), anyList()))
                     .thenReturn("signup-token");
@@ -518,8 +522,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(3L)).thenReturn(Optional.of(superAdminRole));
-            when(userInvitationService.findByRoleAndEmail(3L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(3L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
             when(jwtTokenProvider.createToken(eq("new@test.com"), anyList()))
@@ -673,12 +677,34 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>());
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.empty());
 
             CustomException ex = assertThrows(CustomException.class,
                     () -> userService.signup(signupRequest));
             assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
+        }
+
+        @Test
+        void invitedRole_noInvitationWithoutEmailFeature_throwsAndCreatesNothing() {
+            Role invitedRole = Role.builder()
+                    .id(2L).name("Technician").roleType(RoleType.ROLE_CLIENT)
+                    .code(RoleCode.TECHNICIAN).paid(false).build();
+            signupRequest.setRole(invitedRole);
+            mappedUser.setRole(invitedRole);
+            ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", false);
+
+            when(userMapper.toModel(signupRequest)).thenReturn(mappedUser);
+            when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
+            when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
+            when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.empty());
+
+            CustomException ex = assertThrows(CustomException.class,
+                    () -> userService.signup(signupRequest));
+            assertEquals(HttpStatus.NOT_ACCEPTABLE, ex.getHttpStatus());
+            verify(userRepository, never()).save(any(User.class));
         }
 
         @Test
@@ -699,8 +725,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
             when(licenseService.hasEntitlement(LicenseEntitlement.UNLIMITED_USERS)).thenReturn(true);
@@ -734,8 +760,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -818,8 +844,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -854,8 +880,8 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             when(passwordEncoder.encode("password123")).thenReturn("encoded-pass");
             when(roleService.findById(2L)).thenReturn(Optional.of(invitedRole));
-            when(userInvitationService.findByRoleAndEmail(2L, "new@test.com"))
-                    .thenReturn(new ArrayList<>(List.of(invitation)));
+            when(userInvitationService.findUsable(2L, "new@test.com", TOKEN))
+                    .thenReturn(Optional.of(invitation));
             when(userRepository.findById(1L)).thenReturn(Optional.of(user));
             when(licenseService.getLicensingState()).thenReturn(
                     LicensingState.builder().hasLicense(false).usersCount(0).build());
@@ -1198,9 +1224,14 @@ class UserServiceTest {
             when(userRepository.existsByEmailIgnoreCase("new@test.com")).thenReturn(false);
             ReflectionTestUtils.setField(userService, "enableInvitationViaEmail", false);
 
-            userService.invite("new@test.com", role, user, false);
+            when(userInvitationService.issue("new@test.com", role)).thenReturn("secret");
+            ReflectionTestUtils.setField(userService, "frontendUrl", "https://cmms.test");
 
-            verify(userInvitationService).create(any(UserInvitation.class));
+            String link = userService.invite("new@test.com", role, user, false);
+
+            assertEquals("https://cmms.test/account/register?email=new%40test.com&role=" + role.getId()
+                    + "&token=secret", link);
+            verify(userInvitationService).revoke("new@test.com", 1L);
         }
 
         @Test
@@ -1246,9 +1277,10 @@ class UserServiceTest {
             when(brandingService.getBrandConfig()).thenReturn(bc);
             when(messageSource.getMessage(anyString(), any(), any())).thenReturn("Invitation subject");
 
-            userService.invite("invited@test.com", role, user, false);
+            String link = userService.invite("invited@test.com", role, user, false);
 
-            verify(userInvitationService).create(any(UserInvitation.class));
+            assertNull(link, "a mailed link must not also be handed to the inviter");
+            verify(userInvitationService).issue("invited@test.com", role);
             verify(mailService).sendMessageUsingThymeleafTemplate(
                     eq(new String[]{"invited@test.com"}), anyString(), anyMap(), anyString(), any(), eq(null));
         }
@@ -1874,7 +1906,7 @@ class UserServiceTest {
             SuccessResponse response = userService.inviteUsers(invitationDTO, user);
 
             assertTrue(response.isSuccess());
-            verify(userInvitationService).create(any(UserInvitation.class));
+            verify(userInvitationService).issue(eq("invited@test.com"), any(Role.class));
         }
 
         @Test
@@ -1891,7 +1923,7 @@ class UserServiceTest {
 
             assertTrue(response.isSuccess());
             assertEquals("Users have been invited", response.getMessage());
-            verify(userInvitationService).create(any(UserInvitation.class));
+            verify(userInvitationService).issue(eq("invited@test.com"), any(Role.class));
         }
 
         @Test
