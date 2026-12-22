@@ -1,3 +1,8 @@
+> **This is a modified fork** ([fortytwowill/atlas-cmms](https://github.com/fortytwowill/atlas-cmms), AGPL-3.0).
+> Changed on 2026-12-21: license-key checks removed from the API, so every feature is available when self-hosted,
+> and a new front end added in [`web/`](web/README.md). `docker-compose.yml` builds the API from this source.
+> The text below is from the upstream project; its license-key and commercial-license remarks do not apply to this fork.
+
 <p align="center"><img src="frontend/public/static/images/logo/logo.png" width="80"></p>
 <h1 align="center">Atlas CMMS</h1>
 

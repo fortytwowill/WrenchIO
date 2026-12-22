@@ -131,7 +131,7 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
         try {
             Subscription subscription = Subscription.builder()
-                    .usersCount(300)
+                    .usersCount(Integer.MAX_VALUE)
                     .monthly(cloudVersion)
                     .startsOn(new Date())
                     .endsOn(cloudVersion ? Helper.incrementDays(new Date(), 15) : null)

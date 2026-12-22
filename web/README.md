@@ -1,14 +1,14 @@
 # web: new front end in the sibling-project stack
 
 React 19, Mantine 9, TanStack Query, react-router 7, Vite 8, Bun. It replaces `frontend/` (React 17, MUI).
-It talks to the unchanged Atlas Java API through `/api/`. AGPL-3.0, like the rest of this repository.
+It talks to the Atlas Java API (license checks removed in this fork) through `/api/`. AGPL-3.0, like the rest of this repository.
 
 ## Run
 
 ```bash
 # once: a throwaway signing key for the local API (the API wants base64)
 echo "JWT_SECRET_KEY=$(openssl rand -base64 64 | tr -d '\n')" > ../dev/.env
-docker compose -f ../dev/compose.yaml up -d   # API on :8090, Postgres :5440, MinIO :9010
+docker compose -f ../dev/compose.yaml up -d --build   # API on :8090, Postgres :5440, MinIO :9010
 bun install && bun run dev                    # http://localhost:5190
 bun run typecheck && bun run test && bun run build
 ```

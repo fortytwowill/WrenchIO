@@ -13,7 +13,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   api:
-    image: intelloop/atlas-cmms-backend
+    # Built from this fork: the published Atlas image still asks for a license key.
+    build: ./api
+    image: atlas-cmms-api:fork
     container_name: atlas-cmms-backend
     depends_on:
       - postgres
@@ -50,9 +52,6 @@ services:
       OAUTH2_PROVIDER: ${OAUTH2_PROVIDER}
       OAUTH2_CLIENT_ID: ${OAUTH2_CLIENT_ID}
       OAUTH2_CLIENT_SECRET: ${OAUTH2_CLIENT_SECRET}
-      LICENSE_KEY: ${LICENSE_KEY:-}
-      LICENSE_FINGERPRINT_REQUIRED: ${LICENSE_FINGERPRINT_REQUIRED:-false}
-      LICENSE_FILE_PATH: ${LICENSE_FILE_PATH:-}
       ALLOWED_ORGANIZATION_ADMINS: ${ALLOWED_ORGANIZATION_ADMINS:-}
       LOGO_PATHS: ${LOGO_PATHS:-}
       CUSTOM_COLORS: ${CUSTOM_COLORS:-}

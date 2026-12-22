@@ -87,9 +87,6 @@ oauth2:
   success-redirect-url: http://localhost:3000/oauth2/success
   failure-redirect-url: http://localhost:3000/oauth2/failure
   provider: google
-license-key: test-license-key
-license-fingerprint-required: false
-license-file-path:
 white-labeling:
   logo-paths:
   custom-colors:

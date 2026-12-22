@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 const API = process.env.API_URL ?? "http://localhost:8090";
+const STORAGE = process.env.STORAGE_URL ?? "http://localhost:9010";
 
 export default defineConfig({
   plugins: [
@@ -25,12 +26,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/storage\//],
       },
     }),
   ],
   server: {
     port: Number(process.env.PORT ?? 5190),
-    proxy: { "/api": { target: API, changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") } },
+    proxy: {
+      "/api": { target: API, changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") },
+      // File links are signed for the storage host the API talks to (same trick as nginx.conf).
+      "/storage": { target: STORAGE, headers: { host: "minio:9000" }, rewrite: (p) => p.replace(/^\/storage/, "") },
+    },
   },
 });

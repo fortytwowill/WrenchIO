@@ -1,4 +1,4 @@
-# Local backend for the new web app: unmodified Atlas API plus Postgres and MinIO.
+# Local backend for the new web app: this fork's API (built from ../api) plus Postgres and MinIO.
 # Ports avoid the sibling projects' dev stacks.
 name: atlas-dev
 services:
@@ -23,7 +23,8 @@ services:
     ports: ["127.0.0.1:9010:9000"]
     volumes: [files:/data]
   api:
-    image: intelloop/atlas-cmms-backend
+    build: ../api
+    image: atlas-cmms-api:fork
     depends_on:
       db: { condition: service_healthy }
       minio: { condition: service_started }
@@ -40,7 +41,7 @@ services:
       MINIO_BUCKET: atlas-bucket
       MINIO_ACCESS_KEY: atlasminio
       MINIO_SECRET_KEY: atlas-dev-only
-      PUBLIC_MINIO_ENDPOINT: http://localhost:9010
+      PUBLIC_MINIO_ENDPOINT: http://localhost:5190/storage
       ENABLE_EMAIL_NOTIFICATIONS: "false"
       INVITATION_VIA_EMAIL: "false"
       SMTP_HOST: localhost
