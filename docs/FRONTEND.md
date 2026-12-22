@@ -17,6 +17,9 @@ Mono, navy `#011034` and orange `#FE9703` mark, radius `md`. Navigation: a sideb
 bottom tabs and a drawer on phones. Every screen has loading, empty, error and confirm states; 44px
 touch targets; visible focus; works at 320px.
 
+`public/icon.svg` is the only drawing of the mark. After changing it, run
+`bun scripts/generate-brand-assets.mjs` to render the PNG icons, the README logo and the banner.
+
 ## Theme and language
 
 The theme control (light, system, dark) is Mantine's colour scheme, kept in `localStorage`;
