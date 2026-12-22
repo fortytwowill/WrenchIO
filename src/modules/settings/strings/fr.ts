@@ -265,7 +265,7 @@ const fr: typeof en = {
     current: "Mot de passe actuel",
     new: "Nouveau mot de passe",
     confirm: "Confirmer le nouveau mot de passe",
-    rule: "Au moins 8 caractères. Les mots de passe courants sont refusés.",
+    rule: "Au moins {{min}} caractères. Les mots de passe courants sont refusés.",
     submit: "Changer le mot de passe",
     mismatch: "Les nouveaux mots de passe ne correspondent pas.",
   },

@@ -5,6 +5,7 @@ import { Link, Navigate, useSearchParams } from "react-router";
 import { api, ApiError } from "../../api/client";
 import { useAuth } from "../../app/auth";
 import { AuthCard } from "./AuthCard";
+import { usePasswordMin } from "./password-rule";
 
 const EMPTY = { firstName: "", lastName: "", email: "", phone: "", companyName: "", password: "" };
 
@@ -17,6 +18,7 @@ export default function SignUp() {
   const invitationToken = params.get("token");
   const [values, setValues] = useState(() => ({ ...EMPTY, email: params.get("email") ?? "" }));
   const [activate, setActivate] = useState(false);
+  const passwordMin = usePasswordMin();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,7 +77,7 @@ export default function SignUp() {
           {!role && <TextInput autoComplete="organization" {...field("companyName")} />}
           <TextInput type="tel" autoComplete="tel" {...field("phone")} />
           <TextInput type="email" autoComplete="email" {...field("email")} />
-          <PasswordInput autoComplete="new-password" description={t("passwordRule")} minLength={8} {...field("password")} />
+          <PasswordInput autoComplete="new-password" description={t("passwordRule", { min: passwordMin })} minLength={passwordMin} {...field("password")} />
           <Button type="submit" loading={busy}>
             {t("createAccount")}
           </Button>

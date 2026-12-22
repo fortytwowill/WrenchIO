@@ -263,7 +263,7 @@ export default {
     current: "Current password",
     new: "New password",
     confirm: "Confirm new password",
-    rule: "At least 8 characters. Common passwords are refused.",
+    rule: "At least {{min}} characters. Common passwords are refused.",
     submit: "Change password",
     mismatch: "The new passwords do not match.",
   },

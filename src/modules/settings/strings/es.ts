@@ -265,7 +265,7 @@ const es: typeof en = {
     current: "Contraseña actual",
     new: "Nueva contraseña",
     confirm: "Confirma la nueva contraseña",
-    rule: "Al menos 8 caracteres. Se rechazan las contraseñas comunes.",
+    rule: "Al menos {{min}} caracteres. Se rechazan las contraseñas comunes.",
     submit: "Cambiar contraseña",
     mismatch: "Las contraseñas nuevas no coinciden.",
   },

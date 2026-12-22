@@ -253,6 +253,7 @@ router.patch("/users/:id/disable", requireClient, async (req, res) => {
 router.patch("/users/:id/enable", requireClient, async (req, res) => {
   if (!can("editOther", "PEOPLE_AND_TEAMS")) throw new HttpError(406, "errors.forbidden");
   const target = await member(intParam(req));
+  await assertRoleWithinReach(target.roleId!);
   await db.update(ownUser).set({ ...updatedByActor(), enabled: true, enabledInSubscription: true }).where(eq(ownUser.id, target.id));
   res.json(await userDtoById(target.id));
 });

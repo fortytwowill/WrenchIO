@@ -11,6 +11,7 @@ import { localeFromTag } from "../../i18n/locales";
 import { formatNumber } from "../../lib/format";
 import { languageOptions } from "./languages";
 import { SaveForm } from "./SaveForm";
+import { usePasswordMin } from "../auth/password-rule";
 
 type Profile = {
   id: number;
@@ -151,6 +152,7 @@ export function AccountPassword() {
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const passwordMin = usePasswordMin();
 
   return (
     <SaveForm
@@ -173,9 +175,9 @@ export function AccountPassword() {
       />
       <PasswordInput
         label={t("password.new")}
-        description={t("password.rule")}
+        description={t("password.rule", { min: passwordMin })}
         autoComplete="new-password"
-        minLength={8}
+        minLength={passwordMin}
         required
         value={newPassword}
         onChange={(e) => setNewPassword(e.currentTarget.value)}

@@ -305,12 +305,13 @@ router.post(`${base}/downtimes/costs/date`, requireClient, async (req, res) => {
 /** Seconds worked, counting time two people (or timers) overlapped only once. */
 function workedSeconds(labors: (typeof labor.$inferSelect)[]): number {
   let total = 0;
-  let previousEnd: number | null = null;
+  let coveredUntil = 0;
   for (const l of labors.filter((x) => x.startedAt).sort((a, b) => a.startedAt!.getTime() - b.startedAt!.getTime())) {
     const start = l.startedAt!.getTime();
     const end = start + l.duration * 1000;
-    total += previousEnd !== null && start < previousEnd ? Math.trunc((end - previousEnd) / 1000) : l.duration;
-    previousEnd = end;
+    // An entry inside an earlier one adds nothing.
+    total += Math.trunc(Math.max(0, end - Math.max(start, coveredUntil)) / 1000);
+    coveredUntil = Math.max(coveredUntil, end);
   }
   return total;
 }

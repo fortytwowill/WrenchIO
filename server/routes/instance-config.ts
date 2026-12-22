@@ -7,6 +7,7 @@ export const publicRouter = Router();
 publicRouter.get("/instance-config", (_req, res) =>
   void res.json({
     ldapEnabled: Boolean(config.LDAP_URL),
+    passwordMinLength: config.PASSWORD_MIN_LENGTH,
     /** Public half of reCAPTCHA; the request portal shows the challenge when it is set. */
     recaptchaSiteKey: config.RECAPTCHA_SITE_KEY ?? null,
   }),

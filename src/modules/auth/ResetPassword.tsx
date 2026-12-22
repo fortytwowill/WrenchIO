@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import { AuthCard } from "./AuthCard";
+import { usePasswordMin } from "./password-rule";
 
 /** Where the emailed link lands: /reset-password?token=… (or ?error=INVALID_TOKEN). */
 export default function ResetPassword() {
@@ -12,6 +13,7 @@ export default function ResetPassword() {
   const token = params.get("token");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const passwordMin = usePasswordMin();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,9 +55,9 @@ export default function ResetPassword() {
             <>
               <PasswordInput
                 label={t("newPassword")}
-                description={t("passwordRule")}
+                description={t("passwordRule", { min: passwordMin })}
                 autoComplete="new-password"
-                minLength={8}
+                minLength={passwordMin}
                 required
                 value={password}
                 onChange={(e) => setPassword(e.currentTarget.value)}

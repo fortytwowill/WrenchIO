@@ -816,6 +816,7 @@ describe.skipIf(!TEST_DATABASE_URL)("review findings", () => {
     expect((await client.patch(`/users/${owner}/role?role=${manager.id}`)).status).toBe(403);
     expect((await client.patch(`/users/${owner}`, { firstName: "a", lastName: "b", newPassword: PASSWORD })).status).toBe(403);
     expect((await client.patch(`/users/${owner}/disable`)).status).toBe(403);
+    expect((await client.patch(`/users/${owner}/enable`)).status).toBe(403);
     expect((await client.patch(`/users/${signed.user.id}`, { firstName: "a", lastName: "b", newPassword: PASSWORD })).status).toBe(406);
   });
 
@@ -853,5 +854,11 @@ describe.skipIf(!TEST_DATABASE_URL)("review findings", () => {
     const form = new FormData();
     for (let i = 0; i < 51; i++) form.append("files", png());
     expect((await a.client.request("POST", "/files/upload?type=IMAGE&hidden=false", form)).status).toBe(400);
+  });
+});
+
+describe.skipIf(!TEST_DATABASE_URL)("sign-up settings", () => {
+  it("tells the forms how long a password must be", async () => {
+    expect((await made(server.client(), "GET", "/instance-config")).passwordMinLength).toBe(12);
   });
 });
