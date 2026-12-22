@@ -23,6 +23,8 @@ const LIMITS = {
   publicMini: [band(10, MINUTE), band(60, HOUR)],
   authenticated: [band(100, MINUTE), band(1000, HOUR)],
   unauthenticated: [band(20, MINUTE), band(80, HOUR)],
+  /** Pages read before sign-in and images; generous, since a whole office can share one address. */
+  publicRead: [band(300, MINUTE), band(6000, HOUR)],
   login: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
 } satisfies Record<string, Band[]>;

@@ -22,6 +22,7 @@ import { Language } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
 import type { Locale } from "../../src/i18n/locales.ts";
 import { createCompany } from "./company.ts";
+import type { MailLinkKind } from "./accounts.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 
@@ -39,7 +40,7 @@ export async function emailTaken(email: string, tx: Tx | typeof db = db): Promis
 }
 
 /** Saves an invitation and returns the secret for its link. Only the hash is kept. */
-export async function issueInvitation(email: string, roleId: number, tx: Tx | typeof db = db): Promise<string> {
+export async function issueInvitation(email: string, roleId: number, tx: Tx | typeof db = db, mailed = false): Promise<string> {
   const token = randomBytes(32).toString("base64url");
   await tx.insert(userInvitation).values({
     ...createdByActor(),
@@ -47,6 +48,7 @@ export async function issueInvitation(email: string, roleId: number, tx: Tx | ty
     roleId,
     tokenHash: hashToken(token),
     expiresAt: new Date(Date.now() + INVITATION_LIFETIME_MS),
+    mailed,
   });
   return token;
 }
@@ -160,20 +162,25 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
     let companyId: number;
     let newRoleId: number;
     let invitationId: number | null = null;
+    let addressProven = false;
     if (roleId != null) {
       const [joined] = await tx.select().from(role).where(eq(role.id, roleId));
       if (!joined) throw new HttpError(406, "accounts.roleNotFound");
       // Role ids are small numbers anyone can guess, so joining takes the secret from an unexpired link.
       const invitation = await usableInvitation(tx, joined.id, email, input.invitationToken);
       if (!invitation) throw invalidInvitation();
+      // A link dies with its sender: once a disabled person sent it, nobody can join with it. Bootstrap links have no sender.
+      const sender = invitation.createdBy == null ? undefined : (await tx.select({ id: ownUser.companyId, enabled: ownUser.enabled, active: ownUser.enabledInSubscription }).from(ownUser).where(eq(ownUser.id, invitation.createdBy)))[0];
+      if (invitation.createdBy != null && !(sender?.enabled && sender.active)) throw invalidInvitation();
       const [target] =
-        joined.companySettingsId === null
-          ? await tx.select({ id: ownUser.companyId }).from(ownUser).where(eq(ownUser.id, invitation.createdBy ?? 0))
-          : await tx.select({ id: company.id }).from(company).where(eq(company.companySettingsId, joined.companySettingsId));
+        joined.companySettingsId === null && sender
+          ? [{ id: sender.id }]
+          : await tx.select({ id: company.id }).from(company).where(eq(company.companySettingsId, joined.companySettingsId ?? 0));
       if (!target?.id) throw new HttpError(406, "accounts.inviterNotFound");
       companyId = target.id;
       newRoleId = joined.id;
       invitationId = invitation.id;
+      addressProven = invitation.mailed;
     } else {
       const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
       const created = await createCompany(tx, {
@@ -187,7 +194,8 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       newRoleId = (await defaultRole("ADMIN", tx))!.id;
     }
 
-    const authUserId = await createSignIn(tx, { email, name: `${firstName} ${lastName}`.trim(), passwordHash });
+    // Only a mailed invitation proves the address: its sender never saw the link.
+    const authUserId = await createSignIn(tx, { email, name: `${firstName} ${lastName}`.trim(), passwordHash, verified: addressProven });
     const userId = await insertPerson(tx, {
       ...person,
       authUserId,
@@ -197,7 +205,7 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       enabled: !confirmByMail,
     });
     if (invitationId !== null) await tx.delete(userInvitation).where(eq(userInvitation.id, invitationId));
-    if (mailToken) await saveMailToken(mailToken, userId, tx);
+    if (mailToken) await saveMailToken(mailToken, userId, "activate", tx);
     return { userId, authUserId, enabled: !confirmByMail };
   });
 
@@ -213,7 +221,7 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   return made;
 }
 
-/** Links in account e-mails work for 20 minutes. */
-export async function saveMailToken(token: string, userId: number, tx: Tx | typeof db = db): Promise<void> {
-  await tx.insert(verificationToken).values({ token, userId, createdAt: new Date(), expiryDate: new Date(Date.now() + 20 * 60_000) });
+/** Links in account e-mails work for 20 minutes, and only for the action they were sent for. */
+export async function saveMailToken(token: string, userId: number, kind: MailLinkKind, tx: Tx | typeof db = db): Promise<void> {
+  await tx.insert(verificationToken).values({ token, userId, payload: kind, createdAt: new Date(), expiryDate: new Date(Date.now() + 20 * 60_000) });
 }

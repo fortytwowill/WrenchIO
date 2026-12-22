@@ -20,6 +20,7 @@ import {
   explain,
   formBody,
   formFrom,
+  isOnWorkOrder,
   labelOf,
   useWorkOrder,
   type Status,
@@ -42,7 +43,7 @@ export default function WorkOrderDetail() {
   const { id } = useParams();
   const woId = Number(id);
   const { t } = useTranslation("work-orders");
-  const { canView, canCreate, canEdit, canDelete } = useAuth();
+  const { canView, canCreate, canEdit, canDelete, user } = useAuth();
   const navigate = useNavigate();
   const phone = useMediaQuery("(max-width: 48em)");
   const wo = useWorkOrder(woId);
@@ -56,7 +57,9 @@ export default function WorkOrderDetail() {
   if (wo.isError && !wo.data) return <Failed error={wo.error} onRetry={() => void wo.refetch()} />;
   if (!wo.data) return <Loading />;
   const w = wo.data;
-  const editable = canEdit(PermissionEntity.WORK_ORDERS, w);
+  const editable = canEdit(PermissionEntity.WORK_ORDERS, w) || isOnWorkOrder(w, user?.id);
+  // A requester may talk on the work order raised from their request.
+  const canComment = editable || (!!user && w.parentRequest?.createdBy === user.id);
 
   const toggleArchive = () =>
     save
@@ -92,9 +95,11 @@ export default function WorkOrderDetail() {
             <Button variant="default" leftSection={<FileText aria-hidden size={16} />} onClick={() => setDialog("report")}>
               {t("report.open")}
             </Button>
-            <Button variant="default" leftSection={<Send aria-hidden size={16} />} onClick={() => setDialog("send")}>
-              {t("report.send")}
-            </Button>
+            {editable && (
+              <Button variant="default" leftSection={<Send aria-hidden size={16} />} onClick={() => setDialog("send")}>
+                {t("report.send")}
+              </Button>
+            )}
             {canDelete(PermissionEntity.WORK_ORDERS, w) && (
               <ConfirmButton
                 message={t("confirmDeleteWorkOrder")}
@@ -186,7 +191,7 @@ export default function WorkOrderDetail() {
       <CostsCard woId={w.id} canEdit={editable} />
       <PartsCard woId={w.id} canEdit={editable} />
       <LinksCard woId={w.id} canEdit={editable} />
-      <CommentsCard woId={w.id} />
+      <CommentsCard woId={w.id} canComment={canComment} />
 
       {editable && !w.archived && <StatusBar wo={w} phone={!!phone} />}
       {editing && <WorkOrderForm record={w} onClose={() => setEditing(false)} />}

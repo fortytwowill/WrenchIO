@@ -1,9 +1,22 @@
 /** Notifications, e-mails in every language, the PDF report and webhooks. */
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import type * as Webhooks from "../../server/lib/webhooks.ts";
 import { type Mailbox, pdfText, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+// Delivery connects to the checked address itself; a test points that at its own receiver.
+const reroute = vi.hoisted(() => ({ port: 0 }));
+vi.mock("../../server/lib/webhooks.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof Webhooks>();
+  const postToTarget: typeof real.postToTarget = (target, ...rest) =>
+    real.postToTarget(
+      reroute.port ? { url: new URL(`http://127.0.0.1:${reroute.port}/hook`), address: "127.0.0.1", family: 4 } : target,
+      ...rest,
+    );
+  return { ...real, postToTarget };
+});
 
 const DAY = 86_400_000;
 type Row = Record<string, any>;
@@ -241,14 +254,13 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     const got: { headers: Headers; body: string }[] = [];
     let answer = 500;
     const receiver = Bun.serve({ port: 0, fetch: async (r) => (got.push({ headers: r.headers, body: await r.text() }), new Response(null, { status: answer })) });
-    const real = globalThis.fetch;
-    globalThis.fetch = ((input: any, init?: RequestInit) => real(String(input) === url ? `http://127.0.0.1:${receiver.port}/hook` : input, init)) as typeof fetch;
+    reroute.port = receiver.port!;
     try {
       await expect(job.handler(first[0])).rejects.toThrow("500");
       answer = 200;
       await job.handler(first[0]);
     } finally {
-      globalThis.fetch = real;
+      reroute.port = 0;
       await receiver.stop(true);
     }
     const sent = got[1]!;

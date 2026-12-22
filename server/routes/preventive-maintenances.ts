@@ -25,8 +25,9 @@ import { nextCustomId } from "../lib/sequence.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
 import { assertBaseRefs, baseColumns, type BaseInput, baseShape, date, idsOf } from "../services/planning-base.ts";
-import { assertViewPm, createWorkOrderFromPm, listedCompanies, pmSearchFields, pmShows, timeZonesOf } from "../services/preventive-maintenances.ts";
+import { assertViewPm, createWorkOrderFromPm, listedCompanies, pmListScope, pmSearchFields, pmShows, timeZonesOf } from "../services/preventive-maintenances.ts";
 import { armSchedule, rescheduleSchedule } from "../services/schedules.ts";
+import { viewableWhere } from "../services/work-order-access.ts";
 import { miniOf } from "../services/work-order-dto.ts";
 import { afterWorkOrderCreated } from "../services/work-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
@@ -68,7 +69,7 @@ router.post("/preventive-maintenances/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
   const who = actor();
   if (!who.isSuperAdmin) assertCan("view", "PREVENTIVE_MAINTENANCES");
-  const found = await searchPage(pm, pmSearchFields, criteria, who.isSuperAdmin ? undefined : inArray(pm.companyId, listedCompanies()));
+  const found = await searchPage(pm, pmSearchFields, criteria, and(who.isSuperAdmin ? undefined : inArray(pm.companyId, listedCompanies()), pmListScope()));
   const rows = found.content.length ? await db.select().from(pm).where(inArray(pm.id, found.content)) : [];
   const ordered = found.content.map((id) => rows.find((r) => r.id === id)!);
   res.json({ ...found, content: await pmShows(ordered) });
@@ -83,7 +84,7 @@ router.get("/preventive-maintenances/:id", async (req, res) => {
 router.get("/preventive-maintenances/:id/recent-work-orders", async (req, res) => {
   const row = await findOwned(pm, intParam(req));
   await assertViewPm(row);
-  const rows = await db.select().from(workOrder).where(eq(workOrder.parentPreventiveMaintenanceId, row.id)).orderBy(desc(workOrder.createdAt)).limit(10);
+  const rows = await db.select().from(workOrder).where(and(eq(workOrder.parentPreventiveMaintenanceId, row.id), viewableWhere())).orderBy(desc(workOrder.createdAt)).limit(10);
   res.json(rows.map(miniOf));
 });
 

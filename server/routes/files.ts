@@ -26,6 +26,7 @@ import { tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { objectKey, putObject } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
+import { accessibleTask } from "../services/task-access.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -114,9 +115,14 @@ router.post("/files/upload", async (req, res) => {
   const files = await receiveFiles(req, res);
   const params = uploadParams.parse({ ...req.query, ...req.body });
   const bypass = params.bypass === "true";
+  // The bypass exists for people completing a task, so it needs a task they may work on.
   if (!bypass) assertCan("create", "FILES");
+  else if (params.taskId == null) throw forbidden();
   if (!tryConsume(bypass ? "uploadBypass" : "upload", String(who.id))) throw new HttpError(429, "errors.tooManyRequests");
-  if (params.taskId != null) await assertRefs(task, "taskId", params.taskId);
+  if (params.taskId != null) {
+    await assertRefs(task, "taskId", params.taskId);
+    await accessibleTask(params.taskId, "edit");
+  }
   res.json(
     await storeFiles(files, {
       folder: `company ${who.companyId}`,

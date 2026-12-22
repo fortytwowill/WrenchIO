@@ -33,15 +33,21 @@ export type WorkOrder = {
   feedback: string | null;
   category: Mini | null;
   location: Mini | null;
-  team: Mini | null;
+  team: (Mini & { userIds: number[] }) | null;
   primaryUser: Mini | null;
   asset: Mini | null;
   assignedTo: Mini[];
   customers: Mini[];
   files: FileRef[];
   image: FileRef | null;
+  parentRequest: { createdBy: number | null } | null;
   customFieldValues?: CustomFieldValueShow[];
 };
+
+/** Primary user, assignee or team member: the people the server lets edit the work order besides its creator. */
+export const isOnWorkOrder = (w: WorkOrder, me: number | undefined) =>
+  me !== undefined &&
+  (w.primaryUser?.id === me || w.assignedTo.some((u) => u.id === me) || !!w.team?.userIds.includes(me));
 
 export const labelOf = (m?: Mini | null) =>
   m ? (m.name ?? m.title ?? m.companyName ?? [m.firstName, m.lastName].filter(Boolean).join(" ")) : "";

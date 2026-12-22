@@ -15,7 +15,7 @@ import { notify } from "../lib/notifications.ts";
 import { assertAttachable, assertRefs } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { cleanText } from "../services/sanitize.ts";
-import { viewableWorkOrder, workOrderUserIds, type WorkOrderRow } from "../services/work-order-access.ts";
+import { canCommentWorkOrder, findWorkOrder, viewableWorkOrder, workOrderUserIds, type WorkOrderRow } from "../services/work-order-access.ts";
 import { workOrderHistoryEntries } from "../services/work-order-audit.ts";
 import { userMinisById } from "../services/work-order-dto.ts";
 import { commentShows } from "../services/work-order-extras.ts";
@@ -113,6 +113,7 @@ const files = z.array(idRef).nullish();
 router.post("/comments", requireClient, async (req, res) => {
   const input = body(req, z.object({ workOrder: idRef, content, files }));
   const wo = await viewableWorkOrder(input.workOrder.id);
+  if (!(await canCommentWorkOrder(wo))) throw forbidden();
   await assertRefs(file, "files", input.files ?? []);
   await assertAttachable(input.files ?? []);
   const row = await db.transaction(async (tx) => {
@@ -167,6 +168,7 @@ router.patch("/comments/:id", requireClient, async (req, res) => {
   const input = body(req, z.object({ content, files }));
   // Checked before the change, so a refusal never follows a saved edit.
   const wo = await viewableWorkOrder(found.workOrderId);
+  if (!(await canCommentWorkOrder(wo))) throw forbidden();
   await assertRefs(file, "files", input.files ?? []);
   const attached = await db.select({ id: commentFiles.filesId }).from(commentFiles).where(eq(commentFiles.commentId, found.id!));
   await assertAttachable(input.files ?? [], attached.map((f) => f.id));
@@ -189,6 +191,7 @@ router.patch("/comments/:id", requireClient, async (req, res) => {
 router.delete("/comments/:id", requireClient, async (req, res) => {
   const found = await ownComment(intParam(req));
   if (found.userId !== actor().id) throw forbidden();
+  if (!(await canCommentWorkOrder(await findWorkOrder(found.workOrderId)))) throw forbidden();
   await db.delete(comment).where(eq(comment.id, found.id!));
   res.json(ok("Deleted successfully"));
 });

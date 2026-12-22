@@ -1,5 +1,5 @@
 /** Assets: show DTOs, lookups and writes (Java AssetService + AssetMapper). */
-import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   asset,
@@ -18,6 +18,7 @@ import {
   tAssetUserAssociations,
   tAssetVendorAssociations,
   team,
+  tTeamUserAssociations,
   vendor,
   type Tx,
 } from "../db/index.ts";
@@ -187,9 +188,25 @@ export async function findByCode(column: "nfcId" | "barCode", value: string): Pr
 /** Roots when `id` is 0, else the children of an asset the actor can reach. */
 export async function childrenScope(id: number): Promise<SQL> {
   if (!can("view", "ASSETS")) throw forbidden();
-  if (id === 0) return and(inCompany(asset), isNull(asset.parentAssetId))!;
+  // Same rule as `canViewAsset`: own, primary user, assigned user, or a member of an assigned team.
+  const me = actor().id;
+  const visible = can("viewOther", "ASSETS")
+    ? undefined
+    : or(
+        eq(asset.createdBy, me),
+        eq(asset.primaryUserId, me),
+        inArray(asset.id, db.select({ id: tAssetUserAssociations.idAsset }).from(tAssetUserAssociations).where(eq(tAssetUserAssociations.idUser, me))),
+        inArray(
+          asset.id,
+          db
+            .select({ id: tAssetTeamAssociations.idAsset })
+            .from(tAssetTeamAssociations)
+            .where(inArray(tAssetTeamAssociations.idTeam, db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)))),
+        ),
+      );
+  if (id === 0) return and(inCompany(asset), isNull(asset.parentAssetId), visible)!;
   const parent = await findOwned(asset, id);
-  return and(eq(asset.parentAssetId, id), eq(asset.companyId, parent.companyId))!;
+  return and(eq(asset.parentAssetId, id), eq(asset.companyId, parent.companyId), visible)!;
 }
 
 export const listAssets = (where: SQL) => db.select().from(asset).where(where).orderBy(asc(asset.id));

@@ -32,8 +32,9 @@ import { customFieldValuesByOwner } from "./custom-fields.ts";
 import { laborsOfWorkOrder } from "./labors.ts";
 import { workOrderPartQuantities } from "./parts.ts";
 import { cleanText } from "./sanitize.ts";
-import { viewableWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
+import { editableWorkOrder, viewableWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
 import { workOrderHistoryEntries } from "./work-order-audit.ts";
+import { openLinks } from "./work-order-extras.ts";
 import { orderedWorkOrders, workOrderFileRows, workOrderLinks } from "./work-order-dto.ts";
 
 const fonts = `${new URL(".", import.meta.resolve("pdfmake/package.json")).pathname}fonts/Roboto`;
@@ -254,11 +255,13 @@ async function reportDefinition(wo: WorkOrderRow, config: ReportConfig): Promise
   }
 
   if (config.relations) {
-    const relations = await db
-      .select()
-      .from(relation)
-      .where(or(eq(relation.parentId, wo.id), eq(relation.childId, wo.id)))
-      .orderBy(asc(relation.id));
+    const relations = await openLinks(
+      await db
+        .select()
+        .from(relation)
+        .where(or(eq(relation.parentId, wo.id), eq(relation.childId, wo.id)))
+        .orderBy(asc(relation.id)),
+    );
     if (relations.length) {
       const titles = new Map(
         (await orderedWorkOrders(relations.flatMap((r) => [r.parentId, r.childId]))).map((w) => [w.id, w.title]),
@@ -391,7 +394,7 @@ export async function sendReport(
   message: string | null,
 ): Promise<void> {
   const me = actor();
-  const wo = await viewableWorkOrder(id);
+  const wo = await editableWorkOrder(id);
   await assertRefs(customer, "customers", customerIds);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");

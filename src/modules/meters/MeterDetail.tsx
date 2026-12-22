@@ -25,7 +25,7 @@ export default function MeterDetail() {
   const { id } = useParams();
   const meterId = Number(id);
   const { t } = useTranslation(["meters", "common"]);
-  const { canView, canEdit, canDelete } = useAuth();
+  const { canView, canEdit, canDelete, user } = useAuth();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const allowed = canView(P);
@@ -37,6 +37,8 @@ export default function MeterDetail() {
   if (meter.isPending) return <Loading />;
   if (meter.isError || !meter.data) return <Failed error={meter.error} onRetry={() => void meter.refetch()} />;
   const m = meter.data;
+  // Same rule as the server: creator, assigned, or edit-other.
+  const editReadings = canEdit(P, m) || m.users.some((u) => u.id === user?.id);
 
   return (
     <Stack>
@@ -82,7 +84,7 @@ export default function MeterDetail() {
       <Field label={t("fields.meterCategory")}>{m.meterCategory?.name}</Field>
       <CustomFieldList values={m.customFieldValues} />
 
-      <ReadingsSection meterId={meterId} unit={m.unit} readings={readings} />
+      <ReadingsSection meterId={meterId} unit={m.unit} readings={readings} editable={editReadings} />
 
       <Triggers meter={m} canEdit={canEdit(P, m)} />
 
@@ -95,13 +97,14 @@ function ReadingsSection({
   meterId,
   unit,
   readings,
+  editable,
 }: {
   meterId: number;
   unit: string;
   readings: { data?: ReadingRow[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+  editable: boolean;
 }) {
   const { t } = useTranslation(["meters", "common"]);
-  const { canCreate, canDelete } = useAuth();
   const [value, setValue] = useState<number | string>("");
   // A reading can fire a trigger, which opens a work order.
   const add = useWrite(
@@ -125,7 +128,7 @@ function ReadingsSection({
   return (
     <Stack>
       <Text fw={600}>{t("readings.title")}</Text>
-      {canCreate(P) && (
+      {editable && (
         <Group align="flex-end">
           <NumberInput
             label={t("fields.value")}
@@ -165,7 +168,7 @@ function ReadingsSection({
                     <Table.Td>{formatDateTime(r.createdAt)}</Table.Td>
                     <Table.Td>{formatNumber(r.value, 6)}</Table.Td>
                     <Table.Td>
-                      {canDelete(P, r) && (
+                      {editable && (
                         <ConfirmButton size="compact-sm" message={t("readings.delete")} onConfirm={() => removeReading.mutateAsync(r.id)} />
                       )}
                     </Table.Td>

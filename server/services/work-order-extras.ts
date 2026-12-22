@@ -1,5 +1,5 @@
 /** Response shapes of additional costs, relations and comments. */
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   comment,
   commentFiles,
@@ -8,15 +8,28 @@ import {
   file,
   type additionalCost,
   type relation,
+  workOrder,
 } from "../db/index.ts";
 import { auditFields, byIds, fileShow } from "../lib/dto.ts";
 import { enumName, RelationTypeInternal } from "../lib/enums.ts";
+import { viewableWhere } from "./work-order-access.ts";
 import { userMinisById, workOrderMinis } from "./work-order-dto.ts";
-import { userEntities } from "./work-order-users.ts";
+
+/** Keeps the links whose both work orders the actor may open; a link to a hidden one is not listed. */
+export async function openLinks(rows: (typeof relation.$inferSelect)[]) {
+  if (!rows.length) return rows;
+  const ids = [...new Set(rows.flatMap((r) => [r.parentId, r.childId]))];
+  const open = new Set(
+    (await db.select({ id: workOrder.id }).from(workOrder).where(and(inArray(workOrder.id, ids), viewableWhere()))).map(
+      (r) => r.id,
+    ),
+  );
+  return rows.filter((r) => open.has(r.parentId) && open.has(r.childId));
+}
 
 export async function additionalCostShows(rows: (typeof additionalCost.$inferSelect)[]) {
   const [users, categories] = await Promise.all([
-    userEntities(rows.map((r) => r.assignedToId)),
+    userMinisById(rows.map((r) => r.assignedToId)),
     byIds(costCategory, rows.map((r) => r.categoryId)),
   ]);
   return rows.map((r) => {

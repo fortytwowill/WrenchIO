@@ -3,11 +3,11 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { config, isProduction, trustedOrigins } from "../config.ts";
 import { resetLimit, tryConsume } from "../lib/rate-limit.ts";
-import { account, db, ownUser, role, session, user, verification } from "../db/index.ts";
+import { account, apiKey, db, ownUser, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
@@ -52,6 +52,22 @@ const serverSessions = {
   },
 } satisfies BetterAuthPlugin;
 
+/**
+ * Single sign-on may join a password account only when that account's address was proven (an invitation
+ * token, a mailed link). Otherwise whoever registered the address first would receive its sign-in.
+ */
+async function refuseUnprovenLink(authUserId: string): Promise<void> {
+  const [password] = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, authUserId), eq(account.providerId, "credential")));
+  if (!password) return;
+  const [identity] = await db.select({ verified: user.emailVerified }).from(user).where(eq(user.id, authUserId));
+  if (!identity?.verified) {
+    throw new APIError("FORBIDDEN", { code: "ACCOUNT_NOT_VERIFIED", message: "This account's e-mail address is not confirmed, so it cannot be linked to single sign-on." });
+  }
+}
+
 export const auth = betterAuth({
   baseURL: config.APP_URL,
   basePath: "/api/auth",
@@ -74,7 +90,14 @@ export const auth = betterAuth({
       // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
       if (person?.enabled && person.roleType !== RoleType.indexOf("ROLE_SUPER_ADMIN")) await sendPasswordReset(who.email, url);
     },
-    onPasswordReset: ({ user: who }) => mirrorPassword(who.id),
+    onPasswordReset: async ({ user: who }) => {
+      await mirrorPassword(who.id);
+      // The reset link was mailed, so its user owns the address. Keys made before that may be a squatter's.
+      if (who.emailVerified) return;
+      await db.update(user).set({ emailVerified: true }).where(eq(user.id, who.id));
+      const owners = db.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, who.id));
+      await db.delete(apiKey).where(inArray(apiKey.userId, owners));
+    },
     password: {
       hash: (password) => Bun.password.hash(password),
       // Verifies the argon2id hashes made here and the BCrypt hashes carried over from the Java app.
@@ -144,6 +167,9 @@ export const auth = betterAuth({
     },
     account: {
       create: {
+        before: async (next) => {
+          if (next.providerId !== "credential") await refuseUnprovenLink(next.userId);
+        },
         after: async (made) => {
           if (made.providerId !== oauthProvider) return;
           await db.update(ownUser).set({ ssoProvider: made.providerId, ssoProviderId: made.accountId }).where(eq(ownUser.authUserId, made.userId));

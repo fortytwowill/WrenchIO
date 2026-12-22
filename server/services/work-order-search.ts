@@ -14,7 +14,7 @@ import { forbidden } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
 import { searchWhere, type FilterField, type SearchCriteria, type SearchFields } from "../lib/search.ts";
 import { pmCalendarEvents } from "./preventive-maintenances.ts";
-import { teamIdsOfUser, workOrderUserIds, type WorkOrderRow } from "./work-order-access.ts";
+import { assignedToMe, viewableWhere } from "./work-order-access.ts";
 import { baseMiniOf } from "./work-order-dto.ts";
 
 const assignedTo = {
@@ -47,6 +47,7 @@ const files = {
         .where(and(eq(workOrderFiles.workOrderId, workOrder.id), condition)),
     ),
 };
+
 const requestedBy = {
   column: request.createdBy,
   exists: (condition: SQL) =>
@@ -106,27 +107,12 @@ const companyIds = (): number[] => {
   return me.childCompanyIds.length ? me.childCompanyIds : [me.companyId];
 };
 
-/** Adds what this person is restricted to; `assignedToUser` is the client's "only mine" switch. */
+/** Adds what this person may see; `assignedToUser` is the client's "only mine" switch, honoured for full viewers. */
 async function restriction(filters: FilterField[]): Promise<{ scope: SQL | undefined; filters: FilterField[] }> {
-  const me = actor();
-  const onlyMine = filters.some((f) => f.field === "assignedToUser");
+  const onlyMine = filters.some((f) => f.field === "assignedToUser") && can("viewOther", "WORK_ORDERS");
   const rest = filters.filter((f) => f.field !== "assignedToUser");
-  let scope: SQL | undefined;
-  const mine = async (): Promise<SQL[]> => {
-    const teams = await teamIdsOfUser(me.id);
-    return [
-      assignedTo.exists(eq(workOrderAssignedTo.assignedToId, me.id)),
-      eq(workOrder.primaryUserId, me.id),
-      ...(teams.length ? [inArray(workOrder.teamId, teams)] : []),
-    ];
-  };
-  if (can("view", "WORK_ORDERS")) {
-    if (!can("viewOther", "WORK_ORDERS")) scope = or(eq(workOrder.createdBy, me.id), ...(await mine()));
-    else if (onlyMine) scope = or(...(await mine()));
-  } else if (me.role.code === "REQUESTER") {
-    scope = requestedBy.exists(eq(request.createdBy, me.id));
-  }
-  return { scope: and(inArray(workOrder.companyId, companyIds()), scope), filters: rest };
+  const scope = and(inArray(workOrder.companyId, companyIds()), viewableWhere(), onlyMine ? assignedToMe() : undefined);
+  return { scope, filters: rest };
 }
 
 /** A location filter covers the location's whole subtree. */
@@ -162,11 +148,6 @@ export async function countUrgent(): Promise<number> {
     .from(workOrder)
     .where(and(scope, lte(workOrder.dueDate, soon), sql`${workOrder.status} <> ${StatusStatus.indexOf("COMPLETE")}`));
   return row!.n;
-}
-
-async function visibleOnCalendar(row: WorkOrderRow): Promise<boolean> {
-  const me = actor().id;
-  return can("viewOther", "WORK_ORDERS") || row.createdBy === me || (await workOrderUserIds(row)).includes(me);
 }
 
 export interface DateRange {
@@ -208,7 +189,6 @@ export async function calendarEvents(range: DateRange, companyId: number | null)
     )
     .orderBy(workOrder.id);
   for (const row of rows) {
-    if (!(await visibleOnCalendar(row))) continue;
     const length = row.estimatedDuration > 0 ? row.estimatedDuration * 3_600_000 : 3_600_000;
     const date = row.estimatedStartDate ?? new Date(row.dueDate!.getTime() - length);
     const endDate = row.estimatedStartDate ? new Date(date.getTime() + length) : row.dueDate!;

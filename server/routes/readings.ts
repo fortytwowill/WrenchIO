@@ -9,7 +9,7 @@ import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { zDate, zRef } from "../services/asset-schemas.ts";
-import { accessibleMeter, lastReadings, meterViewable } from "../services/meters.ts";
+import { accessibleMeter, lastReadings, meterEditable } from "../services/meters.ts";
 import { histogram, recordReading, reviseReading } from "../services/readings.ts";
 import { dayOf } from "../services/days.ts";
 
@@ -39,7 +39,7 @@ router.post("/readings/meter/:id/histogram", async (req, res) => {
 router.post("/readings", requireClient, async (req, res) => {
   const input = body(req, createBody);
   if (input.meter == null) throw badRequest("errors.invalidReference", { field: "meter" });
-  const found = await accessibleMeter(input.meter, "view");
+  const found = await accessibleMeter(input.meter, "edit");
   const last = (await lastReadings([found.id])).get(found.id);
   if (last) {
     const today = dayOf(new Date(), actor().preferences.timeZone);
@@ -48,12 +48,12 @@ router.post("/readings", requireClient, async (req, res) => {
   res.json(readingShow(await recordReading(found, input.value)));
 });
 
-/** The reading and its meter, when the actor may see that meter. */
+/** The reading and its meter, when the actor may change that meter's readings. */
 async function load(id: number) {
   const [row] = await db.select().from(reading).where(eq(reading.id, id));
   if (!row) throw notFound();
   const owner = await findOwned(meter, row.meterId);
-  if (!(await meterViewable(owner))) throw forbidden();
+  if (!(await meterEditable(owner))) throw forbidden();
   return { row, owner };
 }
 

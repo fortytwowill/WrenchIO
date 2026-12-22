@@ -17,13 +17,16 @@ export async function deleteAccount(person: typeof ownUser.$inferSelect): Promis
   });
 }
 
+/** What an account e-mail link does. A link only works for the action it was sent for. */
+export type MailLinkKind = "activate" | "delete";
+
 /** The unexpired token behind a link from an account e-mail, with its owner. */
-export async function mailTokenOwner(token: string) {
+export async function mailTokenOwner(token: string, kind: MailLinkKind) {
   const [found] = await db
     .select({ person: ownUser, expiryDate: verificationToken.expiryDate })
     .from(verificationToken)
     .innerJoin(ownUser, eq(ownUser.id, verificationToken.userId))
-    .where(eq(verificationToken.token, token));
+    .where(and(eq(verificationToken.token, token), eq(verificationToken.payload, kind)));
   return found?.expiryDate && found.expiryDate > new Date() ? found.person : undefined;
 }
 

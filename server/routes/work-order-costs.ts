@@ -10,7 +10,7 @@ import { RelationType, RelationTypeInternal } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
-import { additionalCostShows, relationShows } from "../services/work-order-extras.ts";
+import { additionalCostShows, openLinks, relationShows } from "../services/work-order-extras.ts";
 import { editableWorkOrder, viewableWorkOrder } from "../services/work-order-access.ts";
 import { idRef } from "../services/work-order-input.ts";
 import { assertCompanyCategory } from "../services/work-order-settings.ts";
@@ -108,7 +108,7 @@ router.get("/relations/work-order/:id", async (req, res) => {
     .orderBy(asc(relation.id));
   // Java listed the relations where this work order is the parent first.
   rows.sort((a, b) => Number(b.parentId === wo.id) - Number(a.parentId === wo.id));
-  res.json(await relationShows(rows));
+  res.json(await relationShows(await openLinks(rows)));
 });
 
 router.post("/relations", requireClient, async (req, res) => {
@@ -121,6 +121,8 @@ router.post("/relations", requireClient, async (req, res) => {
   if (parentId === childId) throw new HttpError(406, "workOrders.selfRelation");
   await assertRefs(workOrder, "parent", input.parent);
   await assertRefs(workOrder, "child", input.child);
+  await viewableWorkOrder(parentId);
+  await viewableWorkOrder(childId);
   const [existing] = await db
     .select({ id: relation.id })
     .from(relation)
@@ -169,6 +171,8 @@ router.patch("/relations/:id", requireClient, async (req, res) => {
   if (input.parent.id === input.child.id) throw new HttpError(406, "workOrders.selfRelation");
   await assertRefs(workOrder, "parent", input.parent);
   await assertRefs(workOrder, "child", input.child);
+  await viewableWorkOrder(input.parent.id);
+  await viewableWorkOrder(input.child.id);
   if (input.parent.id !== found.parentId) await editableWorkOrder(input.parent.id);
   const [row] = await db
     .update(relation)

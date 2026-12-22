@@ -158,7 +158,7 @@ export default function LocationDetail() {
           />
         </Tabs.Panel>
         <Tabs.Panel value="floorPlans" pt="md">
-          <FloorPlans locationId={l.id} canEdit={canEdit(P, l)} />
+          <FloorPlans locationId={l.id} canCreate={canCreate(P)} canEdit={canEdit(P, l)} />
         </Tabs.Panel>
         <Tabs.Panel value="files" pt="md">
           {l.files.length === 0 ? <Empty message={t("noFiles")} /> : <FileList files={l.files} />}

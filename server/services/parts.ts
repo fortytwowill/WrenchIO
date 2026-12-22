@@ -223,24 +223,26 @@ async function lowStockAlert(tx: Tx, row: PartRow): Promise<AfterCommit> {
     .innerJoin(ownUser, eq(ownUser.id, tPartUserAssociations.idUser))
     .where(and(eq(tPartUserAssociations.idPart, row.id), eq(ownUser.enabled, true)));
   const users = [...new Map([...managers, ...assigned].map((u) => [u.id, u])).values()];
-  const locale = actor().locale;
+  const who = actor();
 
   return async () => {
-    if (!users.length) return;
+    // The person who used the part gets the in-app notice; only managers and assignees are mailed.
     await notify({
-      userIds: users.map((u) => u.id),
+      userIds: [...users.map((u) => u.id), who.id],
+      includeActor: true,
       type: "PART",
       resourceId: row.id,
       messageKey: "lowStock",
       params: { name: row.name },
     });
-    await sendMail({
-      to: users.map((u) => u.email),
-      subjectKey: "email.lowStockSubject",
-      template: "low-stock",
-      params: { partName: row.name, partLink: `${config.APP_URL}/parts/${row.id}` },
-      locale,
-    });
+    if (users.length)
+      await sendMail({
+        to: users.map((u) => u.email),
+        subjectKey: "email.lowStockSubject",
+        template: "low-stock",
+        params: { partName: row.name, partLink: `${config.APP_URL}/parts/${row.id}` },
+        locale: who.locale,
+      });
   };
 }
 

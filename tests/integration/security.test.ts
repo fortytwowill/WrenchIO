@@ -666,24 +666,15 @@ describe.skipIf(!TEST_DATABASE_URL)("low-privilege roles", () => {
   }, 120_000);
 
   /**
-   * What each default role may write on records an administrator made. All of it matches the Java
-   * controllers, including the ones that look generous (floor plan creation is not checked at all,
-   * and seeing a meter or a work order is enough to record readings, comment and report).
+   * What each default role may write on records an administrator made. A view-only member writes
+   * nothing; a requester may file requests only; a limited technician may write nothing it does not own.
+   * Downloading a report stays open to anyone who may see the work order.
    */
   const allowed = (code: string, o: Ids): string[] =>
     ({
-      VIEW_ONLY: [
-        `POST /work-orders/report/${o.workOrder}`,
-        `POST /work-orders/report/${o.workOrder}/stream`,
-        `POST /work-orders/${o.workOrder}/report/send`,
-        "POST /comments",
-        "POST /floor-plans",
-        "POST /readings",
-        `PATCH /readings/${o.reading}`,
-        `DELETE /readings/${o.reading}`,
-      ],
-      REQUESTER: ["POST /floor-plans", "POST /requests"],
-      LIMITED_TECHNICIAN: ["POST /floor-plans"],
+      VIEW_ONLY: [`POST /work-orders/report/${o.workOrder}`, `POST /work-orders/report/${o.workOrder}/stream`],
+      REQUESTER: ["POST /requests"],
+      LIMITED_TECHNICIAN: [],
     })[code]!;
 
   const forbiddenReads = (code: string, o: Ids): string[] => {
@@ -726,8 +717,8 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
   const submit = (uuid: string, body: Record<string, unknown>) => server.client().post(`/requests/portal/${uuid}`, { title: "from outside", ...body });
 
   it("refuses references to anything the portal's company does not own", async () => {
-    // B's portal, A's records.
-    for (const body of [{ asset: ref(a.ids.asset) }, { location: ref(a.ids.location) }, { files: [ref(a.ids.file)] }, { image: ref(a.ids.file) }]) {
+    // B's portal, A's records. An asset or location a portal has no field for is ignored, not checked (security-accounts).
+    for (const body of [{ files: [ref(a.ids.file)] }, { image: ref(a.ids.file) }]) {
       const reply = await submit(other, body);
       expect(reply.status, JSON.stringify(body)).toBe(400);
       expect(JSON.stringify(reply.body)).not.toMatch(/zza/i);
@@ -745,7 +736,9 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
   });
 
   it("shows only its own company's records, and no accounts or secrets", async () => {
-    for (const path of [`/request-portals/public/${a.ids.portalUuid}`, `/assets/public/mini/${a.ids.portalUuid}`, `/locations/public/mini/${a.ids.portalUuid}`]) {
+    // The portal asks for an asset but has no location field, so it lists no locations.
+    expect((await server.client().get(`/locations/public/mini/${a.ids.portalUuid}`)).status).toBe(403);
+    for (const path of [`/request-portals/public/${a.ids.portalUuid}`, `/assets/public/mini/${a.ids.portalUuid}`]) {
       const reply = await server.client().get(path);
       expect(reply.status, path).toBe(200);
       const text = JSON.stringify(reply.body);

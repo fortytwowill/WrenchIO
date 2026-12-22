@@ -9,7 +9,7 @@ import { enumName, ordinal, StatusStatus, TimeStatus } from "../lib/enums.ts";
 import { conflict, notFound } from "../lib/errors.ts";
 import { canEditWorkOrder, lockWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
 import { recordWorkOrderRevision } from "./work-order-audit.ts";
-import { userEntities } from "./work-order-users.ts";
+import { userMinisById } from "./work-order-dto.ts";
 
 export type LaborRow = typeof labor.$inferSelect;
 export const RUNNING = TimeStatus.indexOf("RUNNING");
@@ -17,7 +17,7 @@ export const STOPPED = TimeStatus.indexOf("STOPPED");
 
 export async function laborShows(rows: LaborRow[]): Promise<Record<string, unknown>[]> {
   const [users, categories] = await Promise.all([
-    userEntities(rows.map((r) => r.assignedToId)),
+    userMinisById(rows.map((r) => r.assignedToId)),
     byIds(timeCategory, rows.map((r) => r.timeCategoryId)),
   ]);
   return rows.map((r) => {

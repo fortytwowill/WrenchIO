@@ -8,39 +8,15 @@ import { actor } from "../lib/context.ts";
 import { enumName, TaskType } from "../lib/enums.ts";
 import { conflict, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { can } from "../lib/permissions.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { runWorkflows } from "../lib/workflows.ts";
-import { workers } from "../services/planning-base.ts";
-import { assignedByPm, canViewPm, type PmRow } from "../services/preventive-maintenances.ts";
+import { canViewPm } from "../services/preventive-maintenances.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { replaceTasks, taskBaseInput, tasksOf, taskShows, type TaskRow } from "../services/tasks.ts";
+import { accessibleTask, canEditPm } from "../services/task-access.ts";
 import { canEditWorkOrder, canViewWorkOrder, findWorkOrder } from "../services/work-order-access.ts";
 
 export const router = Router();
-
-async function canEditPm(row: PmRow): Promise<boolean> {
-  const me = actor().id;
-  if (can("editOther", "PREVENTIVE_MAINTENANCES") || row.createdBy === me) return true;
-  const assigned = (await assignedByPm([row.id])).get(row.id) ?? [];
-  return (await workers(row, assigned)).includes(me);
-}
-
-/** A task follows the access rules of the record it hangs on. */
-async function canAccess(row: TaskRow, mode: "view" | "edit"): Promise<boolean> {
-  if (row.workOrderId) {
-    const wo = await findWorkOrder(row.workOrderId);
-    return mode === "view" ? canViewWorkOrder(wo) : canEditWorkOrder(wo);
-  }
-  const pm = await findOwned(preventiveMaintenance, row.preventiveMaintenanceId!);
-  return mode === "view" ? canViewPm(pm) : canEditPm(pm);
-}
-
-async function accessibleTask(id: number, mode: "view" | "edit"): Promise<TaskRow> {
-  const row = await findOwned(task, id);
-  if (!(await canAccess(row, mode))) throw forbidden();
-  return row;
-}
 
 const taskBases = z.array(taskBaseInput);
 
