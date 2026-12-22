@@ -5,9 +5,9 @@ import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import { config, isProduction, trustedOrigins } from "../config.ts";
+import { config, isProduction, ssoProviderId as oauthProvider, trustedOrigins } from "../config.ts";
 import { resetLimit, tryConsume } from "../lib/rate-limit.ts";
-import { account, apiKey, db, ownUser, role, session, user, verification } from "../db/index.ts";
+import { account, apiKey, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
@@ -16,13 +16,6 @@ import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
 import { mirrorPassword } from "./credentials.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
-
-const oauthProvider =
-  config.OAUTH2_CLIENT_ID && config.OAUTH2_CLIENT_SECRET && config.OAUTH2_PROVIDER
-    ? config.OAUTH2_PROVIDER.toLowerCase()
-    : undefined;
-
-export const ssoProviderId = oauthProvider;
 
 const discoveryUrl =
   config.OAUTH2_DISCOVERY_URL ??
@@ -73,7 +66,7 @@ export const auth = betterAuth({
   basePath: "/api/auth",
   secret: config.BETTER_AUTH_SECRET,
   trustedOrigins,
-  database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification } }),
+  database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
   emailAndPassword: {
     enabled: true,
     // Sign-up goes through /api/auth/signup, which also creates the company records.
@@ -133,7 +126,7 @@ export const auth = betterAuth({
       // calls (no request) are limited by the route that makes them.
       if (ctx.request && (ctx.path === "/sign-in/email" || ctx.path === "/request-password-reset")) {
         const limit = ctx.path === "/sign-in/email" ? "login" : "resetPassword";
-        if (!tryConsume(limit, accountKey(ctx.body?.email))) {
+        if (!(await tryConsume(limit, accountKey(ctx.body?.email)))) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Please try again later." });
         }
       }
@@ -147,7 +140,7 @@ export const auth = betterAuth({
       if (ctx.path === "/change-password") return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
     }),
     after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession) resetLimit("login", accountKey(ctx.body?.email));
+      if (ctx.path === "/sign-in/email" && ctx.context.newSession) await resetLimit("login", accountKey(ctx.body?.email));
     }),
   },
   databaseHooks: {
@@ -198,7 +191,7 @@ export const auth = betterAuth({
   },
   rateLimit: {
     enabled: isProduction,
-    // shortcut: in-memory counters, one server instance.
+    storage: "database",
     customRules: {
       "/sign-in/email": { window: 60, max: 10 },
       "/request-password-reset": { window: 60, max: 5 },

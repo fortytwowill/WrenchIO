@@ -36,6 +36,22 @@ export interface TestServer {
   stop: () => Promise<void>;
 }
 
+/**
+ * Runs a public sign-up with `email` listed as allowed to open a company, which the server demands
+ * where single sign-on is configured and no mail confirms addresses.
+ */
+export async function asListedAdmin<T>(email: string, signUp: () => Promise<T>): Promise<T> {
+  // Dynamic: the configuration reads the environment startServer() sets.
+  const { config } = await import("../../server/config.ts");
+  const before = config.ALLOWED_ORGANIZATION_ADMINS;
+  config.ALLOWED_ORGANIZATION_ADMINS = email.toLowerCase();
+  try {
+    return await signUp();
+  } finally {
+    config.ALLOWED_ORGANIZATION_ADMINS = before;
+  }
+}
+
 /** Starts the app. `env` overrides settings for this file. */
 export async function startServer(env: Record<string, string> = {}): Promise<TestServer> {
   const admin = postgres(TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
@@ -126,16 +142,18 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
     signUp: async (label) => {
       const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
       const signedIn = client();
-      const made = await signedIn.post<{ user: { id: number; companyId: number; companySettingsId: number } }>("/auth/signup", {
-        email,
-        password: PASSWORD,
-        firstName: label,
-        lastName: "Admin",
-        phone: "5550100",
-        companyName: `${label} Inc`,
-        employeesCount: 3,
-        language: "EN",
-      });
+      const made = await asListedAdmin(email, () =>
+        signedIn.post<{ user: { id: number; companyId: number; companySettingsId: number } }>("/auth/signup", {
+          email,
+          password: PASSWORD,
+          firstName: label,
+          lastName: "Admin",
+          phone: "5550100",
+          companyName: `${label} Inc`,
+          employeesCount: 3,
+          language: "EN",
+        }),
+      );
       if (made.status !== 200 || !made.body.user) throw new Error(`sign-up failed: ${made.status} ${JSON.stringify(made.body)}`);
       return { client: signedIn, email, user: made.body.user };
     },

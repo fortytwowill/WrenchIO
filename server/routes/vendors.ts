@@ -105,7 +105,7 @@ router.get("/vendors/mini", requireClient, async (_req, res) => {
     await db
       .select({ id: vendor.id, companyName: vendor.companyName })
       .from(vendor)
-      .where(inCompany(vendor))
+      .where(and(inCompany(vendor), ownScope(ENTITY, vendor.createdBy)))
       .orderBy(vendor.id),
   );
 });
@@ -204,7 +204,11 @@ router.post("/customers/search", async (req, res) => {
 
 router.get("/customers/mini", requireClient, async (_req, res) => {
   res.json(
-    await db.select({ id: customer.id, name: customer.name }).from(customer).where(inCompany(customer)).orderBy(customer.id),
+    await db
+      .select({ id: customer.id, name: customer.name })
+      .from(customer)
+      .where(and(inCompany(customer), ownScope(ENTITY, customer.createdBy)))
+      .orderBy(customer.id),
   );
 });
 

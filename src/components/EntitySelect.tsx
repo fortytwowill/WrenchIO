@@ -28,9 +28,11 @@ export type EntityKind = keyof typeof PATHS;
 
 const label = (m: Mini) => m.name ?? m.title ?? m.companyName ?? `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim();
 
-export function useOptions(kind: EntityKind) {
+/** `known` names what a record already links to: the list leaves out what the person may not browse. */
+export function useOptions(kind: EntityKind, known: Mini[] = []) {
   const query = useGet<Mini[]>(PATHS[kind]);
-  return (query.data ?? [])
+  const byId = new Map([...known, ...(query.data ?? [])].map((m) => [m.id, m]));
+  return [...byId.values()]
     .map((m) => ({ value: String(m.id), label: label(m) || `#${m.id}` }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
@@ -62,13 +64,15 @@ export function EntityMultiSelect({
   kind,
   value,
   onChange,
+  known,
   ...props
 }: Omit<MultiSelectProps, "value" | "onChange" | "data"> & {
   kind: EntityKind;
   value: number[];
   onChange: (ids: number[]) => void;
+  known?: Mini[];
 }) {
-  const data = useOptions(kind);
+  const data = useOptions(kind, known);
   return (
     <MultiSelect
       searchable

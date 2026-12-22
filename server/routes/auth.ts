@@ -3,8 +3,8 @@ import { APIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
-import { config } from "../config.ts";
-import { auth, ssoProviderId } from "../auth/auth.ts";
+import { config, ssoProviderId } from "../config.ts";
+import { auth } from "../auth/auth.ts";
 import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
@@ -73,7 +73,7 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
 publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   const key = input.username.toLowerCase();
-  if (!tryConsume("login", key)) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("login", key))) throw new HttpError(429, "errors.tooManyRequests");
   const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
@@ -83,7 +83,7 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   } else {
     await startSession(req, res, await ldapAuthenticate(input.username, input.password));
   }
-  resetLimit("login", key);
+  await resetLimit("login", key);
   res.json(ok());
 });
 
@@ -126,7 +126,7 @@ async function emailParam(req: Request): Promise<string> {
 
 async function requestReset(req: Request, res: Response): Promise<void> {
   const email = await emailParam(req);
-  if (!tryConsume("resetPassword", email)) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("resetPassword", email))) throw new HttpError(429, "errors.tooManyRequests");
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   // The reply is the same whether or not the address exists.
   await auth.api

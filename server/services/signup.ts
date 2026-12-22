@@ -14,7 +14,7 @@ import {
 } from "../db/index.ts";
 import { createSignIn } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
-import { config } from "../config.ts";
+import { config, ssoProviderId } from "../config.ts";
 import { actorOrNull } from "../lib/context.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { sendMail } from "../lib/emails.ts";
@@ -149,8 +149,10 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   };
 
   const admins = allowedAdmins();
-  if (roleId == null && admins.length && !admins.includes(email)) throw new HttpError(406, "accounts.signupByInvitationOnly");
   const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(appUrl);
+  // Single sign-on trusts addresses, so an open sign-up that cannot prove one is closed beside it.
+  const closed = admins.length > 0 || (ssoProviderId !== undefined && !confirmByMail);
+  if (roleId == null && closed && !admins.includes(email)) throw new HttpError(406, "accounts.signupByInvitationOnly");
   if (confirmByMail && !config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const mailToken = confirmByMail ? crypto.randomUUID() : null;
 

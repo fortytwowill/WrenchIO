@@ -96,10 +96,11 @@ export function LocationFormModal({
       />
       <EntityMultiSelect kind="user" label={t("fields.workers")} value={form.workers} onChange={(ids) => set("workers", ids)} />
       <EntityMultiSelect kind="team" label={t("fields.teams")} value={form.teams} onChange={(ids) => set("teams", ids)} />
-      <EntityMultiSelect kind="vendor" label={t("fields.vendors")} value={form.vendors} onChange={(ids) => set("vendors", ids)} />
+      <EntityMultiSelect kind="vendor" known={record?.vendors} label={t("fields.vendors")} value={form.vendors} onChange={(ids) => set("vendors", ids)} />
       <EntityMultiSelect
         kind="customer"
         label={t("fields.customers")}
+        known={record?.customers}
         value={form.customers}
         onChange={(ids) => set("customers", ids)}
       />

@@ -87,8 +87,8 @@ publicRouter.get("/bug-reports/limits", limitPublicRead, (_req, res) => {
   res.json({ maxAttachments: maxFiles, maxAttachmentBytes: maxBytes, appVersion: config.APP_VERSION });
 });
 
-publicRouter.post("/bug-reports", (req, res, next) => {
-  if (!tryConsume("publicMini", `bug:${req.ip}`)) throw new HttpError(429, "errors.tooManyRequests");
+publicRouter.post("/bug-reports", async (req, res, next) => {
+  if (!(await tryConsume("publicMini", `bug:${req.ip}`))) throw new HttpError(429, "errors.tooManyRequests");
   upload(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
       return next(

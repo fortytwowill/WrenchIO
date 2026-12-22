@@ -86,6 +86,11 @@ const schema = z.object({
 });
 
 export const config = schema.parse(process.env);
+/** The single sign-on provider, when it is configured. */
+export const ssoProviderId =
+  config.OAUTH2_CLIENT_ID && config.OAUTH2_CLIENT_SECRET && config.OAUTH2_PROVIDER
+    ? config.OAUTH2_PROVIDER.toLowerCase()
+    : undefined;
 export const isProduction = config.NODE_ENV === "production";
 export const trustedOrigins = [
   config.APP_URL,

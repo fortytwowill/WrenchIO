@@ -207,6 +207,7 @@ export function AssetFormModal({
       <EntityMultiSelect
         kind="vendor"
         label={t("fields.vendors")}
+        known={record?.vendors}
         value={form.vendors}
         onChange={(ids) => set("vendors", ids)}
       />
@@ -219,6 +220,7 @@ export function AssetFormModal({
       <EntityMultiSelect
         kind="customer"
         label={t("fields.customers")}
+        known={record?.customers}
         value={form.customers}
         onChange={(ids) => set("customers", ids)}
       />

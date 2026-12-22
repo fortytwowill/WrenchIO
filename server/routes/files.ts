@@ -118,7 +118,7 @@ router.post("/files/upload", async (req, res) => {
   // The bypass exists for people completing a task, so it needs a task they may work on.
   if (!bypass) assertCan("create", "FILES");
   else if (params.taskId == null) throw forbidden();
-  if (!tryConsume(bypass ? "uploadBypass" : "upload", String(who.id))) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume(bypass ? "uploadBypass" : "upload", String(who.id)))) throw new HttpError(429, "errors.tooManyRequests");
   if (params.taskId != null) {
     await assertRefs(task, "taskId", params.taskId);
     await accessibleTask(params.taskId, "edit");
@@ -136,7 +136,7 @@ router.post("/files/upload", async (req, res) => {
 });
 
 publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
-  if (!tryConsume("portalUpload", req.ip ?? "unknown")) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("portalUpload", req.ip ?? "unknown"))) throw new HttpError(429, "errors.tooManyRequests");
   const [portal] = await db
     .select({ uuid: requestPortal.uuid, companyId: requestPortal.companyId })
     .from(requestPortal)

@@ -56,8 +56,8 @@ async function resolve(req: Request): Promise<Actor | null> {
 }
 
 /** A budget per address for one kind of anonymous request. */
-export const limitBy = (limit: Limit) => (req: Request, _res: Response, next: NextFunction): void => {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !tryConsume(limit, req.ip ?? "unknown")) {
+export const limitBy = (limit: Limit) => async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume(limit, req.ip ?? "unknown"))) {
     throw new HttpError(429, "errors.tooManyRequests");
   }
   next();

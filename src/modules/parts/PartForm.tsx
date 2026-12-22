@@ -97,8 +97,8 @@ export default function PartForm({
       />
       <EntityMultiSelect kind="user" label={t("assignedTo")} value={d.assignedTo} onChange={(v) => set("assignedTo", v)} />
       <EntityMultiSelect kind="team" label={t("teams")} value={d.teams} onChange={(v) => set("teams", v)} />
-      <EntityMultiSelect kind="vendor" label={t("vendors")} value={d.vendors} onChange={(v) => set("vendors", v)} />
-      <EntityMultiSelect kind="customer" label={t("customers")} value={d.customers} onChange={(v) => set("customers", v)} />
+      <EntityMultiSelect kind="vendor" known={(part ?? copyOf)?.vendors} label={t("vendors")} value={d.vendors} onChange={(v) => set("vendors", v)} />
+      <EntityMultiSelect kind="customer" known={(part ?? copyOf)?.customers} label={t("customers")} value={d.customers} onChange={(v) => set("customers", v)} />
       <CustomFieldInputs entity="PART" value={d.customFields} onChange={(v) => set("customFields", v)} />
       <Stack gap={4}>
         <Text component="span" fz="sm" fw={500}>

@@ -77,6 +77,11 @@ refused:
   right.
 - Only people who may edit others set an hourly rate.
 - A request portal lists assets or locations only when it has that field open.
-- Single sign-on joins a password account only after its address was proven by mail.
+- Single sign-on joins a password account only after its address was proven by mail. Password accounts
+  that existed before this count as unproven until their owner resets the password, and that first
+  reset deletes their API keys.
+- With single sign-on and no confirmation mail (`INVITATION_VIA_EMAIL`), only the addresses in
+  `ALLOWED_ORGANIZATION_ADMINS` can sign up a new company.
+- Vendor and customer pick lists follow "view other".
 
 What is left is in [SECURITY.md](../SECURITY.md#known-limits).
