@@ -6,13 +6,13 @@ import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { SOURCE_URL } from "../lib/links";
 import { BugReportFooter } from "../modules/bug-report/BugReportFooter";
 import { NotificationBell } from "../modules/notifications/NotificationBell";
 import { useAuth } from "./auth";
 import { navItems } from "./modules";
 
 // AGPL-3.0 section 13: people using the app over a network are offered its source.
-const SOURCE_URL = "https://github.com/fortytwowill/wrenchio";
 
 function SyncStatus() {
   const { t } = useTranslation();

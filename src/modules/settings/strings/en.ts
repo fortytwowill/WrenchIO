@@ -63,7 +63,6 @@ export default {
     disableClosedWorkOrdersNotif: "No notifications for closed work orders",
     askFeedBackOnWOClosed: "Ask for feedback when a work order is closed",
     laborCostInTotalCost: "Include labour in the total cost",
-    simplifiedWorkOrder: "Simplified work order form",
     autoAssignRequests: "Assign new requests to their creator",
     woUpdateForRequesters: "Tell requesters about work order updates",
     autoGenerateAssetBarcode: "Generate asset barcodes automatically",
@@ -144,6 +143,7 @@ export default {
   },
   apiKeys: {
     add: "New API key",
+    docs: "API documentation",
     label: "Name",
     owner: "Owner",
     created: "Created",

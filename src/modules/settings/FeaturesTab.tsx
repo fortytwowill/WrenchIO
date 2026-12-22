@@ -10,7 +10,6 @@ const GROUPS = {
     "disableClosedWorkOrdersNotif",
     "askFeedBackOnWOClosed",
     "laborCostInTotalCost",
-    "simplifiedWorkOrder",
   ],
   requests: ["autoAssignRequests", "woUpdateForRequesters"],
   assets: ["autoGenerateAssetBarcode"],

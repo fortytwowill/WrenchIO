@@ -56,7 +56,6 @@ export async function createCompany(tx: Tx, input: NewCompany) {
       askFeedBackOnwoclosed: true,
       laborCostInTotalCost: true,
       woUpdateForRequesters: true,
-      simplifiedWorkOrder: false,
       daysBeforePrevMaintNotification: 1,
       csvSeparator: ",",
     })
@@ -106,7 +105,6 @@ export async function preferencesShow(preferencesId: number) {
     askFeedBackOnWOClosed: p.askFeedBackOnwoclosed,
     laborCostInTotalCost: p.laborCostInTotalCost,
     woUpdateForRequesters: p.woUpdateForRequesters,
-    simplifiedWorkOrder: p.simplifiedWorkOrder,
     daysBeforePrevMaintNotification: p.daysBeforePrevMaintNotification,
     autoGenerateAssetBarcode: p.autoGenerateAssetBarcode,
     csvSeparator: p.csvSeparator,
