@@ -8,6 +8,7 @@ import { useGet, useRemove, useSave } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { FormModal } from "../../components/FormModal";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
 import { PermissionEntity } from "../../models/owns/role";
 import { byName } from "../../lib/format";
@@ -36,7 +37,7 @@ export default function Categories() {
   const { t } = useTranslation("categories");
   const { canView } = useAuth();
   const [params, setParams] = useSearchParams();
-  if (!canView(PermissionEntity.CATEGORIES)) return <Empty message={t("common:notAllowed")} />;
+  if (!canView(PermissionEntity.CATEGORIES)) return <Forbidden />;
 
   const current = TYPES.find((x) => x.key === params.get("type")) ?? TYPES[0]!;
   const selectType = (value: string | null) =>

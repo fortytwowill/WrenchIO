@@ -2,6 +2,7 @@ import { Alert, Button, Center, Skeleton, Stack, Text } from "@mantine/core";
 import { Inbox, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { failureText } from "../api/client";
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   const { t } = useTranslation();
@@ -32,7 +33,7 @@ export function Failed({ error, onRetry }: { error?: unknown; onRetry?: () => vo
   return (
     <Alert color="red" icon={<TriangleAlert aria-hidden />} title={t("state.error")}>
       <Stack gap="xs" align="flex-start">
-        {error instanceof Error && error.message && <Text size="sm">{error.message}</Text>}
+        {error != null && <Text size="sm">{failureText(error)}</Text>}
         {onRetry && (
           <Button variant="light" color="red" onClick={onRetry}>
             {t("actions.retry")}

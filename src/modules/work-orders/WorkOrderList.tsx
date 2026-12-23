@@ -8,7 +8,8 @@ import { useAuth } from "../../app/auth";
 import { useSearch } from "../../api/hooks";
 import { DataList, useListParams, type Column } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
-import { Empty, Loading } from "../../components/States";
+import { Forbidden } from "../../components/StateScreen";
+import { Loading } from "../../components/States";
 import { PageHeader } from "../../components/PageHeader";
 import { formatDate } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
@@ -55,7 +56,7 @@ export default function WorkOrderList() {
     allowed && view === "list",
   );
 
-  if (!allowed) return <Empty message={t("common:notAllowed")} />;
+  if (!allowed) return <Forbidden />;
 
   const title: Column<WorkOrder> = {
     key: "title",

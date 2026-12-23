@@ -14,7 +14,7 @@ const safePath = (path: string | null | undefined) => (path && /^\/(?![/\\])/.te
 
 export default function SignIn() {
   const { t } = useTranslation("auth");
-  const { signedIn, signIn, resume } = useAuth();
+  const { signedIn, signIn, resume, expired } = useAuth();
   const [params] = useSearchParams();
   const state = useLocation().state as { from?: string } | null;
   const from = safePath(state?.from ?? params.get("from"));
@@ -59,6 +59,11 @@ export default function SignIn() {
     <AuthCard title={t("common:appName")}>
       <form onSubmit={(e) => void submit(e)}>
         <Stack>
+          {expired && (
+            <Alert color="yellow" role="status">
+              {t("sessionExpired")}
+            </Alert>
+          )}
           {kept > 0 && (
             <Alert color="blue" role="status">
               {t("unsentKept", { count: kept })}

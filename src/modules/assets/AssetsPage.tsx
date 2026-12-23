@@ -1,4 +1,4 @@
-import { Alert, Button, Group, SegmentedControl, Stack } from "@mantine/core";
+import { Button, Group, SegmentedControl, Stack } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { useAuth } from "../../app/auth";
 import { DataList, SearchBox, useListParams } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty } from "../../components/States";
 import { PermissionEntity } from "../../models/owns/role";
 import { StatusBadge } from "./AssetStatus";
@@ -44,7 +45,7 @@ export default function AssetsPage() {
     canView(PermissionEntity.ASSETS) && !tree,
   );
 
-  if (!canView(PermissionEntity.ASSETS)) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!canView(PermissionEntity.ASSETS)) return <Forbidden />;
 
   return (
     <Stack>

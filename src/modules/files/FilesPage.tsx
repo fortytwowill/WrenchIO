@@ -12,7 +12,7 @@ import { type Column, DataList, SearchBox, useListParams } from "../../component
 import { uploadFiles } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { PageHeader } from "../../components/PageHeader";
-import { Empty } from "../../components/States";
+import { Forbidden } from "../../components/StateScreen";
 import { formatDateTime } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
 
@@ -46,7 +46,7 @@ export default function FilesPage() {
   }, "files");
   const remove = useRemove("files");
 
-  if (!canView(PermissionEntity.FILES)) return <Empty message={t("common:notAllowed")} />;
+  if (!canView(PermissionEntity.FILES)) return <Forbidden />;
 
   const columns: Column<FileRow>[] = [
     {

@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Image, Stack, Tabs } from "@mantine/core";
+import { Anchor, Button, Group, Image, Stack, Tabs } from "@mantine/core";
 import { Copy, Pencil } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,7 @@ import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { FileList } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
 import { formatDate, personName } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
@@ -40,7 +41,7 @@ export default function LocationDetail() {
   const children = useGet<LocationShowDTO[]>(`locations/children/${locationId}`, allowed);
   const remove = useRemove("locations");
 
-  if (!allowed) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!allowed) return <Forbidden />;
   if (location.isPending) return <Loading />;
   if (location.isError || !location.data) return <Failed error={location.error} onRetry={() => void location.refetch()} />;
   const l = location.data;

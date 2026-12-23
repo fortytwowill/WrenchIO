@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router";
 import { useAuth } from "../../app/auth";
 import type { FilterField } from "../../api/hooks";
 import { PageHeader } from "../../components/PageHeader";
-import { Empty } from "../../components/States";
+import { Forbidden } from "../../components/StateScreen";
 import { PermissionEntity } from "../../models/owns/role";
 import { AssetTab } from "./AssetTab";
 import { PartTab } from "./PartTab";
@@ -27,7 +27,7 @@ export default function Analytics() {
   const period = usePeriod(range);
   const tab = (Object.keys(TABS) as TabKey[]).find((k) => k === params.get("tab")) ?? "workOrders";
 
-  if (!canView(PermissionEntity.ANALYTICS)) return <Empty message={t("common:notAllowed")} />;
+  if (!canView(PermissionEntity.ANALYTICS)) return <Forbidden />;
 
   const update = (values: Record<string, string>) => {
     const next = new URLSearchParams(params);

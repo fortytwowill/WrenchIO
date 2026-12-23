@@ -1,4 +1,4 @@
-import { Alert, Badge, Button } from "@mantine/core";
+import { Badge, Button } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -7,6 +7,7 @@ import { useSearch, type FilterField } from "../../api/hooks";
 import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { formatDate } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
 import type PreventiveMaintenance from "../../models/owns/preventiveMaintenance";
@@ -39,7 +40,7 @@ export default function PMsPage() {
     allowed,
   );
 
-  if (!allowed) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!allowed) return <Forbidden />;
 
   const columns: Column<PreventiveMaintenance>[] = [
     { key: "name", label: t("fields.name"), render: (p) => p.name, sort: "name" },

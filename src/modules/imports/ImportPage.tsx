@@ -9,7 +9,7 @@ import { useAuth } from "../../app/auth";
 import { useGet } from "../../api/hooks";
 import type { CustomFieldDefinition } from "../../components/CustomFields";
 import { PageHeader } from "../../components/PageHeader";
-import { Empty } from "../../components/States";
+import { Forbidden } from "../../components/StateScreen";
 import { localeFromTag } from "../../i18n/locales";
 import { formatNumber } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
@@ -44,7 +44,7 @@ export default function ImportPage() {
   const allowed = (Object.keys(ENTITIES) as ImportEntity[]).filter((e) => canCreate(PERMISSION[e]));
   const entity = allowed.find((e) => e === param) ?? allowed[0];
 
-  if (!entity) return <Empty message={t("common:notAllowed")} />;
+  if (!entity) return <Forbidden />;
   return (
     <Stack>
       <PageHeader title={t("title")} back={`/${entity}`} />

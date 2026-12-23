@@ -18,6 +18,12 @@ export const setSignedOutHandler = (fn: () => void) => {
   onSignedOut = fn;
 };
 
+const unreachableText = () => i18next.t("state.unreachable");
+/** fetch could not reach the server. Still a TypeError: the offline queue retries on that. */
+export const unreachable = () => new TypeError(unreachableText());
+/** What to tell the person about a failed request: the server's own words, else that it cannot be reached. */
+export const failureText = (error: unknown): string => (error instanceof ApiError && error.message) || unreachableText();
+
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
   // The server words errors and e-mails in the language the app is showing.
@@ -30,6 +36,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     headers,
     credentials: "same-origin",
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  }).catch(() => {
+    throw unreachable();
   });
 
   if (!res.ok) {

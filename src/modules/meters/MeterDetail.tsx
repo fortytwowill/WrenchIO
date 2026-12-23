@@ -1,4 +1,4 @@
-import { Alert, Anchor, Button, Group, Image, NumberInput, Stack, Table, Text } from "@mantine/core";
+import { Anchor, Button, Group, Image, NumberInput, Stack, Table, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
@@ -11,6 +11,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
 import { formatDateTime, formatNumber, personName } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
@@ -33,7 +34,7 @@ export default function MeterDetail() {
   const readings = useGet<ReadingRow[]>(`readings/meter/${meterId}`, allowed);
   const remove = useRemove("meters");
 
-  if (!allowed) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!allowed) return <Forbidden />;
   if (meter.isPending) return <Loading />;
   if (meter.isError || !meter.data) return <Failed error={meter.error} onRetry={() => void meter.refetch()} />;
   const m = meter.data;
