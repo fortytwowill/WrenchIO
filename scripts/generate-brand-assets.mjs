@@ -121,7 +121,7 @@ const maintenance = `<!doctype html>
 </head>
 <body>
 <main>
-<svg ${XMLNS} viewBox="0 0 512 512" role="img" aria-label="WrenchIO">${art}</svg>
+<svg ${XMLNS} viewBox="0 0 512 512" aria-hidden="true">${art}</svg>
 <h1>WrenchIO</h1>
 <p lang="en-CA"><strong>Down for maintenance.</strong> We will be back shortly. Try again in a few minutes.</p>
 <p lang="fr-CA"><strong>Maintenance en cours.</strong> Nous serons de retour sous peu. Réessayez dans quelques minutes.</p>
