@@ -181,3 +181,13 @@ test("a request portal that does not exist differs from one that did not load", 
   await expect(page.getByText("Can't reach the server")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+test("the maintenance page stands alone, in three languages", async ({ page, request }, testInfo) => {
+  const reply = await request.get("/maintenance.html");
+  expect(reply.status()).toBe(200);
+  const body = await reply.text();
+  for (const words of ["Down for maintenance.", "Maintenance en cours.", "En mantenimiento.", "<svg"]) expect(body).toContain(words);
+  expect(body).not.toMatch(/<script|<link|<img|url\(|https?:\/\/(?!www\.w3\.org)/);
+  await page.goto("/maintenance.html");
+  await looksRight(page, testInfo, "maintenance");
+});
