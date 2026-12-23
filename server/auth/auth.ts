@@ -6,7 +6,8 @@ import { genericOAuth } from "better-auth/plugins";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { config, isProduction, ssoProviderId, trustedOrigins } from "../config.ts";
-import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
+import { addressKey } from "../lib/client-ip.ts";
+import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { account, apiKey, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
@@ -33,7 +34,7 @@ const trustedProviders = oauthProvider === "google" || oauthProvider === "micros
 
 const accountKey = (email: unknown): string => String(email ?? "").trim().toLowerCase();
 /** `clientIp` has replaced this header with the address Express resolved. */
-const clientAddress = (request: Request) => request.headers.get("x-forwarded-for") ?? "unknown";
+const clientAddress = (request: Request) => addressKey(request.headers.get("x-forwarded-for") ?? undefined);
 
 /** Signs in someone the server has already authenticated (sign-up, LDAP, account switch). Not reachable over HTTP. */
 const serverSessions = {
@@ -85,7 +86,17 @@ export const auth = betterAuth({
         .innerJoin(role, eq(role.id, ownUser.roleId))
         .where(eq(ownUser.authUserId, who.id));
       // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
-      if (person?.enabled && person.roleType !== RoleType.indexOf("ROLE_SUPER_ADMIN")) await sendPasswordReset(who.email, url);
+      if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
+      // Say so in the mail when using the link will delete API keys (see onPasswordReset).
+      const keys = who.emailVerified
+        ? []
+        : await db
+            .select({ id: apiKey.id })
+            .from(apiKey)
+            .innerJoin(ownUser, eq(apiKey.userId, ownUser.id))
+            .where(eq(ownUser.authUserId, who.id))
+            .limit(1);
+      await sendPasswordReset(who.email, url, keys.length > 0);
     },
     onPasswordReset: async ({ user: who }) => {
       await mirrorPassword(who.id);
@@ -131,7 +142,7 @@ export const auth = betterAuth({
       if (ctx.request && (ctx.path === "/sign-in/email" || ctx.path === "/request-password-reset")) {
         const email = accountKey(ctx.body?.email);
         const allowed =
-          ctx.path === "/sign-in/email" ? await tryLogin(email, clientAddress(ctx.request)) : await tryConsume("resetPassword", email);
+          ctx.path === "/sign-in/email" ? await tryLogin(email, clientAddress(ctx.request)) : await tryReset(email, clientAddress(ctx.request));
         if (!allowed) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Please try again later." });
         }
@@ -157,7 +168,9 @@ export const auth = betterAuth({
       create: {
         before: async (next) => {
           const admins = allowedAdmins();
-          if ((admins.length && !admins.includes(next.email.toLowerCase())) || (await domainUsesSso(next.email))) {
+          // A listed address opens its company even when others on its domain already did.
+          const listed = admins.includes(next.email.toLowerCase());
+          if (!listed && (admins.length || (await domainUsesSso(next.email)))) {
             throw new APIError("FORBIDDEN", { code: "INVITATION_REQUIRED", message: "You must be invited to your organization." });
           }
         },

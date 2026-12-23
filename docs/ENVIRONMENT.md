@@ -51,7 +51,7 @@ interoperability keys.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. Empty also admits anyone the single sign-on provider signs in. |
+| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. Empty also admits single sign-on users, one company per e-mail domain; a listed address is not held to that. |
 | `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `12` / `128` | Rules for new passwords. |
 | `PASSWORD_CHECK_COMMON` | `true` | Refuse well-known passwords. |
 | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | empty | Challenge on the public request portal. |

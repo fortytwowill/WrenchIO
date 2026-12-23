@@ -1,4 +1,21 @@
+import { isIPv6 } from "node:net";
 import type { NextFunction, Request, Response } from "express";
+
+/**
+ * What address-based limits count. One IPv6 customer normally holds a whole /64, so that is one
+ * client; an IPv4 address written as IPv6 stays itself.
+ */
+export function addressKey(ip = "unknown"): string {
+  if (!isIPv6(ip)) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  const [head, tail] = ip.split("%")[0]!.split("::");
+  const before = head ? head.split(":") : [];
+  const after = tail ? tail.split(":") : [];
+  const zeros = Array<string>(Math.max(0, 8 - before.length - after.length)).fill("0");
+  const network = [...before, ...zeros, ...after].slice(0, 4).map((g) => parseInt(g, 16).toString(16));
+  return `${network.join(":")}::/64`;
+}
 
 /**
  * TRUST_PROXY controls how Express resolves `req.ip`. Off by default: only the

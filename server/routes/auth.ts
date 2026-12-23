@@ -15,7 +15,8 @@ import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
+import { addressKey } from "../lib/client-ip.ts";
+import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -73,7 +74,7 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
 publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   const key = input.username.toLowerCase();
-  const address = req.ip ?? "unknown";
+  const address = addressKey(req.ip);
   if (!(await tryLogin(key, address))) throw new HttpError(429, "errors.tooManyRequests");
   const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
   if (local && local.ssoProvider !== "LDAP") {
@@ -127,7 +128,7 @@ async function emailParam(req: Request): Promise<string> {
 
 async function requestReset(req: Request, res: Response): Promise<void> {
   const email = await emailParam(req);
-  if (!(await tryConsume("resetPassword", email))) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryReset(email, addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   // The reply is the same whether or not the address exists.
   await auth.api

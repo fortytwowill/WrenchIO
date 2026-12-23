@@ -11,12 +11,14 @@ public issue.
 - Signing up with a password does not prove who owns the address. (Beside single sign-on it cannot
   create a company at all.) `ALLOWED_ORGANIZATION_ADMINS` limits which addresses can, but whoever
   types a listed address first, before it has an account, gets it.
-- With `ALLOWED_ORGANIZATION_ADMINS` empty, anyone the single sign-on provider signs in can create a
-  company.
+- With `ALLOWED_ORGANIZATION_ADMINS` empty, the single sign-on provider can create a company for anyone
+  it signs in, one per e-mail domain (public mail domains included). A listed address is not held to
+  that, so list the people who need a second one.
 - Accounts that Atlas CMMS had already joined to single sign-on keep any password they had. Reset it
   on accounts that use both.
-- Sign-in attempts are limited per account and address, and more loosely per account. Someone with many
-  addresses can still lock an account for up to a day; `DELETE FROM rate_limit_bucket;` clears it.
+- Sign-in attempts and password reset requests are limited per account and address (an IPv6 /64 counts
+  as one), and more loosely per account. Someone with many addresses can still block either for up to a
+  day; `DELETE FROM rate_limit_bucket;` clears it.
 - Company isolation is enforced by the application, not by the database (ADR 0005).
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
   is per process and they answer without the database.

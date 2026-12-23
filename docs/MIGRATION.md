@@ -85,6 +85,7 @@ refused:
   installation that uses single sign-on needs no password sign-up for its first administrator.
 - Vendor and customer pick lists, and adding one to a record, follow "view" and "view other". Without
   both, a person picks only those they created; those already on a record stay. Duplicating a record
-  that names others is refused until they are removed.
+  that names others is refused until they are removed. A CSV or JSON import skips the names a person
+  may not pick, as it skips unknown ones.
 
 What is left is in [SECURITY.md](../SECURITY.md#known-limits).

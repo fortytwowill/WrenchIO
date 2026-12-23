@@ -77,7 +77,7 @@ const TEMPLATES: Record<string, Layout> = {
   },
   "reset-password": {
     ...same("resetPwdHeader"),
-    message: fixed("resetPwdMessage"),
+    message: (p) => (p.deletesKeys === true ? "resetPwdKeysMessage" : "resetPwdMessage"),
     button: { label: "confirmReset", link: "url" },
   },
   signup: {

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import type { Providers } from "./providers";
 
-const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" };
+const PROVIDER_NAMES: Record<string, string> = { google: "Google", microsoft: "Microsoft" };
 
 /** Leaves for the identity provider and comes back to the sign-in page, then `from`. */
 export function SsoButton({
@@ -37,7 +37,7 @@ export function SsoButton({
 
   return (
     <Button variant="default" fullWidth loading={busy} onClick={() => void start()}>
-      {t("continueWith", { provider: PROVIDER_NAMES[provider] })}
+      {t("continueWith", { provider: PROVIDER_NAMES[provider] ?? provider })}
     </Button>
   );
 }

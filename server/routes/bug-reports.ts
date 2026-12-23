@@ -15,6 +15,7 @@ import { config } from "../config.ts";
 import { bugReport, db, ownUser } from "../db/index.ts";
 import { sendMail } from "../lib/emails.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
+import { addressKey } from "../lib/client-ip.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { reportError } from "../lib/sentry.ts";
 import { putObject, signedUrl } from "../lib/storage.ts";
@@ -88,7 +89,7 @@ publicRouter.get("/bug-reports/limits", limitPublicRead, (_req, res) => {
 });
 
 publicRouter.post("/bug-reports", async (req, res, next) => {
-  if (!(await tryConsume("publicMini", `bug:${req.ip}`))) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("publicMini", `bug:${addressKey(req.ip)}`))) throw new HttpError(429, "errors.tooManyRequests");
   upload(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
       return next(

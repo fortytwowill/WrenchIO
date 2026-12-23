@@ -6,6 +6,7 @@ import { config } from "../config.ts";
 import { apiKey, db, ownUser } from "../db/index.ts";
 import { type Actor, loadActor, runAs } from "../lib/context.ts";
 import { forbidden, HttpError } from "../lib/errors.ts";
+import { addressKey } from "../lib/client-ip.ts";
 import { type Limit, tryConsume } from "../lib/rate-limit.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { auth } from "./auth.ts";
@@ -57,7 +58,7 @@ async function resolve(req: Request): Promise<Actor | null> {
 
 /** A budget per address for one kind of anonymous request. */
 export const limitBy = (limit: Limit) => async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume(limit, req.ip ?? "unknown"))) {
+  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume(limit, addressKey(req.ip)))) {
     throw new HttpError(429, "errors.tooManyRequests");
   }
   next();

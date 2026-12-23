@@ -32,7 +32,9 @@ const LIMITS = {
   /** Sign-in attempts for one account from one address, and for one account from anywhere. */
   login: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   loginAccount: [band(50, 15 * MINUTE), band(200, 24 * HOUR)],
+  /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
+  resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
@@ -70,6 +72,11 @@ export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
 /** A sign-in attempt. Counted per address first, so a stranger at one address cannot lock the owner out. */
 export async function tryLogin(account: string, address: string): Promise<boolean> {
   return (await tryConsume("login", `${account}|${address}`)) && (await tryConsume("loginAccount", account));
+}
+
+/** A request for reset mail, counted like a sign-in so a stranger cannot use up the owner's. */
+export async function tryReset(account: string, address: string): Promise<boolean> {
+  return (await tryConsume("resetPassword", `${account}|${address}`)) && (await tryConsume("resetPasswordAccount", account));
 }
 
 /** Forgets the attempts after a successful sign-in. */

@@ -90,7 +90,7 @@ export async function importWorkOrders(rows: Row[], custom: Custom): Promise<Imp
       result[current ? "updated" : "created"]++;
       const id = saved.id;
       if (row.has("assignedToEmails")) await link(tx, workOrderAssignedTo, workOrderAssignedTo.workOrderId, id, await usersByEmail(tx, row.list("assignedToEmails")), (assignedToId) => ({ workOrderId: id, assignedToId }));
-      if (row.has("customersNames")) await link(tx, workOrderCustomers, workOrderCustomers.workOrderId, id, await customersByName(tx, row.list("customersNames")), (customersId) => ({ workOrderId: id, customersId }));
+      if (row.has("customersNames")) await link(tx, workOrderCustomers, workOrderCustomers.workOrderId, id, await customersByName(tx, row.list("customersNames"), [workOrderCustomers.workOrderId, workOrderCustomers.customersId, id]), (customersId) => ({ workOrderId: id, customersId }));
       await mergeCustomFields(tx, "WORK_ORDER", "workOrderId", id, custom.get(row)!, !!current);
     }
     return result;

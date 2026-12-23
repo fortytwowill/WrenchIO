@@ -22,6 +22,7 @@ import { FileType } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
+import { addressKey } from "../lib/client-ip.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { objectKey, putObject } from "../lib/storage.ts";
@@ -136,7 +137,7 @@ router.post("/files/upload", async (req, res) => {
 });
 
 publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
-  if (!(await tryConsume("portalUpload", req.ip ?? "unknown"))) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("portalUpload", addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
   const [portal] = await db
     .select({ uuid: requestPortal.uuid, companyId: requestPortal.companyId })
     .from(requestPortal)

@@ -17,6 +17,7 @@ import {
 } from "../db/index.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
+import { pickScope } from "../lib/tenant.ts";
 import { cleanText } from "./sanitize.ts";
 import { customFieldValuesByOwner, setCustomFieldValues, type CustomFieldOwner } from "./custom-fields.ts";
 import type { CustomFieldEntityType, PermissionEntity } from "../lib/enums.ts";
@@ -52,17 +53,45 @@ export const teamByName = (tx: Tx, name: string | null) => idWhere(tx, team, tea
 export const userByEmail = (tx: Tx, email: string | null) => idWhere(tx, ownUser, ownUser.email, email);
 export const usersByEmail = (tx: Tx, emails: string[]) => idsWhere(tx, ownUser, ownUser.email, emails);
 export const teamsByName = (tx: Tx, names: string[]) => idsWhere(tx, team, team.name, names);
-export const customersByName = (tx: Tx, names: string[]) => idsWhere(tx, customer, customer.name, names);
+/** A record's link table: the column naming the record, the column naming what it links, the record. */
+export type Links = [owner: PgColumn, ref: PgColumn, ownerId: number];
+
+/**
+ * The vendors or customers an imported row may name: those the actor may pick, and those the record
+ * already has. Any other name is skipped like an unknown one.
+ */
+async function nameable(tx: Tx, table: typeof vendor | typeof customer, [owner, ref, ownerId]: Links) {
+  const mine = pickScope(table.createdBy);
+  if (!mine) return undefined;
+  const held = await tx.select({ id: ref }).from(owner.table).where(eq(owner, ownerId));
+  return or(mine, inArray(table.id, held.map((h) => h.id as number)));
+}
+
+export async function customersByName(tx: Tx, names: string[], links: Links): Promise<number[]> {
+  const allowed = await nameable(tx, customer, links);
+  const ids = new Set<number>();
+  for (const name of names) {
+    const [found] = await tx
+      .select({ id: customer.id })
+      .from(customer)
+      .where(and(eq(customer.companyId, actor().companyId), sameText(customer.name, name), allowed))
+      .orderBy(asc(customer.id))
+      .limit(1);
+    if (found) ids.add(found.id);
+  }
+  return [...ids];
+}
 export const partsByName = (tx: Tx, names: string[]) => idsWhere(tx, part, part.name, names);
 
 /** Vendors match on company name or contact name, oldest first. */
-export async function vendorsByName(tx: Tx, names: string[]): Promise<number[]> {
+export async function vendorsByName(tx: Tx, names: string[], links: Links): Promise<number[]> {
+  const allowed = await nameable(tx, vendor, links);
   const ids = new Set<number>();
   for (const name of names) {
     const [found] = await tx
       .select({ id: vendor.id })
       .from(vendor)
-      .where(and(eq(vendor.companyId, actor().companyId), or(sameText(vendor.companyName, name), sameText(vendor.name, name))))
+      .where(and(eq(vendor.companyId, actor().companyId), or(sameText(vendor.companyName, name), sameText(vendor.name, name)), allowed))
       .orderBy(asc(vendor.createdAt))
       .limit(1);
     if (found) ids.add(found.id);
