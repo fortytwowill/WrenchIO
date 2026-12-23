@@ -76,7 +76,7 @@ the container) for an account you know belongs to that address. It keeps its pas
 For Microsoft use your own tenant:
 `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`. The shared
 `common` endpoint is refused. A provider other than Google or Microsoft must send `email_verified`
-for a person to sign in to an account that already exists.
+for a person to sign in: to open a company the first time, or to join an account that already exists.
 
 ## LDAP
 

@@ -138,14 +138,36 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect(total).toBe(50);
   });
 
+  it("takes a Google link as proof, so an older account keeps its keys and link at its first reset", async () => {
+    const { claimAccount, resetDeletesKeys } = await import("../../server/auth/credentials.ts");
+    const { auth } = await import("../../server/auth/auth.ts");
+    const { db, user, account, apiKey, ownUser, eq } = await database();
+    const [person] = await db.select().from(ownUser).where(eq(ownUser.email, listed));
+    const id = person!.authUserId!;
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    await db.insert(account).values({ id: `${id}-google`, accountId: "subject", providerId: "google", userId: id });
+    expect((await boss.post("/api-keys", { label: "kept" })).status).toBe(200);
+
+    expect(await resetDeletesKeys(id)).toBe(false);
+    await claimAccount(id, { deleteKeys: true });
+    expect(await db.select().from(apiKey).where(eq(apiKey.userId, person!.id))).toHaveLength(1);
+    expect(await db.select().from(account).where(eq(account.userId, id))).toHaveLength(2);
+    expect((await db.select().from(user).where(eq(user.id, id)))[0]!.emailVerified).toBe(true);
+    await db.delete(account).where(eq(account.id, `${id}-google`));
+
+    // And a company opened through Google starts proven.
+    const made = await auth.options.databaseHooks!.user!.create!.before!({ email: listed, emailVerified: false } as never);
+    expect(made).toMatchObject({ data: { emailVerified: true } });
+  });
+
   it("lets the operator mark an address proven", async () => {
     const { proveAddress } = await import("../../server/auth/credentials.ts");
     const { db, user, eq } = await database();
     const email = `vouched-${run}@example.test`;
     await db.insert(user).values({ id: `vouched-${run}`, name: "v", email, emailVerified: false });
-    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe(true);
+    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe("proven");
     expect((await db.select().from(user).where(eq(user.email, email)))[0]!.emailVerified).toBe(true);
-    expect(await proveAddress(`nobody-${run}@example.test`)).toBe(false);
+    expect(await proveAddress(`nobody-${run}@example.test`)).toBe("unknown");
   });
 
   it("the upgrade marks password-only accounts unproven, and leaves directory and provider accounts", async () => {

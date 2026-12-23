@@ -80,7 +80,14 @@ refused:
 - Single sign-on joins a password account only after its address was proven by a mailed invitation or a
   password reset. Password accounts that existed before this count as unproven until their owner resets
   the password, and that first reset deletes their API keys. Without outgoing mail, run
-  `bun run auth:prove <email>` for each account instead.
+  `bun run auth:prove <email>` for each account instead. Either way, a single sign-on link from a
+  provider other than Google or Microsoft is removed from such an account; it comes back at the next
+  sign-in if the provider says it verified the address. `auth:prove` leaves an account alone that has
+  no password and only such a link: it can still sign in as before.
+- A provider other than Google or Microsoft must say it verified the address, or a first sign-in opens
+  no company.
+- Administrators can no longer set a password for the company owner, or for anyone who signs in through
+  a provider or LDAP.
 - With single sign-on, a new company is created only by signing in through the provider. An
   installation that uses single sign-on needs no password sign-up for its first administrator.
 - Vendor and customer pick lists, and adding one to a record, follow "view" and "view other". Without

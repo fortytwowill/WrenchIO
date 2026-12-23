@@ -17,8 +17,9 @@ public issue.
 - Accounts that Atlas CMMS had already joined to single sign-on keep any password they had. Reset it
   on accounts that use both.
 - Sign-in attempts and password reset requests are limited per account and address (an IPv6 /64 counts
-  as one), and more loosely per account. Someone with many addresses can still block either for up to a
-  day; `DELETE FROM rate_limit_bucket;` clears it.
+  as one), and more loosely per account. Someone with a handful of addresses (one IPv6 connection often
+  has 256 /64 blocks) can still block either for as long as they keep at it;
+  `DELETE FROM rate_limit_bucket;` clears it.
 - Company isolation is enforced by the application, not by the database (ADR 0005).
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
   is per process and they answer without the database.

@@ -52,7 +52,7 @@ export async function createApp(): Promise<Express> {
   app.use("/api/auth", limitAuthBody, clientIp);
   const authHandler = toNodeHandler(auth);
   app.all(
-    /^\/api\/auth\/(sign-in|sign-out|callback|oauth2|error|get-session|request-password-reset|reset-password|verify-email|change-password)(\/.*)?$/,
+    /^\/api\/auth\/(sign-in|sign-out|callback|oauth2|error|get-session|request-password-reset|reset-password|verify-email)(\/.*)?$/,
     (req, res, next) => {
       // Better Auth resolves dot segments, so a path that changes when resolved could reach any of its routes.
       if (new URL(req.url, "http://local").pathname !== req.path) return next();

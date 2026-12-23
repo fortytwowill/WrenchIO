@@ -16,6 +16,8 @@ declare global {
   namespace Express {
     interface Request {
       actor?: Actor;
+      /** What signed this request in. */
+      credential?: { sessionId: string } | { apiKeyId: number };
     }
   }
 }
@@ -25,7 +27,7 @@ export const hashApiKey = (raw: string): string => createHash("sha256").update(r
 
 const lastUsedWritten = new Map<number, number>();
 
-async function actorFromApiKey(raw: string): Promise<Actor> {
+async function actorFromApiKey(raw: string, req: Request): Promise<Actor> {
   const [key] = await db.select().from(apiKey).where(eq(apiKey.code, hashApiKey(raw)));
   if (!key) throw new HttpError(401, "errors.unauthorized");
   if (key.revokedAt) throw new HttpError(401, "errors.apiKeyRevoked");
@@ -36,6 +38,7 @@ async function actorFromApiKey(raw: string): Promise<Actor> {
     lastUsedWritten.set(key.id, Date.now());
     await db.update(apiKey).set({ lastUsed: new Date() }).where(eq(apiKey.id, key.id));
   }
+  req.credential = { apiKeyId: key.id };
   return who;
 }
 
@@ -45,12 +48,13 @@ async function actorFromSession(req: Request): Promise<Actor | null> {
   const [person] = await db.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, session.user.id));
   const who = person && (await loadActor(person.id));
   if (!who?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  req.credential = { sessionId: session.session.id };
   return who;
 }
 
 async function resolve(req: Request): Promise<Actor | null> {
   const key = req.get("x-api-key");
-  const who = key ? await actorFromApiKey(key) : await actorFromSession(req);
+  const who = key ? await actorFromApiKey(key, req) : await actorFromSession(req);
   const header = req.get("x-locale");
   if (who && header) who.locale = localeFromTag(header);
   return who;

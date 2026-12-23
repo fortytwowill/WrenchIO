@@ -206,20 +206,18 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
 
   it("ends every other session when the password changes", async () => {
     const owner = await server.signUp("change");
-    for (const [path, body] of [
-      ["/auth/updatepwd", { oldPassword: PASSWORD, newPassword: NEW_PASSWORD }],
-      ["/auth/change-password", { currentPassword: NEW_PASSWORD, newPassword: PASSWORD }],
-    ] as const) {
-      const current = path === "/auth/updatepwd" ? PASSWORD : NEW_PASSWORD;
-      const here = (await signIn(owner.email, current)).client;
-      const there = (await signIn(owner.email, current)).client;
-      expect((await here.post(path, { ...body, newPassword: "short" })).status, path).toBeGreaterThanOrEqual(400);
-      expect((await here.post(path, body)).status, path).toBe(200);
-      expect((await there.get("/auth/me")).status, path).toBe(401);
-      expect((await here.get("/auth/me")).status, path).toBe(200);
-      expect((await signIn(owner.email, current)).status, path).toBe(401);
-      expect((await signIn(owner.email, body.newPassword)).status, path).toBe(200);
-    }
+    const path = "/auth/updatepwd";
+    const body = { oldPassword: PASSWORD, newPassword: NEW_PASSWORD };
+    const here = (await signIn(owner.email, PASSWORD)).client;
+    const there = (await signIn(owner.email, PASSWORD)).client;
+    expect((await here.post(path, { ...body, newPassword: "short" })).status).toBeGreaterThanOrEqual(400);
+    expect((await here.post(path, body)).status).toBe(200);
+    expect((await there.get("/auth/me")).status).toBe(401);
+    expect((await here.get("/auth/me")).status).toBe(200);
+    expect((await signIn(owner.email, PASSWORD)).status).toBe(401);
+    expect((await signIn(owner.email, NEW_PASSWORD)).status).toBe(200);
+    // Better Auth's own change route would overwrite a reset that finished while it ran, so it is not served.
+    expect((await here.post("/auth/change-password", { currentPassword: NEW_PASSWORD, newPassword: PASSWORD })).status).toBe(404);
   });
 
   it("ends all sessions on a reset, whose link works once", async () => {

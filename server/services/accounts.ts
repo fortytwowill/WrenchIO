@@ -11,6 +11,8 @@ export async function revokeApiKeys(userId: number, tx: Tx | typeof db = db): Pr
 export async function deleteAccount(person: typeof ownUser.$inferSelect): Promise<void> {
   if (person.ownsCompany && person.companyId !== null) return deleteCompany(person.companyId);
   await db.transaction(async (tx) => {
+    // The person before their keys, the order key rotation locks them in.
+    await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.id, person.id)).for("update");
     await revokeApiKeys(person.id, tx);
     await tx.delete(ownUser).where(eq(ownUser.id, person.id));
     await deleteSignIns([person.authUserId], tx);

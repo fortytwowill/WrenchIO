@@ -1,5 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { account, db, ownUser, session, type Tx, user } from "../db/index.ts";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { trustedSsoProviders } from "../config.ts";
+import { account, apiKey, db, ownUser, session, type Tx, user } from "../db/index.ts";
 
 /** A person as far as signing in is concerned. */
 export interface SignInOwner {
@@ -7,14 +8,83 @@ export interface SignInOwner {
   authUserId: string | null;
 }
 
-/** The operator vouches that the account belongs to its address, where no reset mail can prove it. */
-export async function proveAddress(email: string): Promise<boolean> {
-  const proven = await db
-    .update(user)
-    .set({ emailVerified: true })
-    .where(eq(user.email, email.trim().toLowerCase()))
-    .returning({ id: user.id });
-  return proven.length > 0;
+/** True when a provider that owns its addresses signs this account in, which proves the address too. */
+async function providerVouches(authUserId: string, tx: Tx | typeof db): Promise<boolean> {
+  const [link] = await tx
+    .select({ id: account.id })
+    .from(account)
+    .where(and(eq(account.userId, authUserId), inArray(account.providerId, trustedSsoProviders())))
+    .limit(1);
+  return !!link;
+}
+
+/** Whether proving the address through a password reset will delete API keys. */
+export async function resetDeletesKeys(authUserId: string): Promise<boolean> {
+  const [key] = await db
+    .select({ verified: user.emailVerified })
+    .from(apiKey)
+    .innerJoin(ownUser, eq(apiKey.userId, ownUser.id))
+    .innerJoin(user, eq(user.id, ownUser.authUserId))
+    .where(eq(user.id, authUserId))
+    .limit(1);
+  return !!key && !key.verified && !(await providerVouches(authUserId, db));
+}
+
+/**
+ * The first proof of an address. Whatever was set up on the account before it may be a squatter's, so
+ * provider links that prove nothing and sessions go, and API keys too when `deleteKeys` is set.
+ */
+export async function claimAccount(authUserId: string, { deleteKeys }: { deleteKeys: boolean }): Promise<void> {
+  await db.transaction(async (tx) => {
+    // Making an API key locks the same row, so none slips in behind the delete.
+    await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, authUserId)).for("update");
+    const claimed = await tx
+      .update(user)
+      .set({ emailVerified: true })
+      .where(and(eq(user.id, authUserId), eq(user.emailVerified, false)))
+      .returning({ id: user.id });
+    if (!claimed.length) return;
+    const vouched = await providerVouches(authUserId, tx);
+    const unlinked = await tx
+      .delete(account)
+      .where(and(eq(account.userId, authUserId), notInArray(account.providerId, ["credential", ...trustedSsoProviders()])))
+      .returning({ provider: account.providerId });
+    if (unlinked.length) {
+      await tx
+        .update(ownUser)
+        .set({ ssoProvider: null, ssoProviderId: null })
+        .where(and(eq(ownUser.authUserId, authUserId), inArray(ownUser.ssoProvider, unlinked.map((l) => l.provider))));
+    }
+    await tx.delete(session).where(eq(session.userId, authUserId));
+    if (deleteKeys && !vouched) {
+      const owners = tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, authUserId));
+      await tx.delete(apiKey).where(inArray(apiKey.userId, owners));
+    }
+  });
+}
+
+/**
+ * The operator vouches that the account belongs to its address, where no reset mail can prove it.
+ * "provider-only" leaves an account alone whose one way in is the link that proving it would remove.
+ */
+export async function proveAddress(email: string): Promise<"proven" | "unknown" | "provider-only"> {
+  const [found] = await db.select({ id: user.id, verified: user.emailVerified }).from(user).where(eq(user.email, email.trim().toLowerCase()));
+  if (!found) return "unknown";
+  const ways = await db.select({ provider: account.providerId }).from(account).where(eq(account.userId, found.id));
+  const lasting = ["credential", ...trustedSsoProviders()];
+  if (!found.verified && ways.length && !ways.some((w) => lasting.includes(w.provider))) return "provider-only";
+  await claimAccount(found.id, { deleteKeys: false });
+  return "proven";
+}
+
+/** The hash sign-in checks a password against, locked until `tx` ends when `lock` is set. */
+export async function credentialHash(authUserId: string, tx: Tx | typeof db = db, lock = false): Promise<string | undefined> {
+  const found = tx
+    .select({ password: account.password })
+    .from(account)
+    .where(and(eq(account.userId, authUserId), eq(account.providerId, "credential")));
+  const [credential] = await (lock ? found.for("update") : found);
+  return credential?.password ?? undefined;
 }
 
 /**
@@ -53,15 +123,9 @@ export async function setPassword(person: SignInOwner, passwordHash: string, tx:
 
 /** Copies a password Better Auth just changed into `own_user`, and ends what it left signed in. */
 export async function mirrorPassword(authUserId: string): Promise<void> {
-  const [credential] = await db
-    .select({ password: account.password })
-    .from(account)
-    .where(and(eq(account.userId, authUserId), eq(account.providerId, "credential")));
-  if (!credential?.password) return;
-  await db
-    .update(ownUser)
-    .set({ password: credential.password, sessionInvalidatedAt: new Date() })
-    .where(eq(ownUser.authUserId, authUserId));
+  const password = await credentialHash(authUserId);
+  if (!password) return;
+  await db.update(ownUser).set({ password, sessionInvalidatedAt: new Date() }).where(eq(ownUser.authUserId, authUserId));
 }
 
 /** Removes identities with their accounts and sessions. */

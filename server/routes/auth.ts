@@ -5,7 +5,7 @@ import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { auth } from "../auth/auth.ts";
-import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -80,10 +80,16 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
     const [person] = await db.select().from(ownUser).where(eq(ownUser.id, local.id));
-    if (!person || !(await verifyPassword(input.password, person.password))) throw new HttpError(403, "accounts.invalidCredentials");
+    const held = person?.authUserId ? await credentialHash(person.authUserId) : undefined;
+    if (!person || !(await verifyPassword(input.password, held ?? person.password))) throw new HttpError(403, "accounts.invalidCredentials");
     await startSession(req, res, person.authUserId);
+    // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
+    if (held !== (await credentialHash(person.authUserId!))) {
+      await endSessions(person);
+      throw new HttpError(403, "accounts.invalidCredentials");
+    }
   } else {
-    await startSession(req, res, await ldapAuthenticate(input.username, input.password));
+    await startSession(req, res, await ldapAuthenticate(input.username, input.password, address));
   }
   await resetLogin(key, address);
   res.json(ok());
@@ -149,8 +155,12 @@ router.post("/auth/updatepwd", async (req, res) => {
   const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }));
   assertValidPassword(input.newPassword);
   const person = actor().user;
-  if (!(await verifyPassword(input.oldPassword, person.password))) throw new HttpError(406, "accounts.invalidCredentials");
-  await setPassword(person, await hashPassword(input.newPassword));
+  await db.transaction(async (tx) => {
+    // Checked against what sign-in reads now, and locked: a password reset finishing meanwhile is not overwritten.
+    const current = (person.authUserId && (await credentialHash(person.authUserId, tx, true))) || person.password;
+    if (!(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
+    await setPassword(person, await hashPassword(input.newPassword), tx);
+  });
   // Every session ended above; this browser gets a new one.
   if (!req.get("x-api-key")) await startSession(req, res, person.authUserId);
   res.json(ok());

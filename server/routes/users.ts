@@ -178,6 +178,8 @@ router.patch("/users/:id", requireClient, async (req, res) => {
     // One's own password changes through /auth/updatepwd, which asks for the current one.
     if (target.id === me.id) throw new HttpError(406, "errors.forbidden");
     await assertRoleWithinReach(target.roleId!);
+    // Nobody picks a password for the company owner, or for someone a provider or the directory signs in.
+    if (target.ownsCompany || target.ssoProvider || target.createdViaSso) throw new HttpError(406, "errors.forbidden");
     if (config.INVITATION_VIA_EMAIL) throw new HttpError(404, "accounts.askForReset");
     assertValidPassword(input.newPassword);
   }

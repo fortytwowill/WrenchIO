@@ -178,7 +178,7 @@ async function assetSheet(companyId: number): Promise<Sheet> {
     joined(ids, tAssetUserAssociations, tAssetUserAssociations.idAsset, tAssetUserAssociations.idUser, ownUser, ownUser.email),
     joined(ids, tAssetTeamAssociations, tAssetTeamAssociations.idAsset, tAssetTeamAssociations.idTeam, team, team.name),
     joined(ids, tAssetPartAssociations, tAssetPartAssociations.idAsset, tAssetPartAssociations.idPart, part, part.name),
-    joined(ids, tAssetVendorAssociations, tAssetVendorAssociations.idAsset, tAssetVendorAssociations.idVendor, vendor, vendor.name),
+    joined(ids, tAssetVendorAssociations, tAssetVendorAssociations.idAsset, tAssetVendorAssociations.idVendor, vendor, vendor.companyName),
     joined(ids, tAssetCustomerAssociations, tAssetCustomerAssociations.idAsset, tAssetCustomerAssociations.idCustomer, customer, customer.name),
     db.select({ assetId: assetDowntime.assetId, duration: assetDowntime.duration }).from(assetDowntime).where(eq(assetDowntime.companyId, companyId)),
   ]);
@@ -219,7 +219,7 @@ async function locationSheet(companyId: number): Promise<Sheet> {
     named(location, rows.map((r) => r.parentLocationId)),
     joined(ids, tLocationUserAssociations, tLocationUserAssociations.idLocation, tLocationUserAssociations.idUser, ownUser, ownUser.email),
     joined(ids, tLocationTeamAssociations, tLocationTeamAssociations.idLocation, tLocationTeamAssociations.idTeam, team, team.name),
-    joined(ids, tLocationVendorAssociations, tLocationVendorAssociations.idLocation, tLocationVendorAssociations.idVendor, vendor, vendor.name),
+    joined(ids, tLocationVendorAssociations, tLocationVendorAssociations.idLocation, tLocationVendorAssociations.idVendor, vendor, vendor.companyName),
     joined(ids, tLocationCustomerAssociations, tLocationCustomerAssociations.idLocation, tLocationCustomerAssociations.idCustomer, customer, customer.name),
   ]);
   return {
@@ -245,7 +245,7 @@ async function partSheet(companyId: number): Promise<Sheet> {
     named(partCategory, rows.map((r) => r.categoryId)),
     joined(ids, tPartUserAssociations, tPartUserAssociations.idPart, tPartUserAssociations.idUser, ownUser, ownUser.email),
     joined(ids, tPartCustomerAssociations, tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer, customer, customer.name),
-    joined(ids, tPartVendorAssociations, tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor, vendor, vendor.name),
+    joined(ids, tPartVendorAssociations, tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor, vendor, vendor.companyName),
     joined(ids, tPartTeamAssociations, tPartTeamAssociations.idPart, tPartTeamAssociations.idTeam, team, team.name),
   ]);
   return {
