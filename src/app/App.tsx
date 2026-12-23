@@ -1,8 +1,8 @@
 import { Button, Container, Stack } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
-import { StateScreen } from "../components/StateScreen";
-import { Empty, Failed, Loading } from "../components/States";
+import { Splash, StateScreen } from "../components/StateScreen";
+import { Empty, Failed } from "../components/States";
 import { isReloading } from "../lib/stale-release";
 import { useAuth } from "./auth";
 import { modules, navItems } from "./modules";
@@ -19,12 +19,7 @@ function Protected() {
         <Failed onRetry={() => window.location.reload()} />
       </Container>
     );
-  if (loading)
-    return (
-      <Container py="xl">
-        <Loading />
-      </Container>
-    );
+  if (loading) return <Splash />;
   return <Outlet />;
 }
 
@@ -40,7 +35,7 @@ function NotFound() {
 function Crashed() {
   const { t } = useTranslation();
   // The reload for a new release is under way: no error screen for those few milliseconds.
-  if (isReloading()) return null;
+  if (isReloading()) return <Splash />;
   return (
     <StateScreen title={t("state.error")} message={t("state.crashed")}>
       <Button onClick={() => window.location.reload()}>{t("actions.reload")}</Button>

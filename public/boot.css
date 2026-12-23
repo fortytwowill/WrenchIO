@@ -1,0 +1,4 @@
+/* The mark, centred, from the first paint until the app has checked the session.
+   Used by index.html before the app loads and by Splash in src/components/StateScreen.tsx. */
+.boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--mantine-color-body, #fff); }
+[data-mantine-color-scheme="dark"] .boot { background: var(--mantine-color-body, #242424); }

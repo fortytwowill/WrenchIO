@@ -85,3 +85,28 @@ test("a change made offline survives an expired session", async ({ page, context
   await expect(page).toHaveURL(new RegExp(`/work-orders/${id}$`));
   await expect(page.getByText("Belt is worn")).toHaveCount(1);
 });
+
+test("the mark shows before the app starts", async ({ page }) => {
+  await page.route("**/static/index-*.js", (r) => r.abort());
+  await page.goto("/sign-in");
+  await expect(page.locator("#root .boot img")).toBeVisible();
+});
+
+for (const [scheme, background] of [
+  ["light", "rgb(255, 255, 255)"],
+  ["dark", "rgb(36, 36, 36)"],
+] as const) {
+  test(`the mark stays up while the session is checked (${scheme})`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.route("**/api/auth/me", async (route) => {
+      await new Promise((done) => setTimeout(done, 3000));
+      await route.continue();
+    });
+    await enter(page);
+    const splash = page.locator('.boot[role="status"]');
+    await expect(splash).toBeVisible();
+    await expect(splash).toHaveCSS("background-color", background);
+    await page.screenshot({ path: testInfo.outputPath(`splash-${scheme}.png`) });
+    await expect(page.getByRole("navigation").first()).toBeVisible();
+  });
+}

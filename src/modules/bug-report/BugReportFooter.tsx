@@ -1,4 +1,4 @@
-import { Anchor, Group } from "@mantine/core";
+import { Anchor, Group, Text } from "@mantine/core";
 import { Bug } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +18,7 @@ export function BugReportFooter() {
         </Group>
       </Anchor>
       {open && (
-        <Suspense>
+        <Suspense fallback={<Text span size="sm" c="dimmed" role="status">{t("common:state.loading")}</Text>}>
           <BugReportDialog onClose={() => setOpen(false)} />
         </Suspense>
       )}
