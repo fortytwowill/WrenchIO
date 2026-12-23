@@ -101,6 +101,37 @@ const write = (file, text) => {
 write(join(assetsDir, "wrenchio-logo.svg"), logo(WORD_BLUE));
 write(join(assetsDir, "wrenchio-logo-dark.svg"), logo(WORD_BLUE_DARK));
 
+// The page a reverse proxy shows while the app is down: one file, nothing to fetch, no script.
+const maintenance = `<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>WrenchIO</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #fff; color: ${NAVY}; text-align: center; }
+  main { max-width: 26rem; padding: 1.5rem; }
+  svg { width: 72px; height: 72px; }
+  h1 { font-size: 1.5rem; margin: 1rem 0; }
+  p { margin: 0 0 0.75rem; color: #475569; }
+  a { display: inline-block; margin-top: 0.75rem; padding: 0.7rem 1.25rem; border-radius: 8px; background: #1971c2; color: #fff; font-weight: 600; line-height: 1.4; text-decoration: none; }
+  @media (prefers-color-scheme: dark) { body { background: #242424; color: #fff; } p { color: #c9c9c9; } }
+</style>
+</head>
+<body>
+<main>
+<svg ${XMLNS} viewBox="0 0 512 512" role="img" aria-label="WrenchIO">${art}</svg>
+<h1>WrenchIO</h1>
+<p lang="en-CA"><strong>Down for maintenance.</strong> We will be back shortly. Try again in a few minutes.</p>
+<p lang="fr-CA"><strong>Maintenance en cours.</strong> Nous serons de retour sous peu. Réessayez dans quelques minutes.</p>
+<p lang="es-419"><strong>En mantenimiento.</strong> Volveremos en breve. Vuelve a intentarlo en unos minutos.</p>
+<a href="">Try again · Réessayer · Reintentar</a>
+</main>
+</body>
+</html>`;
+write(join(publicDir, "maintenance.html"), maintenance);
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();

@@ -70,6 +70,8 @@ export const auth = betterAuth({
   basePath: "/api/auth",
   secret: config.BETTER_AUTH_SECRET,
   trustedOrigins,
+  // A failure Better Auth would show on its own page (a callback without state) goes to the sign-in page.
+  onAPIError: { errorURL: new URL("/sign-in?sso=error", config.APP_URL).href },
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
   emailAndPassword: {
     enabled: true,

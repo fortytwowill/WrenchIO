@@ -394,6 +394,14 @@ describe.skipIf(!TEST_DATABASE_URL)("single sign-on", () => {
     expect((await ssoSignIn(email)).me.status).toBe(401);
   });
 
+  it("sends a failed callback to the sign-in page, not to the library's page", async () => {
+    for (const path of ["/auth/callback/mock?code=ok", "/auth/error?error=state_not_found"]) {
+      const reply = await server.client().get(path);
+      expect(reply.status).toBe(302);
+      expect(reply.headers.get("location")).toBe("http://localhost:5190/sign-in?sso=error&error=state_not_found");
+    }
+  });
+
   it("refuses a callback that this browser did not start", async () => {
     identity = { sub: "forged", email: `forged@sso3-${run}.test`, name: "Forged" };
     const reply = await server.client().get("/auth/callback/mock?code=ok&state=forged");
