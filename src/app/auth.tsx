@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, setSignedOutHandler } from "../api/client";
-import { clearOfflineData } from "../api/offline";
+import { clearOfflineData, keepUnsent, resendKept } from "../api/offline";
 import type { PermissionEntity, Role } from "../models/owns/role";
 
 export type Me = {
@@ -73,7 +73,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void clearOfflineData();
     setSignedIn(false);
   };
-  useEffect(() => setSignedOutHandler(reset), []);
+  // A 401 ends the session without the person asking: their unsent changes wait for their next sign-in.
+  // The id comes from the cache: this handler is registered once, so `user` in its closure is stale.
+  const expire = () => {
+    try {
+      keepUnsent(client.getQueryData<Me>(["auth", "me"])?.id);
+    } catch {
+      // Storage is full: nothing more can be kept, and the wipe below must still happen.
+    }
+    reset();
+  };
+  useEffect(() => setSignedOutHandler(expire), []);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId !== undefined) resendKept(userId);
+  }, [userId]);
 
   const resume = () => {
     localStorage.setItem(SIGNED_IN, "1");

@@ -31,6 +31,7 @@ const en = {
   inviteInvalid: "This invitation link is invalid or has expired. Ask for a new one.",
   deletedTitle: "Account deleted",
   deletedText: "Your account has been deleted.",
+  unsentKept: "{{count}} change(s) saved on this device will be sent after you sign in with the same account.",
 };
 
 const fr: typeof en = {
@@ -66,6 +67,7 @@ const fr: typeof en = {
   inviteInvalid: "Ce lien d'invitation est invalide ou expiré. Demandez-en un nouveau.",
   deletedTitle: "Compte supprimé",
   deletedText: "Votre compte a été supprimé.",
+  unsentKept: "{{count}} modification(s) enregistrée(s) sur cet appareil seront envoyées après votre connexion avec le même compte.",
 };
 
 const es: typeof en = {
@@ -101,6 +103,7 @@ const es: typeof en = {
   inviteInvalid: "Este enlace de invitación no es válido o caducó. Pide uno nuevo.",
   deletedTitle: "Cuenta eliminada",
   deletedText: "Tu cuenta se eliminó.",
+  unsentKept: "{{count}} cambio(s) guardado(s) en este dispositivo se enviarán cuando inicies sesión con la misma cuenta.",
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };
