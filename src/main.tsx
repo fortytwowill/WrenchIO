@@ -15,10 +15,12 @@ import { persistOptions, queryClient } from "./api/offline";
 import { App } from "./app/App";
 import { AuthProvider } from "./app/auth";
 import surfaces from "./components/surfaces.module.css";
+import { reloadForNewRelease } from "./lib/stale-release";
 import { theme } from "./theme";
 
 // Caches the app itself so it opens with no signal, and updates on the next visit.
 registerSW({ immediate: true });
+window.addEventListener("vite:preloadError", reloadForNewRelease);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

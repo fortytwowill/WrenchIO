@@ -1,7 +1,9 @@
-import { Container, Stack } from "@mantine/core";
+import { Button, Container, Stack } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation } from "react-router";
+import { StateScreen } from "../components/StateScreen";
 import { Empty, Failed, Loading } from "../components/States";
+import { isReloading } from "../lib/stale-release";
 import { useAuth } from "./auth";
 import { modules, navItems } from "./modules";
 import { PublicLayout } from "./PublicLayout";
@@ -35,17 +37,36 @@ function NotFound() {
   );
 }
 
+function Crashed() {
+  const { t } = useTranslation();
+  // The reload for a new release is under way: no error screen for those few milliseconds.
+  if (isReloading()) return null;
+  return (
+    <StateScreen title={t("state.error")} message={t("state.crashed")}>
+      <Button onClick={() => window.location.reload()}>{t("actions.reload")}</Button>
+      <Button variant="default" component="a" href="/">
+        {t("actions.home")}
+      </Button>
+    </StateScreen>
+  );
+}
+
 const router = createBrowserRouter([
-  { element: <PublicLayout />, children: modules.flatMap((m) => m.publicRoutes ?? []) },
   {
-    element: <Protected />,
+    errorElement: <Crashed />,
     children: [
+      { element: <PublicLayout />, children: modules.flatMap((m) => m.publicRoutes ?? []) },
       {
-        element: <Shell />,
+        element: <Protected />,
         children: [
-          { index: true, element: <Navigate to={navItems[0]?.to ?? "/work-orders"} replace /> },
-          ...modules.flatMap((m) => m.routes),
-          { path: "*", element: <NotFound /> },
+          {
+            element: <Shell />,
+            children: [
+              { index: true, element: <Navigate to={navItems[0]?.to ?? "/work-orders"} replace /> },
+              ...modules.flatMap((m) => m.routes),
+              { path: "*", element: <NotFound /> },
+            ],
+          },
         ],
       },
     ],
