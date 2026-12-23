@@ -1,4 +1,4 @@
-import { Alert, Anchor, Box, Button, Group, Modal, Paper, Select, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
+import { Anchor, Box, Button, Group, Modal, Paper, Select, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Copy, Download, Printer } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
@@ -11,6 +11,7 @@ import { EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
 import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { formatDate } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
 import type { PortalFieldType, RequestPortal } from "../../models/owns/requestPortal";
@@ -62,7 +63,7 @@ export default function PortalsPage() {
     allowed,
   );
 
-  if (!allowed) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!allowed) return <Forbidden />;
 
   const columns: Column<RequestPortal>[] = [
     { key: "title", label: t("portal.portalTitle"), render: (p) => p.title, sort: "title" },

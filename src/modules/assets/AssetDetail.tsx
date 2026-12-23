@@ -10,6 +10,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
 import { formatDate, formatMoney, personName } from "../../lib/format";
 import type { AssetStatus } from "../../models/owns/asset";
@@ -45,7 +46,7 @@ export default function AssetDetail() {
   const save = useSave<AssetBody, AssetShowDTO>("assets");
   const remove = useRemove("assets");
 
-  if (!allowed) return <Failed error={new Error(t("common:notAllowed"))} />;
+  if (!allowed) return <Forbidden />;
   if (asset.isPending) return <Loading />;
   if (asset.isError || !asset.data) return <Failed error={asset.error} onRetry={() => void asset.refetch()} />;
   const a = asset.data;

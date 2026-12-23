@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Select } from "@mantine/core";
+import { Button, Group, Select } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -6,6 +6,7 @@ import { useAuth } from "../../app/auth";
 import { useSearch, type FilterField } from "../../api/hooks";
 import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { formatDate } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
 import type Request from "../../models/owns/request";
@@ -56,7 +57,7 @@ export default function RequestsPage() {
     { key: "createdAt", label: t("fields.createdAt"), render: (r) => formatDate(r.createdAt), sort: "createdAt" },
   ];
 
-  if (!canView(PermissionEntity.REQUESTS)) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!canView(PermissionEntity.REQUESTS)) return <Forbidden />;
 
   return (
     <>

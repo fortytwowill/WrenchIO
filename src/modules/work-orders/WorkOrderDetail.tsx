@@ -13,7 +13,8 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { Field } from "../../components/Field";
 import { FileList, FilePicker, type UploadedFile } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Forbidden } from "../../components/StateScreen";
+import { Failed, Loading } from "../../components/States";
 import { formatDateTime } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
 import {
@@ -53,7 +54,7 @@ export default function WorkOrderDetail() {
   const [dialog, setDialog] = useState<"duplicate" | "report" | "send" | "tasks" | null>(null);
   const close = () => setDialog(null);
 
-  if (!canView(PermissionEntity.WORK_ORDERS)) return <Empty message={t("common:notAllowed")} />;
+  if (!canView(PermissionEntity.WORK_ORDERS)) return <Forbidden />;
   if (wo.isError && !wo.data) return <Failed error={wo.error} onRetry={() => void wo.refetch()} />;
   if (!wo.data) return <Loading />;
   const w = wo.data;

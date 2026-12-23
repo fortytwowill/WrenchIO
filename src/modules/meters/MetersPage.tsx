@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Stack } from "@mantine/core";
+import { Button, Group, Stack } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { useAuth } from "../../app/auth";
 import { DataList, SearchBox, useListParams } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { Empty } from "../../components/States";
 import { formatDate } from "../../lib/format";
 import { PermissionEntity } from "../../models/owns/role";
@@ -34,7 +35,7 @@ export default function MetersPage() {
     allowed,
   );
 
-  if (!allowed) return <Alert color="red">{t("common:notAllowed")}</Alert>;
+  if (!allowed) return <Forbidden />;
 
   return (
     <Stack>

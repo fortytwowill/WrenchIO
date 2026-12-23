@@ -12,9 +12,13 @@ async function looksRight(page: Page, info: TestInfo, name: string) {
     await page.emulateMedia({ colorScheme: scheme });
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 800 });
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-      expect(overflow, `${name} ${scheme} ${width}px`).toBeLessThanOrEqual(1);
-      await page.screenshot({ path: info.outputPath(`${name}-${scheme}-${width}.png`) });
+      // Polled: the side menu slides away for a moment after the window narrows.
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), {
+          message: `${name} ${scheme} ${width}px`,
+        })
+        .toBeLessThanOrEqual(1);
+      await page.screenshot({ path: info.outputPath(`${name}-${scheme}-${width}.png`), animations: "disabled" });
     }
   }
 }
@@ -110,3 +114,70 @@ for (const [scheme, background] of [
     await expect(page.getByRole("navigation").first()).toBeVisible();
   });
 }
+
+test("an unknown address shows the not-found page", async ({ page }, testInfo) => {
+  const heading = page.getByRole("heading", { name: "Page not found" });
+  await page.goto("/no-such-page");
+  await expect(heading).toBeVisible();
+  await looksRight(page, testInfo, "not-found");
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await enter(page, "/no-such-page");
+  await expect(heading).toBeVisible();
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/work-orders$/);
+});
+
+test("an expired session says so, a sign-out does not", async ({ page, context }, testInfo) => {
+  const email = await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await context.clearCookies();
+  // A page not loaded yet, so a request is certain.
+  await page.getByRole("link", { name: "Meters", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByText("Your session expired. Sign in again.")).toBeVisible();
+  await looksRight(page, testInfo, "sign-in-expired");
+  await page.getByLabel("Email").fill(email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.locator('form button[type="submit"]').click();
+  await page.getByRole("button", { name: /menu/i }).last().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await expect(page.getByText(/session expired/i)).toHaveCount(0);
+});
+
+test("a server that cannot be reached is named in plain words", async ({ page }, testInfo) => {
+  await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.route("**/api/**", (r) => r.abort());
+  await page.getByRole("link", { name: "Meters", exact: true }).first().click();
+  await expect(page.getByText("Can't reach the server").first()).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(/Failed to fetch|NetworkError|Load failed/);
+  await looksRight(page, testInfo, "unreachable");
+});
+
+test("a page the role may not open shows the no-access page, and Home leaves it", async ({ page }, testInfo) => {
+  await page.route("**/api/auth/me", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.role.viewPermissions = ["REQUESTS"];
+    await route.fulfill({ response, json });
+  });
+  await enter(page, "/work-orders");
+  await expect(page.getByRole("heading", { name: "No access" })).toBeVisible();
+  await looksRight(page, testInfo, "no-access");
+  await page.getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/requests$/);
+});
+
+test("a request portal that does not exist differs from one that did not load", async ({ page }, testInfo) => {
+  await page.goto("/request-portal/00000000-0000-0000-0000-000000000000");
+  await expect(page.getByRole("heading", { name: "This request form is not available." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await looksRight(page, testInfo, "portal-missing");
+  await page.route("**/api/request-portals/public/**", (r) => r.abort());
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+  await expect(page.getByText("Can't reach the server")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});

@@ -4,9 +4,10 @@ import { Paperclip, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
-import { ApiError } from "../../api/client";
+import { ApiError, failureText, unreachable } from "../../api/client";
 import { ref, refs } from "../../components/EntitySelect";
 import { Loading } from "../../components/States";
+import { StateScreen } from "../../components/StateScreen";
 import type { UploadedFile } from "../../components/Files";
 import type { AssetMiniDTO } from "../../models/owns/asset";
 import type { LocationMiniDTO } from "../../models/owns/location";
@@ -20,6 +21,8 @@ async function publicFetch<T>(method: "GET" | "POST", path: string, body?: unkno
     method,
     headers: isForm ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  }).catch(() => {
+    throw unreachable();
   });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
@@ -81,10 +84,13 @@ export default function PublicPortal() {
 
   if (portal.isPending) return <Container py="xl"><Loading /></Container>;
   if (portal.isError || !portal.data) {
-    return (
-      <Container py="xl">
-        <Alert color="red">{t("public.notFound")}</Alert>
-      </Container>
+    const missing = portal.error instanceof ApiError && portal.error.status === 404;
+    return missing ? (
+      <StateScreen title={t("public.notFound")} />
+    ) : (
+      <StateScreen title={t("common:state.error")} message={failureText(portal.error)}>
+        <Button onClick={() => void portal.refetch()}>{t("common:actions.retry")}</Button>
+      </StateScreen>
     );
   }
   const p = portal.data;

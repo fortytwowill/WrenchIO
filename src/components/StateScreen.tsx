@@ -1,6 +1,7 @@
-import { Center, Group, Stack, Text, Title } from "@mantine/core";
+import { Button, Center, Group, Stack, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
 /** A whole-page state under the mark. The actions are the children. */
 export function StateScreen({ title, message, children }: { title: string; message?: string; children?: ReactNode }) {
@@ -33,5 +34,17 @@ export function Splash() {
     <div className="boot" role="status" aria-label={t("state.loading")}>
       <img src="/icon.svg" alt="" width={72} height={72} />
     </div>
+  );
+}
+
+/** The page a role may not open. */
+export function Forbidden() {
+  const { t } = useTranslation();
+  return (
+    <StateScreen title={t("noAccess")} message={t("notAllowed")}>
+      <Button component={Link} to="/">
+        {t("actions.home")}
+      </Button>
+    </StateScreen>
   );
 }

@@ -2,8 +2,8 @@ import { Stack, Tabs } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { useAuth } from "../../app/auth";
-import { Empty } from "../../components/States";
 import { PageHeader } from "../../components/PageHeader";
+import { Forbidden } from "../../components/StateScreen";
 import { PermissionEntity } from "../../models/owns/role";
 import { Roles } from "./Roles";
 import { Teams } from "./Teams";
@@ -16,7 +16,7 @@ export default function PeoplePage() {
   const { t } = useTranslation("people");
   const { canView } = useAuth();
   const [params, setParams] = useSearchParams();
-  if (!canView(PermissionEntity.PEOPLE_AND_TEAMS)) return <Empty message={t("common:notAllowed")} />;
+  if (!canView(PermissionEntity.PEOPLE_AND_TEAMS)) return <Forbidden />;
 
   const tab: Tab = TABS.find((x) => x === params.get("tab")) ?? "users";
   const selectTab = (value: string | null) =>
