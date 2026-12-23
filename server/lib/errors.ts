@@ -39,6 +39,8 @@ export function errorHandler(error: unknown, req: Request, res: Response, next: 
   // body-parser and multer errors carry their HTTP status.
   const status = error && typeof error === "object" && "status" in error ? error.status : undefined;
   if (status === 400 || status === 413 || status === 415) return send(status, t(locale, `errors.http${status}`));
+  // A file a newer release removed (express.static with fallthrough off) is a plain 404, not a fault.
+  if (status === 404) return send(404, t(locale, "errors.notFound"));
   const code = pgCode(error);
   if (code === "23505") return send(409, t(locale, "errors.duplicate"));
   if (code === "23503") return send(409, t(locale, "errors.inUse"));
