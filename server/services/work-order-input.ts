@@ -12,7 +12,7 @@ import {
 } from "../db/index.ts";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
-import { assertRefs } from "../lib/tenant.ts";
+import { assertPickable, assertRefs } from "../lib/tenant.ts";
 import { assertCompanyCategory } from "./work-order-settings.ts";
 
 export const idRef = z.object({ id: z.number().int() });
@@ -80,7 +80,8 @@ export const changeStatusBody = z.object({
 export type StatusChange = z.infer<typeof changeStatusBody>;
 
 /** Every referenced record must belong to the actor's company. Files are checked by the caller. */
-export async function assertWorkOrderRefs(input: WorkOrderPost | WorkOrderPatch): Promise<void> {
+export async function assertWorkOrderRefs(input: WorkOrderPost | WorkOrderPatch, currentCustomers: number[] = []): Promise<void> {
+  await assertPickable(customer, input.customers ?? [], currentCustomers);
   await Promise.all([
     assertRefs(asset, "asset", input.asset),
     assertRefs(location, "location", input.location),

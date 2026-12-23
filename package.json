@@ -18,6 +18,7 @@
     "db:generate": "bun --bun drizzle-kit generate",
     "db:migrate": "bun server/db/migrate.ts",
     "db:seed": "bun scripts/seed-dev.ts",
+    "auth:prove": "bun server/prove-address.ts",
     "docs:lint": "bun --bun markdownlint-cli2",
     "docs:links": "bun scripts/check-doc-links.mjs",
     "docs:check": "bun run docs:lint && bun run docs:links",

@@ -3,19 +3,19 @@ import { APIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
-import { config } from "../config.ts";
-import { auth, ssoProviderId } from "../auth/auth.ts";
+import { config, ssoProviderId } from "../config.ts";
+import { auth } from "../auth/auth.ts";
 import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
-import { db, ownUser, superAccountRelation, user, verificationToken } from "../db/index.ts";
+import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { resetLimit, tryConsume } from "../lib/rate-limit.ts";
+import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -26,7 +26,7 @@ export const publicRouter = Router();
 export const router = Router();
 
 publicRouter.get("/auth/providers", limitPublicRead, (_req, res) => {
-  res.json({ sso: ssoProviderId ?? null, ldap: Boolean(config.LDAP_URL) });
+  res.json({ sso: ssoProviderId() ?? null, ldap: Boolean(config.LDAP_URL) });
 });
 
 const optionalText = z.string().nullish();
@@ -73,7 +73,8 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
 publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   const key = input.username.toLowerCase();
-  if (!tryConsume("login", key)) throw new HttpError(429, "errors.tooManyRequests");
+  const address = req.ip ?? "unknown";
+  if (!(await tryLogin(key, address))) throw new HttpError(429, "errors.tooManyRequests");
   const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
@@ -83,7 +84,7 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   } else {
     await startSession(req, res, await ldapAuthenticate(input.username, input.password));
   }
-  resetLimit("login", key);
+  await resetLogin(key, address);
   res.json(ok());
 });
 
@@ -93,9 +94,9 @@ publicRouter.get("/auth/activate-account", limitAnonymous, async (req, res) => {
   const person = await mailTokenOwner(linkToken(req), "activate");
   if (!person) return res.redirect(302, `${appUrl}/account/register`);
   await db.transaction(async (tx) => {
+    // Opening the link does not prove the address: a mail scanner, or an owner who never signed up, can
+    // open it while someone else knows the password. Only a password reset proves it.
     await tx.update(ownUser).set({ enabled: true, enabledInSubscription: true }).where(eq(ownUser.id, person.id));
-    // Only the mailbox holder can open this link, so the address is now proven.
-    if (person.authUserId) await tx.update(user).set({ emailVerified: true }).where(eq(user.id, person.authUserId));
     await tx.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   });
   res.redirect(302, `${appUrl}/account/login?email=${encodeURIComponent(person.email)}`);
@@ -126,7 +127,7 @@ async function emailParam(req: Request): Promise<string> {
 
 async function requestReset(req: Request, res: Response): Promise<void> {
   const email = await emailParam(req);
-  if (!tryConsume("resetPassword", email)) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryConsume("resetPassword", email))) throw new HttpError(429, "errors.tooManyRequests");
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   // The reply is the same whether or not the address exists.
   await auth.api

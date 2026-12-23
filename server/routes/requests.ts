@@ -4,7 +4,8 @@ import { Router } from "express";
 import { z } from "zod";
 import { limitAnonymous, requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
-import { asset, company, companySettings, db, file, generalPreferences, location, request, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
+import { asset, company, companySettings, db, file, generalPreferences, location, request, requestCustomers, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
+import { linked } from "../services/links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { AssetStatus, Language } from "../lib/enums.ts";
@@ -109,7 +110,8 @@ router.patch("/requests/:id", requireClient, async (req, res) => {
     throw forbidden();
   }
   const input = body(req, requestInput);
-  await assertBaseRefs(input);
+  const held = { table: requestCustomers, owner: "requestId", ref: "customersId" };
+  await assertBaseRefs(input, (await linked(held, [row.id])).get(row.id));
   await assertRefs(file, "audioDescription", input.audioDescription);
   const attached = await db.select({ id: requestFiles.filesId }).from(requestFiles).where(eq(requestFiles.requestId, row.id));
   await assertAttachable(

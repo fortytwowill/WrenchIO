@@ -1,14 +1,12 @@
 import { Alert, Anchor, Button, Divider, PasswordInput, Stack, TextInput } from "@mantine/core";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { api, ApiError } from "../../api/client";
 import { useAuth } from "../../app/auth";
 import { AuthCard } from "./AuthCard";
-
-type Providers = { sso: "google" | "microsoft" | null; ldap: boolean };
-const PROVIDER_NAMES = { google: "Google", microsoft: "Microsoft" };
+import { useProviders } from "./providers";
+import { SsoButton } from "./SsoButton";
 
 /** Only paths of this app, never another site. */
 const safePath = (path: string | null | undefined) => (path && /^\/(?![/\\])/.test(path) ? path : "/");
@@ -20,10 +18,7 @@ export default function SignIn() {
   const state = useLocation().state as { from?: string } | null;
   const from = safePath(state?.from ?? params.get("from"));
   const sso = params.get("sso");
-  const providers = useQuery({
-    queryKey: ["auth", "providers"],
-    queryFn: () => api.get<Providers>("auth/providers"),
-  });
+  const providers = useProviders();
   const ldap = !!providers.data?.ldap;
   const provider = ldap ? null : (providers.data?.sso ?? null);
   const [login, setLogin] = useState(params.get("email") ?? "");
@@ -57,22 +52,6 @@ export default function SignIn() {
     }
   };
 
-  const startSso = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const back = `${window.location.origin}/sign-in`;
-      const { url } = await api.post<{ url: string }>("auth/sign-in/social", {
-        provider,
-        callbackURL: `${back}?sso=done&from=${encodeURIComponent(from)}`,
-        errorCallbackURL: `${back}?sso=error`,
-      });
-      window.location.assign(url);
-    } catch (e) {
-      fail(e, t("ssoFailed"));
-    }
-  };
-
   return (
     <AuthCard title={t("common:appName")}>
       <form onSubmit={(e) => void submit(e)}>
@@ -103,9 +82,7 @@ export default function SignIn() {
           {provider && (
             <>
               <Divider label={t("or")} />
-              <Button variant="default" fullWidth disabled={busy} onClick={() => void startSso()}>
-                {t("continueWith", { provider: PROVIDER_NAMES[provider] })}
-              </Button>
+              <SsoButton provider={provider} from={from} onError={(e) => fail(e, t("ssoFailed"))} />
             </>
           )}
           {!ldap && (

@@ -51,7 +51,7 @@ interoperability keys.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. |
+| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. Empty also admits anyone the single sign-on provider signs in. |
 | `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `12` / `128` | Rules for new passwords. |
 | `PASSWORD_CHECK_COMMON` | `true` | Refuse well-known passwords. |
 | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | empty | Challenge on the public request portal. |
@@ -60,6 +60,12 @@ interoperability keys.
 
 Set the first three to turn it on. Register `<APP_URL>/api/auth/callback/<provider>` as the
 redirect address at the identity provider.
+
+While it is on, a new company is created only by signing in through the provider; signing up with a
+password only joins a company, through an invitation. It joins an existing password account only when
+that account's address is proven: by an invitation sent by mail or by a password reset. Where no mail
+can be sent, run `bun run auth:prove <email>` on the server (`bun server/prove-address.ts <email>` in
+the container) for an account you know belongs to that address. It keeps its password.
 
 | Variable | Meaning |
 |---|---|

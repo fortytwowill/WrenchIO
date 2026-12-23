@@ -287,7 +287,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect(await ssoAccountsOf(await authUserIdOf(member.id))).toBe(1);
     });
 
-    it("links an address once its activation link was used", async () => {
+    it("does not count an activation link as proof: a mail scanner can open it", async () => {
       const registered = await openSignUp("proven-mail");
       const authUserId = await authUserIdOf(registered.user.id);
       await expect(linkSso(authUserId)).rejects.toThrow();
@@ -297,7 +297,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect(activated.status).toBe(302);
       expect(activated.headers.get("location")).toContain("/account/login");
 
-      expect(await linkSso(authUserId)).toBeTruthy();
+      await expect(linkSso(authUserId)).rejects.toThrow();
     });
   });
 

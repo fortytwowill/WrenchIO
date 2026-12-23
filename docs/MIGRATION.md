@@ -77,6 +77,14 @@ refused:
   right.
 - Only people who may edit others set an hourly rate.
 - A request portal lists assets or locations only when it has that field open.
-- Single sign-on joins a password account only after its address was proven by mail.
+- Single sign-on joins a password account only after its address was proven by a mailed invitation or a
+  password reset. Password accounts that existed before this count as unproven until their owner resets
+  the password, and that first reset deletes their API keys. Without outgoing mail, run
+  `bun run auth:prove <email>` for each account instead.
+- With single sign-on, a new company is created only by signing in through the provider. An
+  installation that uses single sign-on needs no password sign-up for its first administrator.
+- Vendor and customer pick lists, and adding one to a record, follow "view" and "view other". Without
+  both, a person picks only those they created; those already on a record stay. Duplicating a record
+  that names others is refused until they are removed.
 
 What is left is in [SECURITY.md](../SECURITY.md#known-limits).

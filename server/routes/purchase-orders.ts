@@ -24,7 +24,7 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
+import { assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { canDelete, canEdit, canView, date, must, mustViewList, ref, requireClient, text } from "../services/inventory.ts";
 import {
@@ -77,8 +77,9 @@ const columns = (input: OrderBody) => ({
   ...(Object.fromEntries(strings.map((s) => [s, cleanText(input[s])])) as Record<StringField, string | null>),
 });
 
-async function checkRefs(input: OrderBody): Promise<void> {
+async function checkRefs(input: OrderBody, currentVendor: number | null = null): Promise<void> {
   await assertRefs(vendor, "vendor", input.vendor);
+  await assertPickable(vendor, input.vendor, [currentVendor]);
   if (!input.category) return;
   const [found] = await db
     .select({ id: purchaseOrderCategory.id })
@@ -271,7 +272,7 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
   const input = body(req, orderBody);
   const existing = await findOwned(purchaseOrder, id);
   must(canEdit(ENTITY, existing.createdBy));
-  await checkRefs(input);
+  await checkRefs(input, existing.vendorId);
   await db
     .update(purchaseOrder)
     .set({ ...columns(input), ...updatedByActor() })

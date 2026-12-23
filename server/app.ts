@@ -20,8 +20,8 @@ interface RouteModule {
   publicRouter?: Router;
 }
 
-function rateLimitActor(req: Request, _res: Response, next: NextFunction): void {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !tryConsume("authenticated", `user:${req.actor!.id}`)) {
+async function rateLimitActor(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume("authenticated", `user:${req.actor!.id}`))) {
     throw new HttpError(429, "errors.tooManyRequests");
   }
   next();

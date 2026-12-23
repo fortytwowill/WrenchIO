@@ -31,6 +31,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
       : { key: -1, type: ACTIONS.workOrder[0]!, value: null, second: null },
   );
   const nextKey = useRef(conditions.length);
+  const vendors = [workflow?.action, ...(workflow?.secondaryConditions ?? [])].flatMap((p) => (p?.vendor ? [p.vendor as { id: number; companyName?: string }] : []));
   const options = (values: string[], labels: string) => values.map((value) => ({ value, label: t(`${labels}.${value}`) }));
   const patch = (key: number, next: Partial<Draft>) =>
     setConditions((all) => all.map((c) => (c.key === key ? { ...c, ...next } : c)));
@@ -92,7 +93,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
                 <Trash2 aria-hidden size={18} />
               </ActionIcon>
             </Group>
-            <RuleValue draft={condition} group={group} onChange={(next) => patch(condition.key, next)} />
+            <RuleValue draft={condition} group={group} known={vendors} onChange={(next) => patch(condition.key, next)} />
           </Stack>
         </Fieldset>
       ))}
@@ -115,7 +116,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
             value={action.type}
             onChange={(v) => setAction({ key: -1, type: v!, value: null, second: null })}
           />
-          <RuleValue draft={action} group={group} onChange={(next) => setAction((a) => ({ ...a, ...next }))} />
+          <RuleValue draft={action} group={group} known={vendors} onChange={(next) => setAction((a) => ({ ...a, ...next }))} />
         </Stack>
       </Fieldset>
     </FormModal>

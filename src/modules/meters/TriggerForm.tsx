@@ -125,7 +125,7 @@ export function TriggerFormModal({
       <EntitySelect kind="user" label={t("triggers.primaryUser")} value={form.primaryUser} onChange={(v) => set("primaryUser", v)} />
       <EntitySelect kind="team" label={t("triggers.team")} value={form.team} onChange={(v) => set("team", v)} />
       <EntityMultiSelect kind="user" label={t("triggers.assignedTo")} value={form.assignedTo} onChange={(v) => set("assignedTo", v)} />
-      <EntityMultiSelect kind="customer" label={t("triggers.customers")} value={form.customers} onChange={(v) => set("customers", v)} />
+      <EntityMultiSelect kind="customer" known={record?.customers} label={t("triggers.customers")} value={form.customers} onChange={(v) => set("customers", v)} />
       <Switch
         label={t("triggers.requiredSignature")}
         checked={form.requiredSignature}

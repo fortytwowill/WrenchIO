@@ -263,7 +263,7 @@ async function applyAttachments(
 const sameIds = (a: { id: number }[] | null | undefined, b: number[]) =>
   !!a && a.length === b.length && a.every((item) => b.includes(item.id));
 
-async function linkIds(id: number, tx: Tx) {
+async function linkIds(id: number, tx: Tx | typeof db) {
   const assigned = await tx.select().from(workOrderAssignedTo).where(eq(workOrderAssignedTo.workOrderId, id));
   const customers = await tx.select().from(workOrderCustomers).where(eq(workOrderCustomers.workOrderId, id));
   return { assigned: assigned.map((r) => r.assignedToId), customers: customers.map((r) => r.customersId) };
@@ -283,7 +283,7 @@ export async function patchWorkOrder(
   if (attachmentsOnly && !present.image && !present.files) throw badRequest("workOrders.attachmentsRequired");
   if (!attachmentsOnly) {
     if (!patch.title) throw badRequest("errors.invalidField", { field: "title" });
-    await assertWorkOrderRefs(patch);
+    await assertWorkOrderRefs(patch, (await linkIds(id, db)).customers);
   }
   const outcome = await db.transaction(async (tx) => {
     const before = await lockWorkOrder(id, tx);

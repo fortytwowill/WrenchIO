@@ -14,7 +14,7 @@ import {
 } from "../db/index.ts";
 import { createSignIn } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
-import { config } from "../config.ts";
+import { config, ssoProviderId } from "../config.ts";
 import { actorOrNull } from "../lib/context.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { sendMail } from "../lib/emails.ts";
@@ -149,8 +149,11 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   };
 
   const admins = allowedAdmins();
-  if (roleId == null && admins.length && !admins.includes(email)) throw new HttpError(406, "accounts.signupByInvitationOnly");
   const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(appUrl);
+  // Single sign-on joins accounts by address, so beside it companies are only opened through the provider:
+  // a password set by whoever typed the address first must not be waiting for its owner.
+  const closed = ssoProviderId() !== undefined || (admins.length > 0 && !admins.includes(email));
+  if (roleId == null && closed) throw new HttpError(406, "accounts.signupByInvitationOnly");
   if (confirmByMail && !config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const mailToken = confirmByMail ? crypto.randomUUID() : null;
 

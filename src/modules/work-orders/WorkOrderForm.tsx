@@ -192,6 +192,7 @@ export function WorkOrderForm({
         <EntityMultiSelect
           kind="customer"
           label={t("fields.customers")}
+          known={(record ?? template)?.customers}
           value={form.customers}
           onChange={(v) => set("customers", v)}
         />

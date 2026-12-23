@@ -1,6 +1,6 @@
 import { and, eq, getTableColumns, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { db, file, type Tx } from "../db/index.ts";
+import { type customer, db, file, type Tx, type vendor } from "../db/index.ts";
 import { actor } from "./context.ts";
 import { badRequest, forbidden, notFound } from "./errors.ts";
 import { can } from "./permissions.ts";
@@ -56,6 +56,34 @@ export async function assertRefs(
   if ("companyId" in columns) where.push(inArray(columns.companyId!, [actor().companyId, ...actor().childCompanyIds]));
   const found = await tx.select({ id: table.id }).from(table as PgTable & { id: PgColumn }).where(and(...where));
   if (found.length !== ids.length) throw badRequest("errors.invalidReference", { field });
+}
+
+/**
+ * The vendors or customers the actor may pick and name: all with both "view" and "view other", else
+ * the ones they created. `undefined` means no restriction.
+ */
+export const pickScope = (createdBy: PgColumn): SQL | undefined =>
+  actor().role.type !== "ROLE_CLIENT" || (can("view", "VENDORS_AND_CUSTOMERS") && can("viewOther", "VENDORS_AND_CUSTOMERS"))
+    ? undefined
+    : eq(createdBy, actor().id);
+
+/**
+ * A reply carries the name of every linked vendor and customer, so a newly linked one must be one the
+ * actor may pick. Those already on the record (`current`) may stay. Call after `assertRefs`.
+ */
+export async function assertPickable(
+  table: typeof vendor | typeof customer,
+  refs: Ref | Ref[],
+  current: (number | null)[] = [],
+  tx: Tx | typeof db = db,
+): Promise<void> {
+  const mine = pickScope(table.createdBy);
+  if (!mine) return;
+  const kept = new Set(current);
+  const added = [...new Set((Array.isArray(refs) ? refs : [refs]).map(refId).filter((id) => id !== null && !kept.has(id)))] as number[];
+  if (!added.length) return;
+  const found = await tx.select({ id: table.id }).from(table).where(and(inArray(table.id, added), mine));
+  if (found.length !== added.length) throw forbidden("errors.notPickable");
 }
 
 /**

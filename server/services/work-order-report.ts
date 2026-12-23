@@ -19,6 +19,7 @@ import {
   taskBase,
   team,
   workOrderCategory,
+  workOrderCustomers,
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
@@ -27,7 +28,8 @@ import { byIds } from "../lib/dto.ts";
 import { enumName, Priority, RelationTypeInternal, StatusStatus } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
 import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
-import { assertRefs } from "../lib/tenant.ts";
+import { assertPickable, assertRefs } from "../lib/tenant.ts";
+import { linked } from "./links.ts";
 import { customFieldValuesByOwner } from "./custom-fields.ts";
 import { laborsOfWorkOrder } from "./labors.ts";
 import { workOrderPartQuantities } from "./parts.ts";
@@ -396,6 +398,8 @@ export async function sendReport(
   const me = actor();
   const wo = await editableWorkOrder(id);
   await assertRefs(customer, "customers", customerIds);
+  const onOrder = (await linked({ table: workOrderCustomers, owner: "workOrderId", ref: "customersId" }, [id])).get(id);
+  await assertPickable(customer, customerIds, onOrder);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
   const pdf = await pdfmake.createPdf(await reportDefinition(wo, config)).getBuffer();

@@ -36,6 +36,22 @@ export interface TestServer {
   stop: () => Promise<void>;
 }
 
+/**
+ * Runs a public sign-up as before single sign-on was turned on: beside it, the server opens no company
+ * for a password.
+ */
+export async function beforeSso<T>(signUp: () => Promise<T>): Promise<T> {
+  // Dynamic: the configuration reads the environment startServer() sets.
+  const { config } = await import("../../server/config.ts");
+  const before = config.OAUTH2_CLIENT_ID;
+  config.OAUTH2_CLIENT_ID = undefined;
+  try {
+    return await signUp();
+  } finally {
+    config.OAUTH2_CLIENT_ID = before;
+  }
+}
+
 /** Starts the app. `env` overrides settings for this file. */
 export async function startServer(env: Record<string, string> = {}): Promise<TestServer> {
   const admin = postgres(TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
@@ -126,16 +142,18 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
     signUp: async (label) => {
       const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
       const signedIn = client();
-      const made = await signedIn.post<{ user: { id: number; companyId: number; companySettingsId: number } }>("/auth/signup", {
-        email,
-        password: PASSWORD,
-        firstName: label,
-        lastName: "Admin",
-        phone: "5550100",
-        companyName: `${label} Inc`,
-        employeesCount: 3,
-        language: "EN",
-      });
+      const made = await beforeSso(() =>
+        signedIn.post<{ user: { id: number; companyId: number; companySettingsId: number } }>("/auth/signup", {
+          email,
+          password: PASSWORD,
+          firstName: label,
+          lastName: "Admin",
+          phone: "5550100",
+          companyName: `${label} Inc`,
+          employeesCount: 3,
+          language: "EN",
+        }),
+      );
       if (made.status !== 200 || !made.body.user) throw new Error(`sign-up failed: ${made.status} ${JSON.stringify(made.body)}`);
       return { client: signedIn, email, user: made.body.user };
     },

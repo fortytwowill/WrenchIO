@@ -24,6 +24,7 @@ import { searchCriteria, searchPage } from "../lib/search.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
+import { linked } from "../services/links.ts";
 import { assertBaseRefs, baseColumns, type BaseInput, baseShape, date, idsOf } from "../services/planning-base.ts";
 import { assertViewPm, createWorkOrderFromPm, listedCompanies, pmListScope, pmSearchFields, pmShows, timeZonesOf } from "../services/preventive-maintenances.ts";
 import { armSchedule, rescheduleSchedule } from "../services/schedules.ts";
@@ -155,7 +156,8 @@ router.patch("/preventive-maintenances/:id", requireClient, async (req, res) => 
   const row = await findOwned(pm, intParam(req));
   assertCanEdit("PREVENTIVE_MAINTENANCES", row.createdBy);
   const input = body(req, patchSchema);
-  await assertBaseRefs(input);
+  const held = { table: preventiveMaintenanceCustomers, owner: "preventiveMaintenanceId", ref: "customersId" };
+  await assertBaseRefs(input, (await linked(held, [row.id])).get(row.id));
   await db.transaction(async (tx) => {
     const columns = baseColumns(input);
     await tx.update(pm).set({ ...columns, title: columns.title!, name: cleanText(input.name ?? null), ...updatedByActor() }).where(eq(pm.id, row.id));

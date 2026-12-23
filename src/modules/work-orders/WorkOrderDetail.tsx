@@ -198,7 +198,7 @@ export default function WorkOrderDetail() {
       {dialog === "duplicate" && <WorkOrderForm template={w} onClose={close} />}
       {dialog === "tasks" && <TaskEditModal path={`tasks/work-order/${w.id}`} onClose={close} />}
       {dialog === "report" && <DownloadReport woId={w.id} fileName={`${w.customId || w.id}.pdf`} onClose={close} />}
-      {dialog === "send" && <SendReport woId={w.id} customerIds={w.customers.map((c) => c.id)} onClose={close} />}
+      {dialog === "send" && <SendReport woId={w.id} linked={w.customers} onClose={close} />}
     </Stack>
   );
 }

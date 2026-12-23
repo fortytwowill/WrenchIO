@@ -245,6 +245,7 @@ export default function AssetDetail() {
         <AssetFormModal
           title={t("duplicateAsset")}
           // Barcodes are unique, so the copy starts without one.
+          source={a}
           defaults={{ ...toAssetForm(a), name: t("copyName", { name: a.name }), barCode: "" }}
           onClose={() => setDuplicating(false)}
         />
