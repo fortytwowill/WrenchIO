@@ -7,6 +7,7 @@ import { hashPassword } from "../auth/password.ts";
 import type { UserRow } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
+import { resetLogin, tryLogin } from "../lib/rate-limit.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 import { insertPerson } from "./signup.ts";
@@ -117,36 +118,50 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
 }
 
 const byLdapName = async (username: string): Promise<UserRow | undefined> => {
-  const [found] = await db.select().from(ownUser).where(and(eq(ownUser.ssoProvider, "LDAP"), eq(ownUser.ssoProviderId, username)));
+  const [found] = await db
+    .select()
+    .from(ownUser)
+    .where(and(eq(ownUser.ssoProvider, "LDAP"), eq(sql`lower(${ownUser.ssoProviderId})`, username.toLowerCase())));
   return found;
 };
 
 /** Checks a directory password and returns the person to sign in, creating them the first time. */
-export async function ldapAuthenticate(input: string, password: string): Promise<string> {
+export async function ldapAuthenticate(input: string, password: string, address: string): Promise<string> {
   if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
   if (!ORG_ADMIN) throw new HttpError(500, "accounts.ldapNoOrgAdmin");
   // An empty password is an anonymous bind, which directories accept for any DN.
   if (!password) throw new HttpError(403, "accounts.invalidCredentials");
 
-  let person: UserRow | undefined;
+  let byEmail: UserRow | undefined;
   if (input.includes("@")) {
-    const [byEmail] = await db.select().from(ownUser).where(eq(sql`lower(${ownUser.email})`, input.toLowerCase()));
-    if (byEmail?.ssoProvider === "LDAP") person = byEmail;
+    const [found] = await db.select().from(ownUser).where(eq(sql`lower(${ownUser.email})`, input.toLowerCase()));
+    if (found?.ssoProvider === "LDAP") byEmail = found;
   }
-  const username = person?.ssoProviderId ?? input;
+  // Set when the typed address finds nothing and the name kept for its owner does.
+  let person: UserRow | undefined;
   const entry = await withDirectory(async (client) => {
-    const matches = await search(client, userFilter(username));
+    let matches = await search(client, userFilter(input));
+    if (!matches.length && byEmail?.ssoProviderId) {
+      person = byEmail;
+      matches = await search(client, userFilter(byEmail.ssoProviderId));
+    }
     if (matches.length !== 1) return null;
+    // Counted on the entry found, not the typed text: a directory reads many spellings as one name.
+    const attempts = `ldap:${matches[0]!.dn.toLowerCase()}`;
+    if (!(await tryLogin(attempts, address))) throw new HttpError(429, "errors.tooManyRequests");
     try {
       await client.bind(matches[0]!.dn, password);
     } catch {
       return null;
     }
+    await resetLogin(attempts, address);
     return matches[0]!;
   });
   if (!entry) throw new HttpError(403, "accounts.invalidCredentials");
 
-  person ??= await byLdapName(username);
+  // The directory's own spelling, so every spelling typed is one person here too.
+  const name = attribute(entry, USERNAME);
+  person ??= (name ? await byLdapName(name) : undefined) ?? (await byLdapName(input));
   let id: number;
   if (person) {
     id = person.id;
@@ -154,7 +169,9 @@ export async function ldapAuthenticate(input: string, password: string): Promise
   } else {
     const companyId = await ldapCompanyId();
     if (!companyId) throw new HttpError(500, "accounts.ldapNoCompany");
-    id = await createLdapPerson(username, entry, companyId);
+    // With neither, two spellings of the typed text would open two accounts.
+    if (!name && !attribute(entry, config.LDAP_EMAIL_ATTRIBUTE)) throw new HttpError(500, "accounts.ldapNoName");
+    id = await createLdapPerson(name ?? input, entry, companyId);
   }
   const [signIn] = await db.select({ authUserId: ownUser.authUserId }).from(ownUser).where(eq(ownUser.id, id));
   if (!signIn?.authUserId) throw new HttpError(403, "errors.accountDisabled");

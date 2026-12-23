@@ -51,7 +51,7 @@ interoperability keys.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. Empty also admits anyone the single sign-on provider signs in. |
+| `ALLOWED_ORGANIZATION_ADMINS` | anyone | E-mail addresses allowed to create a company, comma separated. Empty also admits single sign-on users, one company per e-mail domain; a listed address is not held to that. |
 | `PASSWORD_MIN_LENGTH` / `PASSWORD_MAX_LENGTH` | `12` / `128` | Rules for new passwords. |
 | `PASSWORD_CHECK_COMMON` | `true` | Refuse well-known passwords. |
 | `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY` | empty | Challenge on the public request portal. |
@@ -76,7 +76,7 @@ the container) for an account you know belongs to that address. It keeps its pas
 For Microsoft use your own tenant:
 `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`. The shared
 `common` endpoint is refused. A provider other than Google or Microsoft must send `email_verified`
-for a person to sign in to an account that already exists.
+for a person to sign in: to open a company the first time, or to join an account that already exists.
 
 ## LDAP
 

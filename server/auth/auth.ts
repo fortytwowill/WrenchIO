@@ -3,18 +3,19 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { config, isProduction, ssoProviderId, trustedOrigins } from "../config.ts";
-import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
-import { account, apiKey, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
+import { config, isProduction, ssoProviderId, trustedOrigins, trustedSsoProviders } from "../config.ts";
+import { addressKey } from "../lib/client-ip.ts";
+import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
+import { account, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { mirrorPassword } from "./credentials.ts";
+import { claimAccount, credentialHash, mirrorPassword, resetDeletesKeys } from "./credentials.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
 
 const oauthProvider = ssoProviderId();
@@ -28,12 +29,17 @@ if (oauthProvider && (!discoveryUrl || (oauthProvider === "microsoft" && /\/(com
     "OAUTH2_DISCOVERY_URL is required. For Microsoft: https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration",
   );
 }
-// Google and a single Microsoft tenant own the addresses they send; any other provider must say it verified one.
-const trustedProviders = oauthProvider === "google" || oauthProvider === "microsoft" ? [oauthProvider] : [];
+const trustedProviders = trustedSsoProviders();
 
 const accountKey = (email: unknown): string => String(email ?? "").trim().toLowerCase();
+/** The password hash of each sign-in in progress, as it was before the password was checked. */
+const hashAtStart = new WeakMap<Request, string | undefined>();
+async function hashFor(email: string): Promise<string | undefined> {
+  const [found] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+  return found && credentialHash(found.id);
+}
 /** `clientIp` has replaced this header with the address Express resolved. */
-const clientAddress = (request: Request) => request.headers.get("x-forwarded-for") ?? "unknown";
+const clientAddress = (request: Request) => addressKey(request.headers.get("x-forwarded-for") ?? undefined);
 
 /** Signs in someone the server has already authenticated (sign-up, LDAP, account switch). Not reachable over HTTP. */
 const serverSessions = {
@@ -85,15 +91,14 @@ export const auth = betterAuth({
         .innerJoin(role, eq(role.id, ownUser.roleId))
         .where(eq(ownUser.authUserId, who.id));
       // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
-      if (person?.enabled && person.roleType !== RoleType.indexOf("ROLE_SUPER_ADMIN")) await sendPasswordReset(who.email, url);
+      if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
+      // Say so in the mail when using the link will delete API keys (see onPasswordReset).
+      await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
     },
     onPasswordReset: async ({ user: who }) => {
       await mirrorPassword(who.id);
-      // The reset link was mailed, so its user owns the address. Keys made before that may be a squatter's.
-      if (who.emailVerified) return;
-      await db.update(user).set({ emailVerified: true }).where(eq(user.id, who.id));
-      const owners = db.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, who.id));
-      await db.delete(apiKey).where(inArray(apiKey.userId, owners));
+      // The reset link was mailed, so its user owns the address.
+      await claimAccount(who.id, { deleteKeys: true });
     },
     password: {
       hash: (password) => Bun.password.hash(password),
@@ -131,23 +136,36 @@ export const auth = betterAuth({
       if (ctx.request && (ctx.path === "/sign-in/email" || ctx.path === "/request-password-reset")) {
         const email = accountKey(ctx.body?.email);
         const allowed =
-          ctx.path === "/sign-in/email" ? await tryLogin(email, clientAddress(ctx.request)) : await tryConsume("resetPassword", email);
+          ctx.path === "/sign-in/email" ? await tryLogin(email, clientAddress(ctx.request)) : await tryReset(email, clientAddress(ctx.request));
         if (!allowed) {
           throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many attempts. Please try again later." });
         }
+        if (ctx.path === "/sign-in/email") hashAtStart.set(ctx.request, await hashFor(email));
       }
-      if (ctx.path !== "/reset-password" && ctx.path !== "/change-password") return;
+      if (ctx.path !== "/reset-password") return;
       const problem = passwordProblem(String(ctx.body?.newPassword ?? ""));
       if (problem) {
         const locale = localeFromTag(ctx.headers?.get("x-locale") || ctx.headers?.get("accept-language"));
         throw new APIError("BAD_REQUEST", { code: "WEAK_PASSWORD", message: t(locale, problem.key, problem.params) });
       }
-      // A new password always ends the other sessions.
-      if (ctx.path === "/change-password") return { context: { body: { ...ctx.body, revokeOtherSessions: true } } };
     }),
     after: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession && ctx.request) {
+      const made = ctx.context.newSession;
+      if (!made || !ctx.request) return;
+      // A reset that finished while this sign-in was being checked has already ended the other sessions.
+      // What it replaced or removed must not open one more.
+      if (ctx.path === "/sign-in/email") {
+        if ((await credentialHash(made.user.id)) !== hashAtStart.get(ctx.request)) {
+          await ctx.context.internalAdapter.deleteSession(made.session.token);
+          throw new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+        }
         await resetLogin(accountKey(ctx.body?.email), clientAddress(ctx.request));
+      } else if (oauthProvider && ctx.path.startsWith("/callback/")) {
+        const [link] = await db
+          .select({ id: account.id })
+          .from(account)
+          .where(and(eq(account.userId, made.user.id), eq(account.providerId, oauthProvider)));
+        if (!link) await ctx.context.internalAdapter.deleteSession(made.session.token);
       }
     }),
   },
@@ -156,10 +174,18 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (next) => {
+          // An account opened for an unchecked address would keep its creator's sign-in after the owner arrives.
+          if (!trustedProviders.length && !next.emailVerified) {
+            throw new APIError("FORBIDDEN", { code: "EMAIL_NOT_VERIFIED", message: "Your sign-in provider has not verified this e-mail address." });
+          }
           const admins = allowedAdmins();
-          if ((admins.length && !admins.includes(next.email.toLowerCase())) || (await domainUsesSso(next.email))) {
+          // A listed address opens its company even when others on its domain already did.
+          const listed = admins.includes(next.email.toLowerCase());
+          if (!listed && (admins.length || (await domainUsesSso(next.email)))) {
             throw new APIError("FORBIDDEN", { code: "INVITATION_REQUIRED", message: "You must be invited to your organization." });
           }
+          // Checked above, or sent by a provider that owns it.
+          return { data: { ...next, emailVerified: true } };
         },
         after: async (made) => {
           if (oauthProvider) await provisionSsoPerson(made, oauthProvider);

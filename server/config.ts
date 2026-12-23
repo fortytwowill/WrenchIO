@@ -91,6 +91,11 @@ export const ssoProviderId = (): string | undefined =>
   config.OAUTH2_CLIENT_ID && config.OAUTH2_CLIENT_SECRET && config.OAUTH2_PROVIDER
     ? config.OAUTH2_PROVIDER.toLowerCase()
     : undefined;
+/** Google and a single Microsoft tenant own the addresses they send; any other provider must say it verified one. */
+export const trustedSsoProviders = (): string[] => {
+  const id = ssoProviderId();
+  return id === "google" || id === "microsoft" ? [id] : [];
+};
 export const isProduction = config.NODE_ENV === "production";
 export const trustedOrigins = [
   config.APP_URL,

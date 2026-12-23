@@ -7,7 +7,14 @@ import { proveAddress } from "./auth/credentials.ts";
 import { sql } from "./db/index.ts";
 
 const email = process.argv[2] ?? "";
-const proven = email !== "" && (await proveAddress(email));
-console.log(proven ? `Proven: ${email}` : email === "" ? "Usage: bun run auth:prove <email>" : `No account for ${email}`);
-if (!proven) process.exitCode = 1;
+const result = email === "" ? "usage" : await proveAddress(email);
+console.log(
+  {
+    proven: `Proven: ${email}`,
+    usage: "Usage: bun run auth:prove <email>",
+    unknown: `No account for ${email}`,
+    "provider-only": `Unchanged: ${email} has no password and signs in only through the provider, which proving it would end.`,
+  }[result],
+);
+if (result !== "proven") process.exitCode = 1;
 await sql.end();

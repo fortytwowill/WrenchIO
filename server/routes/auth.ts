@@ -5,7 +5,7 @@ import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { auth } from "../auth/auth.ts";
-import { deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -15,7 +15,8 @@ import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { resetLogin, tryConsume, tryLogin } from "../lib/rate-limit.ts";
+import { addressKey } from "../lib/client-ip.ts";
+import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -73,16 +74,22 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
 publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   const key = input.username.toLowerCase();
-  const address = req.ip ?? "unknown";
+  const address = addressKey(req.ip);
   if (!(await tryLogin(key, address))) throw new HttpError(429, "errors.tooManyRequests");
   const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
     const [person] = await db.select().from(ownUser).where(eq(ownUser.id, local.id));
-    if (!person || !(await verifyPassword(input.password, person.password))) throw new HttpError(403, "accounts.invalidCredentials");
+    const held = person?.authUserId ? await credentialHash(person.authUserId) : undefined;
+    if (!person || !(await verifyPassword(input.password, held ?? person.password))) throw new HttpError(403, "accounts.invalidCredentials");
     await startSession(req, res, person.authUserId);
+    // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
+    if (held !== (await credentialHash(person.authUserId!))) {
+      await endSessions(person);
+      throw new HttpError(403, "accounts.invalidCredentials");
+    }
   } else {
-    await startSession(req, res, await ldapAuthenticate(input.username, input.password));
+    await startSession(req, res, await ldapAuthenticate(input.username, input.password, address));
   }
   await resetLogin(key, address);
   res.json(ok());
@@ -127,7 +134,7 @@ async function emailParam(req: Request): Promise<string> {
 
 async function requestReset(req: Request, res: Response): Promise<void> {
   const email = await emailParam(req);
-  if (!(await tryConsume("resetPassword", email))) throw new HttpError(429, "errors.tooManyRequests");
+  if (!(await tryReset(email, addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   // The reply is the same whether or not the address exists.
   await auth.api
@@ -148,8 +155,12 @@ router.post("/auth/updatepwd", async (req, res) => {
   const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }));
   assertValidPassword(input.newPassword);
   const person = actor().user;
-  if (!(await verifyPassword(input.oldPassword, person.password))) throw new HttpError(406, "accounts.invalidCredentials");
-  await setPassword(person, await hashPassword(input.newPassword));
+  await db.transaction(async (tx) => {
+    // Checked against what sign-in reads now, and locked: a password reset finishing meanwhile is not overwritten.
+    const current = (person.authUserId && (await credentialHash(person.authUserId, tx, true))) || person.password;
+    if (!(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
+    await setPassword(person, await hashPassword(input.newPassword), tx);
+  });
   // Every session ended above; this browser gets a new one.
   if (!req.get("x-api-key")) await startSession(req, res, person.authUserId);
   res.json(ok());

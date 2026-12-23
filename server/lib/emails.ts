@@ -75,6 +75,6 @@ export async function sendMail(mail: Mail): Promise<void> {
   }
 }
 
-export async function sendPasswordReset(email: string, url: string): Promise<void> {
-  await sendMail({ to: [email], subjectKey: "email.resetSubject", template: "reset-password", params: { url }, locale: "en-CA" });
+export async function sendPasswordReset(email: string, url: string, deletesKeys = false): Promise<void> {
+  await sendMail({ to: [email], subjectKey: "email.resetSubject", template: "reset-password", params: { url, deletesKeys }, locale: "en-CA" });
 }

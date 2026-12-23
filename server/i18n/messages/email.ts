@@ -40,6 +40,8 @@ export default {
     resetPwdHeader: "New {{brand}} password",
     resetPwdMessage:
       "We received a request to reset your password. Click the button below to choose a new one.<br><br>If you did not ask for this, you can ignore this message.",
+    resetPwdKeysMessage:
+      "We received a request to reset your password. Click the button below to choose a new one.<br><br><b>Choosing a new password also deletes your API keys.</b> Anything that uses them stops working until you create new ones.<br><br>If you did not ask for this, you can ignore this message.",
     confirmReset: "Confirm reset",
     deletedWorkOrder: "Deleted work order",
     deletedWorkOrderMessage: "{{deleter}} just deleted work order \"{{workOrderTitle}}\"",
@@ -128,6 +130,8 @@ export default {
     resetPwdHeader: "Nouveau mot de passe {{brand}}",
     resetPwdMessage:
       "Nous avons reçu une demande de réinitialisation de votre mot de passe. Cliquez sur le bouton ci-dessous pour en choisir un nouveau.<br><br>Si vous n'avez rien demandé, ignorez ce courriel.",
+    resetPwdKeysMessage:
+      "Nous avons reçu une demande de réinitialisation de votre mot de passe. Cliquez sur le bouton ci-dessous pour en choisir un nouveau.<br><br><b>Choisir un nouveau mot de passe supprime aussi vos clés d'API.</b> Tout ce qui les utilise cessera de fonctionner jusqu'à ce que vous en créiez de nouvelles.<br><br>Si vous n'avez rien demandé, ignorez ce courriel.",
     confirmReset: "Confirmer la réinitialisation",
     deletedWorkOrder: "Bon de travail supprimé",
     deletedWorkOrderMessage: "{{deleter}} vient de supprimer le bon de travail « {{workOrderTitle}} »",
@@ -216,6 +220,8 @@ export default {
     resetPwdHeader: "Nueva contraseña de {{brand}}",
     resetPwdMessage:
       "Recibimos una solicitud para restablecer tu contraseña. Haz clic en el botón de abajo para elegir una nueva.<br><br>Si no lo pediste, ignora este mensaje.",
+    resetPwdKeysMessage:
+      "Recibimos una solicitud para restablecer tu contraseña. Haz clic en el botón de abajo para elegir una nueva.<br><br><b>Al elegir una nueva contraseña también se eliminan tus claves de API.</b> Todo lo que las use dejará de funcionar hasta que crees otras.<br><br>Si no lo pediste, ignora este mensaje.",
     confirmReset: "Confirmar restablecimiento",
     deletedWorkOrder: "Orden de trabajo eliminada",
     deletedWorkOrderMessage: "{{deleter}} eliminó la orden de trabajo \"{{workOrderTitle}}\"",

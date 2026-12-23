@@ -133,8 +133,8 @@ async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult
     imported.set(values.name, id);
     if (row.has("assignedToEmails")) await link(tx, tAssetUserAssociations, tAssetUserAssociations.idAsset, id, await usersByEmail(tx, row.list("assignedToEmails")), (idUser) => ({ idAsset: id, idUser }));
     if (row.has("teamsNames")) await link(tx, tAssetTeamAssociations, tAssetTeamAssociations.idAsset, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idAsset: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tAssetCustomerAssociations, tAssetCustomerAssociations.idAsset, id, await customersByName(tx, row.list("customersNames")), (idCustomer) => ({ idAsset: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tAssetVendorAssociations, tAssetVendorAssociations.idAsset, id, await vendorsByName(tx, row.list("vendorsNames")), (idVendor) => ({ idAsset: id, idVendor }));
+    if (row.has("customersNames")) await link(tx, tAssetCustomerAssociations, tAssetCustomerAssociations.idAsset, id, await customersByName(tx, row.list("customersNames"), [tAssetCustomerAssociations.idAsset, tAssetCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idAsset: id, idCustomer }));
+    if (row.has("vendorsNames")) await link(tx, tAssetVendorAssociations, tAssetVendorAssociations.idAsset, id, await vendorsByName(tx, row.list("vendorsNames"), [tAssetVendorAssociations.idAsset, tAssetVendorAssociations.idVendor, id]), (idVendor) => ({ idAsset: id, idVendor }));
     if (row.has("partsNames")) await link(tx, tAssetPartAssociations, tAssetPartAssociations.idAsset, id, await partsByName(tx, row.list("partsNames")), (idPart) => ({ idAsset: id, idPart }));
     await mergeCustomFields(tx, "ASSET", "assetId", id, custom.get(row)!, !!current);
   }
@@ -167,8 +167,8 @@ async function importLocations({ tx, rows, custom }: Context): Promise<ImportRes
     imported.set(values.name, id);
     if (row.has("workersEmails")) await link(tx, tLocationUserAssociations, tLocationUserAssociations.idLocation, id, await usersByEmail(tx, row.list("workersEmails")), (idUser) => ({ idLocation: id, idUser }));
     if (row.has("teamsNames")) await link(tx, tLocationTeamAssociations, tLocationTeamAssociations.idLocation, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idLocation: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tLocationCustomerAssociations, tLocationCustomerAssociations.idLocation, id, await customersByName(tx, row.list("customersNames")), (idCustomer) => ({ idLocation: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tLocationVendorAssociations, tLocationVendorAssociations.idLocation, id, await vendorsByName(tx, row.list("vendorsNames")), (idVendor) => ({ idLocation: id, idVendor }));
+    if (row.has("customersNames")) await link(tx, tLocationCustomerAssociations, tLocationCustomerAssociations.idLocation, id, await customersByName(tx, row.list("customersNames"), [tLocationCustomerAssociations.idLocation, tLocationCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idLocation: id, idCustomer }));
+    if (row.has("vendorsNames")) await link(tx, tLocationVendorAssociations, tLocationVendorAssociations.idLocation, id, await vendorsByName(tx, row.list("vendorsNames"), [tLocationVendorAssociations.idLocation, tLocationVendorAssociations.idVendor, id]), (idVendor) => ({ idLocation: id, idVendor }));
     await mergeCustomFields(tx, "LOCATION", "locationId", id, custom.get(row)!, !!current);
   }
   return result;
@@ -240,8 +240,8 @@ async function importParts({ tx, rows, custom }: Context): Promise<ImportResult>
     result[current ? "updated" : "created"]++;
     if (row.has("assignedToEmails")) await link(tx, tPartUserAssociations, tPartUserAssociations.idPart, id, await usersByEmail(tx, row.list("assignedToEmails")), (idUser) => ({ idPart: id, idUser }));
     if (row.has("teamsNames")) await link(tx, tPartTeamAssociations, tPartTeamAssociations.idPart, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idPart: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tPartCustomerAssociations, tPartCustomerAssociations.idPart, id, await customersByName(tx, row.list("customersNames")), (idCustomer) => ({ idPart: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tPartVendorAssociations, tPartVendorAssociations.idPart, id, await vendorsByName(tx, row.list("vendorsNames")), (idVendor) => ({ idPart: id, idVendor }));
+    if (row.has("customersNames")) await link(tx, tPartCustomerAssociations, tPartCustomerAssociations.idPart, id, await customersByName(tx, row.list("customersNames"), [tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idPart: id, idCustomer }));
+    if (row.has("vendorsNames")) await link(tx, tPartVendorAssociations, tPartVendorAssociations.idPart, id, await vendorsByName(tx, row.list("vendorsNames"), [tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor, id]), (idVendor) => ({ idPart: id, idVendor }));
     await mergeCustomFields(tx, "PART", "partId", id, custom.get(row)!, !!current);
   }
   return result;

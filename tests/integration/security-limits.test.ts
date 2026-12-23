@@ -36,6 +36,39 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect((await beforeSso(() => boss.post("/auth/signup", { ...company, email: listed }))).status).toBe(200);
   });
 
+  it("counts an IPv6 /64 as one client, and reset mail per account and address", async () => {
+    const { addressKey } = await import("../../server/lib/client-ip.ts");
+    expect(addressKey("2001:db8:1:2:aaaa::1")).toBe(addressKey("2001:0db8:0001:0002::ffff"));
+    expect(addressKey("2001:db8:1:3::1")).not.toBe(addressKey("2001:db8:1:2::1"));
+    expect(addressKey("::ffff:198.51.100.7")).toBe("198.51.100.7");
+    expect(addressKey("::1")).toBe("0:0:0:0::/64");
+
+    const { tryReset } = await import("../../server/lib/rate-limit.ts");
+    const account = `reset-${run}@example.test`;
+    for (let i = 0; i < 3; i++) expect(await tryReset(account, "198.51.100.1")).toBe(true);
+    expect(await tryReset(account, "198.51.100.1")).toBe(false);
+    // Another address, the owner's, is not used up.
+    expect(await tryReset(account, "198.51.100.2")).toBe(true);
+  });
+
+  it("lets a listed address open a company on a domain that already uses single sign-on", async () => {
+    const { auth } = await import("../../server/auth/auth.ts");
+    const { db, ownUser, eq } = await database();
+    const before = auth.options.databaseHooks!.user!.create!.before!;
+    const attempt = (email: string) => before({ email } as never);
+    await db.update(ownUser).set({ createdViaSso: true }).where(eq(ownUser.email, listed));
+    await expect(attempt(`other-${run}@example.test`)).rejects.toThrow();
+    const { config } = await import("../../server/config.ts");
+    const admins = config.ALLOWED_ORGANIZATION_ADMINS;
+    config.ALLOWED_ORGANIZATION_ADMINS = `second-${run}@example.test`;
+    try {
+      await expect(attempt(`second-${run}@example.test`)).resolves.not.toThrow();
+    } finally {
+      config.ALLOWED_ORGANIZATION_ADMINS = admins;
+      await db.update(ownUser).set({ createdViaSso: false }).where(eq(ownUser.email, listed));
+    }
+  });
+
   it("vendor and customer pick lists show only one's own without view other", async () => {
     expect((await boss.post("/vendors", { name: "Acme", companyName: "Acme", rate: 0 })).status).toBe(200);
     expect((await boss.post("/customers", { name: "Globex", rate: 0 })).status).toBe(200);
@@ -74,6 +107,19 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect((await tech.patch(`/locations/${made.body.id}`, { name: "Barn", vendors: [{ id: vendorId }] })).status).toBe(200);
     const added = { name: "Barn", vendors: [{ id: vendorId }], customers: [{ id: customerId }] };
     expect((await tech.patch(`/locations/${made.body.id}`, added)).status).toBe(403);
+
+    // An import skips a name the person may not pick, and keeps the one already on the record.
+    const row = { id: made.body.id, name: "Barn", vendorsNames: "Acme", customersNames: "Globex" };
+    expect((await tech.post("/import/locations", [row])).status).toBe(200);
+    const fresh = { name: `Yard ${run}`, vendorsNames: "Acme", customersNames: "Globex" };
+    expect((await tech.post("/import/locations", [fresh])).status).toBe(200);
+    const all = await boss.post<{ content: { name: string; vendors: unknown[]; customers: unknown[] }[] }>("/locations/search", { pageNum: 0, pageSize: 50 });
+    const linkCounts = (name: string) => {
+      const found = all.body.content.find((l) => l.name === name)!;
+      return [found.vendors.length, found.customers.length];
+    };
+    expect(linkCounts("Barn")).toEqual([1, 0]);
+    expect(linkCounts(`Yard ${run}`)).toEqual([0, 0]);
   });
 
   it("counts sign-in attempts per address, so one stranger cannot lock the owner out", async () => {
@@ -92,14 +138,36 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect(total).toBe(50);
   });
 
+  it("takes a Google link as proof, so an older account keeps its keys and link at its first reset", async () => {
+    const { claimAccount, resetDeletesKeys } = await import("../../server/auth/credentials.ts");
+    const { auth } = await import("../../server/auth/auth.ts");
+    const { db, user, account, apiKey, ownUser, eq } = await database();
+    const [person] = await db.select().from(ownUser).where(eq(ownUser.email, listed));
+    const id = person!.authUserId!;
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    await db.insert(account).values({ id: `${id}-google`, accountId: "subject", providerId: "google", userId: id });
+    expect((await boss.post("/api-keys", { label: "kept" })).status).toBe(200);
+
+    expect(await resetDeletesKeys(id)).toBe(false);
+    await claimAccount(id, { deleteKeys: true });
+    expect(await db.select().from(apiKey).where(eq(apiKey.userId, person!.id))).toHaveLength(1);
+    expect(await db.select().from(account).where(eq(account.userId, id))).toHaveLength(2);
+    expect((await db.select().from(user).where(eq(user.id, id)))[0]!.emailVerified).toBe(true);
+    await db.delete(account).where(eq(account.id, `${id}-google`));
+
+    // And a company opened through Google starts proven.
+    const made = await auth.options.databaseHooks!.user!.create!.before!({ email: listed, emailVerified: false } as never);
+    expect(made).toMatchObject({ data: { emailVerified: true } });
+  });
+
   it("lets the operator mark an address proven", async () => {
     const { proveAddress } = await import("../../server/auth/credentials.ts");
     const { db, user, eq } = await database();
     const email = `vouched-${run}@example.test`;
     await db.insert(user).values({ id: `vouched-${run}`, name: "v", email, emailVerified: false });
-    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe(true);
+    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe("proven");
     expect((await db.select().from(user).where(eq(user.email, email)))[0]!.emailVerified).toBe(true);
-    expect(await proveAddress(`nobody-${run}@example.test`)).toBe(false);
+    expect(await proveAddress(`nobody-${run}@example.test`)).toBe("unknown");
   });
 
   it("the upgrade marks password-only accounts unproven, and leaves directory and provider accounts", async () => {

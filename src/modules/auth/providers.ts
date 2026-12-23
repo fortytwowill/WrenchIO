@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
-export type Providers = { sso: "google" | "microsoft" | null; ldap: boolean };
+export type Providers = { sso: string | null; ldap: boolean };
 
 /** What the server offers besides its own passwords. */
 export const useProviders = () =>

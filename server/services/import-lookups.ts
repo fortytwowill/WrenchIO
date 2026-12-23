@@ -17,6 +17,7 @@ import {
 } from "../db/index.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
+import { pickScope } from "../lib/tenant.ts";
 import { cleanText } from "./sanitize.ts";
 import { customFieldValuesByOwner, setCustomFieldValues, type CustomFieldOwner } from "./custom-fields.ts";
 import type { CustomFieldEntityType, PermissionEntity } from "../lib/enums.ts";
@@ -52,23 +53,52 @@ export const teamByName = (tx: Tx, name: string | null) => idWhere(tx, team, tea
 export const userByEmail = (tx: Tx, email: string | null) => idWhere(tx, ownUser, ownUser.email, email);
 export const usersByEmail = (tx: Tx, emails: string[]) => idsWhere(tx, ownUser, ownUser.email, emails);
 export const teamsByName = (tx: Tx, names: string[]) => idsWhere(tx, team, team.name, names);
-export const customersByName = (tx: Tx, names: string[]) => idsWhere(tx, customer, customer.name, names);
-export const partsByName = (tx: Tx, names: string[]) => idsWhere(tx, part, part.name, names);
+/** A record's link table: the column naming the record, the column naming what it links, the record. */
+export type Links = [owner: PgColumn, ref: PgColumn, ownerId: number];
 
-/** Vendors match on company name or contact name, oldest first. */
-export async function vendorsByName(tx: Tx, names: string[]): Promise<number[]> {
+/** Text as a comma-separated cell is compared: no case, no space around commas. */
+const commaList = (text: string) => text.split(",").map((part) => part.trim()).join(",").toLowerCase();
+
+/**
+ * The vendors or customers an imported row names, one for each mention, among those the actor may pick
+ * and those the record already has; any other name is skipped like an unknown one. A name may hold a
+ * comma itself, so known names are taken whole, longest first. Of several with one name, those already on
+ * the record go first, then the oldest.
+ */
+async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName: PgColumn, names: string[], [owner, ref, ownerId]: Links): Promise<number[]> {
+  let rest = `,${commaList(names.join(","))},`;
+  const held = new Set((await tx.select({ id: ref }).from(owner.table).where(eq(owner, ownerId))).map((h) => h.id as number));
+  const mine = pickScope(table.createdBy);
+  const mentioned = [table.name, otherName].map((c) => sql`strpos(${rest}, ',' || regexp_replace(lower(trim(${c})), '\\s*,\\s*', ',', 'g') || ',') > 0`);
+  const rows = await tx
+    .select({ id: table.id, name: table.name, other: sql<string>`${otherName}` })
+    .from(table)
+    .where(and(eq(table.companyId, actor().companyId), or(...mentioned), mine && or(mine, inArray(table.id, [...held]))))
+    .orderBy(asc(table.createdAt), asc(table.id));
+  rows.sort((a, b) => Number(held.has(b.id)) - Number(held.has(a.id)));
+
+  const known = new Map<string, number[]>();
+  for (const row of rows) {
+    for (const name of new Set([commaList(row.name), commaList(row.other)])) {
+      if (name) known.set(name, [...(known.get(name) ?? []), row.id]);
+    }
+  }
   const ids = new Set<number>();
-  for (const name of names) {
-    const [found] = await tx
-      .select({ id: vendor.id })
-      .from(vendor)
-      .where(and(eq(vendor.companyId, actor().companyId), or(sameText(vendor.companyName, name), sameText(vendor.name, name))))
-      .orderBy(asc(vendor.createdAt))
-      .limit(1);
-    if (found) ids.add(found.id);
+  for (const [name, matches] of [...known].sort(([a], [b]) => b.length - a.length)) {
+    const mention = `,${name},`;
+    while (rest.includes(mention)) {
+      rest = rest.replace(mention, ",");
+      const id = matches.find((match) => !ids.has(match));
+      if (id !== undefined) ids.add(id);
+    }
   }
   return [...ids];
 }
+
+export const customersByName = (tx: Tx, names: string[], links: Links) => namedIn(tx, customer, customer.name, names, links);
+export const partsByName = (tx: Tx, names: string[]) => idsWhere(tx, part, part.name, names);
+/** Vendors match on company name or contact name. */
+export const vendorsByName = (tx: Tx, names: string[], links: Links) => namedIn(tx, vendor, vendor.companyName, names, links);
 
 type CategoryTable = typeof assetCategory | typeof meterCategory | typeof partCategory | typeof workOrderCategory;
 

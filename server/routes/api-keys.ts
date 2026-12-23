@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { hashApiKey, requireClient } from "../auth/require-actor.ts";
-import { apiKey, db, file, ownUser } from "../db/index.ts";
+import { apiKey, db, file, ownUser, session } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields, byIds, userMini } from "../lib/dto.ts";
@@ -36,12 +36,30 @@ async function showDtos(rows: KeyRow[]) {
 }
 
 /** Makes a key and returns it with its one-time plain value. */
-async function issue(label: string, expiresAt: Date | null) {
+async function issue(credential: NonNullable<Express.Request["credential"]>, label: string, expiresAt: Date | null, replaces?: number) {
   const code = randomBytes(32).toString("base64url");
-  const [made] = await db
-    .insert(apiKey)
-    .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt })
-    .returning();
+  const [made] = await db.transaction(async (tx) => {
+    // A password reset locks this row while it ends sessions and deletes keys: a request it cut off makes none.
+    await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.id, actor().id)).for("update");
+    const [live] =
+      "sessionId" in credential
+        ? await tx.select({ id: session.id }).from(session).where(eq(session.id, credential.sessionId))
+        : await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, credential.apiKeyId), isNull(apiKey.revokedAt)));
+    if (!live) throw new HttpError(401, "errors.unauthorized");
+    if (replaces !== undefined) {
+      // Still live now: of two rotations of one key, only the first makes a successor.
+      const [revoked] = await tx
+        .update(apiKey)
+        .set({ ...updatedByActor(), revokedAt: new Date() })
+        .where(and(eq(apiKey.id, replaces), isNull(apiKey.revokedAt)))
+        .returning({ id: apiKey.id });
+      if (!revoked) throw new HttpError(400, "accounts.keyRevoked");
+    }
+    return tx
+      .insert(apiKey)
+      .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt })
+      .returning();
+  });
   return { ...(await showDtos([made!]))[0]!, code };
 }
 
@@ -82,7 +100,7 @@ router.post("/api-keys", requireClient, async (req, res) => {
   const input = body(req, z.object({ label: z.string().trim().min(1), expiresAt: z.coerce.date().nullish() }));
   if (input.expiresAt && input.expiresAt < new Date()) throw new HttpError(406, "accounts.expiryInPast");
   assertCan("view", "SETTINGS");
-  res.json(await issue(cleanText(input.label), input.expiresAt ?? null));
+  res.json(await issue(req.credential!, cleanText(input.label), input.expiresAt ?? null));
 });
 
 router.get("/api-keys/:id", requireClient, async (req, res) => {
@@ -95,9 +113,8 @@ router.post("/api-keys/:id/rotate", requireClient, async (req, res) => {
   const old = await findOwned(apiKey, intParam(req));
   if (old.userId !== actor().id) throw forbidden();
   if (old.revokedAt) throw new HttpError(400, "accounts.keyRevoked");
-  await db.update(apiKey).set({ ...updatedByActor(), revokedAt: new Date() }).where(eq(apiKey.id, old.id));
   // The new key gets what was left of the old one's life.
-  res.json(await issue(old.label, old.expiresAt && new Date(Math.max(old.expiresAt.getTime(), Date.now()))));
+  res.json(await issue(req.credential!, old.label, old.expiresAt && new Date(Math.max(old.expiresAt.getTime(), Date.now())), old.id));
 });
 
 router.delete("/api-keys/:id", requireClient, async (req, res) => {
