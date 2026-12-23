@@ -5,10 +5,13 @@ let reloading = false;
 /** True once a reload for a new release has started. */
 export const isReloading = () => reloading;
 
-/** Reloads, at most once in ten seconds, so a release that is really broken shows the crash screen instead of looping. */
+/**
+ * Reloads once per release: the same entry script asking again means the release itself is broken, so the
+ * crash screen shows instead of a loop, however slow the reload was.
+ */
 export function reloadForNewRelease(): void {
-  if (Date.now() - Number(sessionStorage.getItem(KEY)) < 10_000) return;
-  sessionStorage.setItem(KEY, String(Date.now()));
+  if (sessionStorage.getItem(KEY) === import.meta.url) return;
+  sessionStorage.setItem(KEY, import.meta.url);
   reloading = true;
   window.location.reload();
 }
