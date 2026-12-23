@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { api, ApiError } from "../../api/client";
+import { keptCount } from "../../api/offline";
 import { useAuth } from "../../app/auth";
 import { AuthCard } from "./AuthCard";
 import { useProviders } from "./providers";
@@ -33,6 +34,8 @@ export default function SignIn() {
 
   if (signedIn) return <Navigate to={from} replace />;
 
+  const kept = keptCount();
+
   const fail = (e: unknown, fallback: string) => {
     setError(e instanceof ApiError && e.status === 429 ? t("tooMany") : fallback);
     setBusy(false);
@@ -56,6 +59,11 @@ export default function SignIn() {
     <AuthCard title={t("common:appName")}>
       <form onSubmit={(e) => void submit(e)}>
         <Stack>
+          {kept > 0 && (
+            <Alert color="blue" role="status">
+              {t("unsentKept", { count: kept })}
+            </Alert>
+          )}
           {(error || sso === "error") && (
             <Alert color="red" role="alert">
               {error ?? t("ssoFailed")}

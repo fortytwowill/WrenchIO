@@ -6,10 +6,10 @@
 // add keys before queueing anything that must not repeat (stock, time).
 import { notifications } from "@mantine/notifications";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
-import { onlineManager, QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
+import { MutationObserver, onlineManager, QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { del, get, set } from "idb-keyval";
-import { api } from "./client";
+import { api, ApiError } from "./client";
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const CACHE_KEY = "wrenchio-cache";
@@ -46,7 +46,8 @@ queryClient.setMutationDefaults(["queued"], {
   retry: (count, error) => error instanceof TypeError && count < 5,
   // Nobody is waiting on a change sent later, so say when the server refuses it.
   onError: (error: Error, request: QueuedRequest) => {
-    if (request.queued)
+    // A 401 is not a refusal: the change is kept for the next sign-in (see keepUnsent).
+    if (request.queued && !(error instanceof ApiError && error.status === 401))
       notifications.show({
         color: "red",
         autoClose: false,
@@ -59,6 +60,40 @@ queryClient.setMutationDefaults(["queued"], {
 });
 
 export const persistOptions = { persister, maxAge: WEEK, buster: "1" };
+
+const KEPT_KEY = "wrenchio-unsent";
+type Kept = { userId: number; requests: QueuedRequest[] };
+const readKept = () => JSON.parse(localStorage.getItem(KEPT_KEY) ?? "null") as Kept | null;
+
+/** How many changes wait on this device for their user to sign in again. */
+export const keptCount = (): number => readKept()?.requests.length ?? 0;
+
+/**
+ * Before a lost session wipes the device: sets the changes not sent yet aside, for `userId` only.
+ * With nothing waiting it leaves an earlier set alone, so the next 401 of a burst cannot erase it.
+ * shortcut: a change in flight when another request's 401 arrives is kept even if the server then
+ * accepts it, so it can apply twice; the same limit as above, cured by idempotency keys.
+ */
+export function keepUnsent(userId: number | undefined): void {
+  const unsent = queryClient
+    .getMutationCache()
+    .findAll({ mutationKey: ["queued"], status: "pending" })
+    .map((m) => m.state.variables as QueuedRequest);
+  if (userId === undefined || unsent.length === 0) return;
+  const earlier = readKept();
+  const requests = earlier?.userId === userId ? [...earlier.requests, ...unsent] : unsent;
+  localStorage.setItem(KEPT_KEY, JSON.stringify({ userId, requests } satisfies Kept));
+}
+
+/** After sign-in: sends what was set aside if `userId` made it, in order. Anyone else's is deleted unsent. */
+export function resendKept(userId: number): void {
+  const kept = readKept();
+  // Removed before sending, so a second call finds nothing.
+  localStorage.removeItem(KEPT_KEY);
+  if (kept?.userId !== userId) return;
+  const queue = new MutationObserver<unknown, Error, QueuedRequest>(queryClient, { mutationKey: ["queued"] });
+  for (const request of kept.requests) void queue.mutate({ ...request, queued: true }).catch(() => {});
+}
 
 /**
  * Send now, or keep on the device until the connection returns. Resolves as soon as the change is
