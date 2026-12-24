@@ -44,8 +44,8 @@ interoperability keys.
 |---|---|---|
 | `SMTP_URL` | empty | `smtp://user:password@host:587`. |
 | `EMAIL_FROM` | `WrenchIO <no-reply@wrenchio.local>` | Sender. |
-| `EMAIL_NOTIFICATIONS` | `false` | Send notification e-mails. |
-| `INVITATION_VIA_EMAIL` | `false` | Send invitations by e-mail. |
+| `EMAIL_NOTIFICATIONS` | `false` | Send e-mail. Needed for every message except bug reports, including password resets and invitations. |
+| `INVITATION_VIA_EMAIL` | `false` | Send invitations by e-mail, and confirm a new company's address by e-mail. Needs `EMAIL_NOTIFICATIONS=true`. |
 
 ## Sign-up and passwords
 

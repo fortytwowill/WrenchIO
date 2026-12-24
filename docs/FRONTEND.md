@@ -12,13 +12,8 @@ CustomFields, Files, States, ExportButton, ThemeToggle, LanguageSelect), `api/ho
 
 ## Design
 
-Theme in `src/theme.ts`, shared with iCTRL: Mantine blue (shade 8 for contrast), Outfit and JetBrains
-Mono, navy `#011034` and orange `#FE9703` mark, radius `md`. Navigation: a sidebar on wide screens,
-bottom tabs and a drawer on phones. Every screen has loading, empty, error and confirm states; 44px
-touch targets; visible focus; works at 320px.
-
-`public/icon.svg` is the only drawing of the mark. After changing it, run
-`bun scripts/generate-brand-assets.mjs` to render the PNG icons, the README logo and the banner.
+Colours, type, spacing, navigation, states, usability rules and the brand asset script are in
+[DESIGN-BRIEF.md](planning/DESIGN-BRIEF.md). Screens and routes are in [FLOW.md](planning/FLOW.md).
 
 ## Theme and language
 
