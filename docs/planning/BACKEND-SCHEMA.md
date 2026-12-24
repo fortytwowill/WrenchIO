@@ -898,7 +898,7 @@ whatever its other letters say.
 
 | Action | Who |
 | --- | --- |
-| Approve or reject a request | V on settings, or the Limited administrator role |
+| Approve or reject a request | V on settings or the Limited administrator role, with E on requests. Approving also needs C on work orders |
 | Approve or reject a purchase order | E on purchase orders |
 | Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
 | API keys | V on settings, and only one's own keys |

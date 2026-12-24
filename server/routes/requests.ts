@@ -136,13 +136,16 @@ router.patch("/requests/:id", requireClient, async (req, res) => {
   res.json(await requestShow(await findOwned(request, row.id)));
 });
 
-/** Java: whoever manages settings, or a limited administrator. */
+/** Whoever manages settings, or a limited administrator, and may edit other people's requests. */
 function assertDecides(): void {
   if (!can("view", "SETTINGS") && actor().role.code !== "LIMITED_ADMIN") throw forbidden();
+  assertCan("editOther", "REQUESTS");
 }
 
 router.patch("/requests/:id/approve", requireClient, async (req, res) => {
   assertDecides();
+  // Approval makes a work order.
+  assertCan("create", "WORK_ORDERS");
   const { assetStatus } = body(req, z.object({ assetStatus: z.enum(AssetStatus).nullish() }));
   res.json(await workOrderShow(await approveRequest(intParam(req), assetStatus ?? null, false)));
 });

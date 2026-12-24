@@ -79,6 +79,8 @@ refused:
 - Meter readings, comments, floor plans, task files and report e-mails need the matching edit or create
   right.
 - Only people who may edit others set an hourly rate.
+- Approving or rejecting a request needs the right to edit other people's requests, and approving also the
+  right to create work orders.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
   or removing a person still ends their keys.
 - A webhook's signing secret is shown when it is created or replaced, and masked after that.

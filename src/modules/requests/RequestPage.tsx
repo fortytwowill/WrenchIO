@@ -24,7 +24,7 @@ export default function RequestPage() {
   const { id } = useParams();
   const requestId = Number(id);
   const { t } = useTranslation("requests");
-  const { canView, canEdit, canDelete, canCreate, user } = useAuth();
+  const { canView, canEdit, canEditOther, canDelete, canCreate, user } = useAuth();
   const navigate = useNavigate();
   const query = useGet<RequestRecord>(`requests/${requestId}`, Number.isFinite(requestId));
   const remove = useRemove("requests");
@@ -46,9 +46,10 @@ export default function RequestPage() {
   const r = query.data;
 
   // The server accepts approve and reject only from these roles.
-  const admin = canView(PermissionEntity.SETTINGS) || user?.role.code === "LIMITED_ADMIN";
+  const decides =
+    (canView(PermissionEntity.SETTINGS) || user?.role.code === "LIMITED_ADMIN") && canEditOther(PermissionEntity.REQUESTS);
   const pending = !r.cancelled && !r.workOrder;
-  const canApprove = pending && admin && canCreate(PermissionEntity.WORK_ORDERS);
+  const canApprove = pending && decides && canCreate(PermissionEntity.WORK_ORDERS);
 
   return (
     <>
@@ -63,7 +64,7 @@ export default function RequestPage() {
               </Button>
             )}
             {canApprove && <Button onClick={() => setApproving(true)}>{t("actions.approve")}</Button>}
-            {pending && admin && (
+            {pending && decides && (
               <Button variant="default" color="red" onClick={() => setRejecting(true)}>
                 {t("actions.reject")}
               </Button>

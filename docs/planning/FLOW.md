@@ -141,8 +141,8 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Send a comment | Not empty | Button spinner | Comment appears, box clears | Red notice, text kept | Same |
 | Add or remove a file | Size, count, rights | Button spinner while uploading | File list refreshes | Red notice | Same |
 | Scan or type a code | Code found in the company | "Starting" or "Scanning" text; spinner when typed | Asset found | Alert under the field | `/assets/:id` |
-| Approve a request | Settings view or limited administrator | Button spinner | Work order created | Alert in the dialog | The new work order |
-| Reject a request | Same, plus a reason | Button spinner | Status shows rejected, with the reason | Alert in the dialog | Same |
+| Approve a request | Settings view or limited administrator; edit others' on requests; create work orders | Button spinner | Work order created | Alert in the dialog | The new work order |
+| Reject a request | Same, without the work order right, plus a reason | Button spinner | Status shows rejected, with the reason | Alert in the dialog | Same |
 | Send a portal request | Required fields, photo or file if required, challenge if set | Button spinner | Thank-you message | Alert in the form | Same |
 | Export CSV | View others' permission | Button spinner | File downloads | Red notice | Same |
 | Sign out | Warns if changes are unsent | None | Session and saved data removed | None shown | `/sign-in` |

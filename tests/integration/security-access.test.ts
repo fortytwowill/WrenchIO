@@ -224,4 +224,37 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(admin, "DELETE", `/roles/${strong}`)).toBe(200);
     });
   });
+
+  describe("deciding on requests", () => {
+    const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
+
+    it("needs edit rights on requests, and approval also the right to create work orders", async () => {
+      const settings = await custom("settingsonly", { viewPermissions: ["SETTINGS", "REQUESTS"], viewOtherPermissions: ["REQUESTS"] });
+      const editor = await custom("editor", { viewPermissions: ["SETTINGS", "REQUESTS"], viewOtherPermissions: ["REQUESTS"], editOtherPermissions: ["REQUESTS"] });
+      const decider = await custom("decider", {
+        viewPermissions: ["SETTINGS", "REQUESTS"],
+        viewOtherPermissions: ["REQUESTS"],
+        editOtherPermissions: ["REQUESTS"],
+        createPermissions: ["WORK_ORDERS"],
+      });
+      const id = await file();
+      for (const { client } of [settings, requester, tech]) {
+        expect(await status(client, "PATCH", `/requests/${id}/approve`, {})).toBe(403);
+        expect(await status(client, "PATCH", `/requests/${id}/cancel?reason=no`)).toBe(403);
+      }
+      expect(await status(editor.client, "PATCH", `/requests/${id}/approve`, {})).toBe(403);
+      expect(await made(admin, "GET", `/requests/${id}`)).toMatchObject({ workOrder: null, cancelled: false });
+
+      expect((await made(editor.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).cancelled).toBe(true);
+      expect(await status(decider.client, "PATCH", `/requests/${id}/approve`, {})).toBe(200);
+      expect(await status(other, "PATCH", `/requests/${await file()}/approve`, {})).toBe(404);
+    });
+
+    it("stays open to a limited administrator", async () => {
+      const roles = await made<any[]>(admin, "GET", "/roles");
+      const limited = await join(roles.find((r) => r.code === "LIMITED_ADMIN").id, "limited");
+      expect(await status(limited.client, "PATCH", `/requests/${await file()}/approve`, {})).toBe(200);
+      expect(await status(limited.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).toBe(200);
+    });
+  });
 });
