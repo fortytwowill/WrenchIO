@@ -329,4 +329,38 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect(await personExists(member.id)).toBe(false);
     });
   });
+
+  describe("deleting a role", () => {
+    async function customRole(name: string): Promise<number> {
+      const made = await admin.post<{ id: number }>("/roles", { name: `${name}-${run}`, viewPermissions: ["ASSETS"] });
+      expect(made.status).toBe(200);
+      return made.body.id;
+    }
+
+    it("is refused while someone holds it, and keeps the person, the role and its permissions", async () => {
+      const roleId = await customRole("held");
+      const member = await joined("TECHNICIAN", mail("role-holder"));
+      expect((await admin.patch(`/users/${member.id}/role?role=${roleId}`)).status).toBe(200);
+
+      const refused = await admin.del(`/roles/${roleId}`);
+
+      expect(await personExists(member.id)).toBe(true);
+      expect(refused.status).toBe(409);
+      const kept = await admin.get<any>(`/roles/${roleId}`);
+      expect(kept.status).toBe(200);
+      expect(kept.body.viewPermissions).toEqual(["ASSETS"]);
+    });
+
+    it("works once nobody holds it", async () => {
+      const roleId = await customRole("free");
+      const member = await joined("TECHNICIAN", mail("role-leaver"));
+      expect((await admin.patch(`/users/${member.id}/role?role=${roleId}`)).status).toBe(200);
+      const technician = await roleIdOf(admin, "TECHNICIAN");
+      expect((await admin.patch(`/users/${member.id}/role?role=${technician}`)).status).toBe(200);
+
+      expect((await admin.del(`/roles/${roleId}`)).status).toBe(200);
+      expect((await admin.get(`/roles/${roleId}`)).status).toBe(404);
+      expect(await personExists(member.id)).toBe(true);
+    });
+  });
 });

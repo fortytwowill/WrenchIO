@@ -457,6 +457,8 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 | PATCH | `/api/roles/{id}` | signed in (client) |  | `RolePatchDTO` |
 | DELETE | `/api/roles/{id}` | signed in (client) |  |  |
 
+Deleting a role that people still have answers 409. Give them another role first.
+
 ## Schedules
 
 | Method | Path | Access | Query | Body |

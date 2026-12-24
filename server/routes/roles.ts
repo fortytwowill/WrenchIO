@@ -2,10 +2,10 @@ import { eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
-import { db, role } from "../db/index.ts";
+import { db, ownUser, role } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { PermissionEntity, RoleCode, RoleType } from "../lib/enums.ts";
-import { forbidden, notFound } from "../lib/errors.ts";
+import { conflict, forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { findRoles, PERMISSION_KINDS, type PermissionLists, roleDtos, writePermissions } from "../services/roles.ts";
@@ -112,8 +112,12 @@ router.delete("/roles/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const found = await ownRole(intParam(req));
   await db.transaction(async (tx) => {
+    // The foreign key from people to roles cascades, so deleting a role in use would delete everyone
+    // who holds it. The lock keeps anyone from being given the role between the check and the delete.
+    await tx.select({ id: role.id }).from(role).where(eq(role.id, found.id)).for("update");
+    const [holder] = await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.roleId, found.id)).limit(1);
+    if (holder) throw conflict("accounts.roleInUse");
     await writePermissions(tx, found.id, {});
-    // A role someone still holds is refused by its foreign key (409).
     await tx.delete(role).where(eq(role.id, found.id));
   });
   res.json(ok("Deleted successfully"));
