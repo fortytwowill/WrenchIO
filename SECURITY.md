@@ -22,4 +22,4 @@ public issue.
   `DELETE FROM rate_limit_bucket;` clears it.
 - Company isolation is enforced by the application, not by the database (ADR 0005).
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
-  is per process and they answer without the database.
+  is per process and they answer without the database. It remembers the 50,000 addresses seen last.
