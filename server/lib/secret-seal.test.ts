@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { open, seal } from "./secret-seal.ts";
+
+// The real config needs a whole environment, which a unit test does not have.
+vi.mock("../config.ts", () => ({ config: { BETTER_AUTH_SECRET: "test-only-secret".repeat(3) } }));
 
 describe("sealed secrets", () => {
   const secret = `whsec_${"ab".repeat(32)}`;
