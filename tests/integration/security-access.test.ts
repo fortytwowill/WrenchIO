@@ -159,4 +159,31 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(idsOf((await made(crew.client, "PATCH", `/work-order-meter-triggers/${id}`, body)).customers)).toEqual([customer]);
     });
   });
+
+  describe("API keys", () => {
+    it("are listed, read and deleted only by the person they act for, and never show what is stored", async () => {
+      const colleague = await custom("settings", { viewPermissions: ["SETTINGS"] });
+      const key = await made(admin, "POST", "/api-keys", { label: "mine" });
+      const own = await made(colleague.client, "POST", "/api-keys", { label: "theirs" });
+
+      const listed = async (client: Client) => (await made(client, "POST", "/api-keys/search?size=100", {})).content as any[];
+      expect(idsOf(await listed(colleague.client))).toEqual([own.id]);
+      expect(idsOf(await listed(admin))).toContain(key.id);
+      expect(idsOf(await listed(admin))).not.toContain(own.id);
+      for (const client of [colleague.client, other]) {
+        expect(await status(client, "GET", `/api-keys/${key.id}`)).toBe(403);
+        expect(await status(client, "POST", `/api-keys/${key.id}/rotate`)).toBe(403);
+        expect(await status(client, "DELETE", `/api-keys/${key.id}`)).toBe(403);
+      }
+      expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(200);
+
+      const [row] = await data.db.select().from(data.apiKey).where(eq(data.apiKey.id, key.id));
+      for (const reply of [await made(admin, "GET", `/api-keys/${key.id}`), ...(await listed(admin))]) {
+        expect(reply).not.toHaveProperty("code");
+        expect(JSON.stringify(reply)).not.toContain(row!.code);
+      }
+      await made(admin, "DELETE", `/api-keys/${key.id}`);
+      expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(401);
+    });
+  });
 });

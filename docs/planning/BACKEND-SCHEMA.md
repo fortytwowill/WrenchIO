@@ -900,7 +900,8 @@ whatever its other letters say.
 | --- | --- |
 | Approve or reject a request | V on settings, or the Limited administrator role |
 | Approve or reject a purchase order | E on purchase orders |
-| Company settings, roles, checklists, custom fields, workflows, API keys, webhooks, portals | V on settings |
+| Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
+| API keys | V on settings, and only one's own keys |
 | Workload | O on work orders and E on people; scheduling also needs edit rights on the work order |
 | CSV import | C on the record type; changing an existing record needs edit rights on it |
 | CSV export | O on the record type |
