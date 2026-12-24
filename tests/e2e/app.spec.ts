@@ -129,6 +129,16 @@ test("a work order goes from creation to done", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("a meter with readings says why it is not deleted", async ({ page }) => {
+  await signIn(page);
+  const meter = DETAILS.find((path) => path.startsWith("/meters/"))!;
+  await page.goto(meter);
+  await page.locator("main").getByRole("button", { name: "Delete", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("This meter has readings, so it cannot be deleted.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${meter}$`));
+});
+
 test("a bug report with a screenshot is sent, signed in and signed out", async ({ page }) => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpkAAAADklEQVQI12P4//8/AwAI/AL+XJ/LrgAAAABJRU5ErkJggg==", "base64");
   const send = async (title: string) => {
