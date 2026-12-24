@@ -49,7 +49,10 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Import and export answer when finished instead of reporting progress over a websocket.
 - CSV import only; `.xlsx` files are not accepted.
 - A password reset e-mail holds a link to choose a password.
-- A new purchase order always starts as pending.
+- A new purchase order always starts as pending. `POST /purchase-orders` also takes its part lines, as
+  `partQuantities`.
+- The part lines of an approved purchase order cannot change, and only people who may approve orders can
+  edit its other details.
 - The public portal accepts only title, description, contact, priority, due date, asset, location and
   files.
 - A workflow that fails is logged and does not fail the request.

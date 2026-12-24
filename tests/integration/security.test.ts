@@ -340,7 +340,7 @@ const writes: Call[] = [
   ["PATCH", (o) => `/customers/${o.customer}`, (r) => contact("renamed customer", r)],
   ["POST", () => "/teams", (r) => ({ name: "new team", users: [ref(r.tech)] })],
   ["PATCH", (o) => `/teams/${o.team}`, (r) => ({ name: "renamed team", users: [ref(r.tech)] })],
-  ["POST", () => "/purchase-orders", (r) => ({ name: "new po", vendor: ref(r.vendor), category: ref(r.poCategory) })],
+  ["POST", () => "/purchase-orders", (r) => ({ name: "new po", vendor: ref(r.vendor), category: ref(r.poCategory), partQuantities: [{ quantity: 1, part: ref(r.part) }] })],
   ["PATCH", (o) => `/purchase-orders/${o.purchaseOrder}`, (r) => ({ name: "renamed po", vendor: ref(r.vendor), category: ref(r.poCategory) })],
   ["POST", () => "/part-quantities", (r) => ({ quantity: 1, part: ref(r.part), workOrder: ref(r.workOrder) })],
   ["POST", () => "/part-quantities", (r) => ({ quantity: 1, part: ref(r.part), purchaseOrder: ref(r.purchaseOrder) })],
@@ -648,6 +648,8 @@ describe.skipIf(!TEST_DATABASE_URL)("another company", () => {
       if (method === "PATCH" && path(b.ids).startsWith("/workflows/")) b.ids.workflow = (reply.body as Ids).id;
       // An asset or location other records point at is kept: the owner got past every access check.
       if (reply.status === 409 && method === "DELETE" && /^\/(assets|locations)\//.test(path(b.ids))) continue;
+      // So are the lines of the purchase order approved above.
+      if (reply.status === 406 && method === "DELETE" && path(b.ids) === `/part-quantities/${b.ids.poLine}`) continue;
       if (reply.status >= 300) refused.push(`${line(method, path(b.ids), sent)} -> ${reply.status} ${JSON.stringify(reply.body).slice(0, 200)}`);
     }
     expect(refused).toEqual([]);

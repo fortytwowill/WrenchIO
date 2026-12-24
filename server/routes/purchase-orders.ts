@@ -5,6 +5,7 @@ import {
   db,
   currency,
   ownUser,
+  part,
   partQuantity,
   purchaseOrder,
   purchaseOrderCategory,
@@ -19,7 +20,7 @@ import { actor } from "../lib/context.ts";
 import { auditFields, byIds, named, vendorMini } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
 import { ApprovalStatus, enumName, PermissionEntity, RoleCode } from "../lib/enums.ts";
-import { badRequest, HttpError, notFound } from "../lib/errors.ts";
+import { badRequest, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
@@ -27,19 +28,12 @@ import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts"
 import { assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { canDelete, canEdit, canView, date, must, mustViewList, ref, requireClient, text } from "../services/inventory.ts";
-import {
-  type AfterCommit,
-  afterCommit,
-  lockPart,
-  partQuantitiesShow,
-  quantityChanged,
-  setStock,
-} from "../services/parts.ts";
+import { afterCommit, partQuantitiesShow } from "../services/parts.ts";
+import { decidePurchaseOrder, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
 const ENTITY = "PURCHASE_ORDERS";
-const APPROVED = ApprovalStatus.indexOf("APPROVED");
 
 const strings = [
   "shippingAdditionalDetail",
@@ -67,6 +61,10 @@ const orderBody = z.object({
   ...(Object.fromEntries(strings.map((s) => [s, text])) as Record<StringField, typeof text>),
 });
 type OrderBody = z.infer<typeof orderBody>;
+/** A new order may bring its lines, so a workflow that approves it finds them. */
+const newOrderBody = orderBody.extend({
+  partQuantities: z.array(z.object({ quantity: z.number().min(0), part: z.object({ id: z.number().int() }) })).nullish(),
+});
 
 const columns = (input: OrderBody) => ({
   name: cleanText(input.name),
@@ -206,21 +204,22 @@ async function announce(order: {
 }
 
 router.post("/purchase-orders", requireClient, async (req, res) => {
-  const input = body(req, orderBody);
+  const input = body(req, newOrderBody);
   must(can("create", ENTITY));
   await checkRefs(input);
+  const lines = input.partQuantities ?? [];
+  await assertRefs(part, "partQuantities", lines.map((l) => l.part));
   // New orders always start pending: a client-sent status would skip approval and the stock update.
-  const [created] = await db
-    .insert(purchaseOrder)
-    .values({
-      ...columns(input),
-      status: ApprovalStatus.indexOf("PENDING"),
-      companyId: actor().companyId,
-      isDemo: false,
-      ...createdByActor(),
-    })
-    .returning();
-  const id = created!.id;
+  const id = await db.transaction(async (tx) => {
+    const own = { companyId: actor().companyId, isDemo: false, ...createdByActor() };
+    const [created] = await tx
+      .insert(purchaseOrder)
+      .values({ ...columns(input), status: ApprovalStatus.indexOf("PENDING"), ...own })
+      .returning({ id: purchaseOrder.id });
+    if (lines.length)
+      await tx.insert(partQuantity).values(lines.map((l) => ({ ...own, purchaseOrderId: created!.id, partId: l.part.id, quantity: l.quantity })));
+    return created!.id;
+  });
   await afterCommit([() => runWorkflows("PURCHASE_ORDER_CREATED", actor().companyId, id)]);
   const result = await showOne(await findOwned(purchaseOrder, id));
   await afterCommit([() => announce(result)]);
@@ -234,34 +233,9 @@ router.patch("/purchase-orders/:id/respond", requireClient, async (req, res) => 
   must(can("editOther", ENTITY));
   const effects = await db.transaction(async (tx) => {
     // The lock stops two approvals from both adding the stock.
-    const [order] = await tx.select().from(purchaseOrder).where(eq(purchaseOrder.id, id)).for("update");
-    if (!order) throw notFound();
-    if (order.status === APPROVED) throw new HttpError(406, "inventory.alreadyApproved");
-    const after: AfterCommit[] = [];
-    if (approved) {
-      const lines = await tx
-        .select()
-        .from(partQuantity)
-        .where(eq(partQuantity.purchaseOrderId, id))
-        .orderBy(partQuantity.partId);
-      for (const line of lines) {
-        const before = await lockPart(tx, line.partId);
-        const updated = await setStock(tx, before, before.quantity + line.quantity);
-        after.push(
-          quantityChanged(updated, before.quantity, {
-            changedAmount: line.quantity,
-            purchaseOrderId: id,
-            purchaseOrderName: order.name,
-            partQuantityId: line.id,
-          }),
-        );
-      }
-    }
-    await tx
-      .update(purchaseOrder)
-      .set({ status: ApprovalStatus.indexOf(approved ? "APPROVED" : "REJECTED"), ...updatedByActor() })
-      .where(eq(purchaseOrder.id, id));
-    return after;
+    const order = await lockPurchaseOrder(tx, id);
+    if (isApproved(order)) throw new HttpError(406, "inventory.alreadyApproved");
+    return decidePurchaseOrder(tx, order, approved);
   });
   await afterCommit(effects);
   res.json(await showOne(await findOwned(purchaseOrder, id)));
@@ -273,10 +247,14 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
   const existing = await findOwned(purchaseOrder, id);
   must(canEdit(ENTITY, existing.createdBy));
   await checkRefs(input, existing.vendorId);
-  await db
-    .update(purchaseOrder)
-    .set({ ...columns(input), ...updatedByActor() })
-    .where(eq(purchaseOrder.id, id));
+  await db.transaction(async (tx) => {
+    // After approval, only someone who could have approved the new terms changes them.
+    if (isApproved(await lockPurchaseOrder(tx, id)) && !can("editOther", ENTITY)) throw new HttpError(406, "inventory.approvedOrderLocked");
+    await tx
+      .update(purchaseOrder)
+      .set({ ...columns(input), ...updatedByActor() })
+      .where(eq(purchaseOrder.id, id));
+  });
   await afterCommit([() => runWorkflows("PURCHASE_ORDER_UPDATED", actor().companyId, id)]);
   res.json(await showOne(await findOwned(purchaseOrder, id)));
 });

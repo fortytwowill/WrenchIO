@@ -357,4 +357,80 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(admin, "GET", "/export/costs-times")).toBe(200);
     });
   });
+
+  describe("purchase orders", () => {
+    let buyer: { client: Client; id: number };
+    let part: number;
+    const stock = async (id = part) => (await made(admin, "GET", `/parts/${id}`)).quantity as number;
+    const line = (quantity: number, id = part) => ({ quantity, part: ref(id) });
+    const newPart = async () => (await made(admin, "POST", "/parts", { name: "ordered", cost: 1, quantity: 0 })).id as number;
+
+    beforeAll(async () => {
+      buyer = await custom("buyer", {
+        viewPermissions: ["PURCHASE_ORDERS", "PARTS_AND_MULTIPARTS"],
+        viewOtherPermissions: ["PARTS_AND_MULTIPARTS"],
+        createPermissions: ["PURCHASE_ORDERS"],
+      });
+      part = await newPart();
+    });
+
+    it("keep their approved lines and terms", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "approved", partQuantities: [line(2)] })).id;
+      const before = await made(buyer.client, "GET", `/purchase-orders/${id}`);
+      expect(before.partQuantities.map((l: any) => l.quantity)).toEqual([2]);
+      await made(admin, "PATCH", `/purchase-orders/${id}/respond?approved=true`);
+      const approved = await made(admin, "GET", `/purchase-orders/${id}`);
+      const lineId = approved.partQuantities[0].id;
+
+      for (const client of [buyer.client, admin]) {
+        expect(await status(client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(500)])).toBe(406);
+        expect(await status(client, "POST", "/part-quantities", { ...line(500), purchaseOrder: ref(id) })).toBe(406);
+        expect(await status(client, "PATCH", `/part-quantities/${lineId}`, { quantity: 500 })).toBe(406);
+        expect(await status(client, "DELETE", `/part-quantities/${lineId}`)).toBe(406);
+      }
+      expect(await status(buyer.client, "PATCH", `/purchase-orders/${id}`, { name: "changed" })).toBe(406);
+      expect(await made(admin, "GET", `/purchase-orders/${id}`)).toEqual(approved);
+      expect(await stock()).toBe(2);
+
+      // Whoever may approve an order may still correct its details.
+      expect(await made(admin, "PATCH", `/purchase-orders/${id}`, { name: "corrected" })).toMatchObject({ name: "corrected", status: "APPROVED" });
+      expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(403);
+    });
+
+    it("stay open to their creator until they are approved", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "open" })).id;
+      for (const decide of [false, true]) {
+        if (decide) await made(admin, "PATCH", `/purchase-orders/${id}/respond?approved=false`);
+        await made(buyer.client, "PATCH", `/purchase-orders/${id}`, { name: "still open" });
+        await made(buyer.client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(3)]);
+        const added = await made(buyer.client, "POST", "/part-quantities", { ...line(1, await newPart()), purchaseOrder: ref(id) });
+        await made(buyer.client, "PATCH", `/part-quantities/${added.id}`, { quantity: 4 });
+        await made(buyer.client, "DELETE", `/part-quantities/${added.id}`);
+      }
+    });
+
+    it("take only parts of the company, all or nothing", async () => {
+      const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
+      expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);
+      const found = await made(admin, "POST", "/purchase-orders/search", { filterFields: [{ field: "name", operation: "eq", value: "mixed up" }] });
+      expect(found.content).toEqual([]);
+    });
+
+    it("add to stock exactly the lines they were approved with, even when both happen at once", async () => {
+      for (let i = 0; i < 8; i++) {
+        const fresh = await newPart();
+        const id = (await made(buyer.client, "POST", "/purchase-orders", { name: `race ${i}`, partQuantities: [line(1, fresh)] })).id;
+        const lineId = (await made(admin, "GET", `/purchase-orders/${id}`)).partQuantities[0].id;
+        const replies = await Promise.all([
+          status(buyer.client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(50, fresh)]),
+          status(admin, "PATCH", `/purchase-orders/${id}/respond?approved=true`),
+          status(buyer.client, "PATCH", `/part-quantities/${lineId}`, { quantity: 70 }),
+        ]);
+        expect(replies[1]).toBe(200);
+        for (const reply of replies) expect([200, 406]).toContain(reply);
+        const order = await made(admin, "GET", `/purchase-orders/${id}`);
+        expect(await stock(fresh)).toBe(order.partQuantities[0].quantity);
+      }
+    });
+  });
 });

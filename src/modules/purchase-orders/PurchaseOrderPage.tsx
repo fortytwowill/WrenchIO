@@ -21,9 +21,9 @@ export default function PurchaseOrderPage() {
   const { id } = useParams();
   const poId = Number(id);
   const navigate = useNavigate();
-  const { canEdit, canDelete, user } = useAuth();
+  const { canEdit, canEditOther, canDelete } = useAuth();
   // The server answers respond only to editOtherPermissions, not to the creator.
-  const canRespond = !!user?.role.editOtherPermissions.includes(PermissionEntity.PURCHASE_ORDERS);
+  const canRespond = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
   const po = useGet<PORow>(`purchase-orders/${poId}`);
   const remove = useRemove("purchase-orders");
@@ -53,7 +53,7 @@ export default function PurchaseOrderPage() {
         back="/purchase-orders"
         actions={
           <>
-            {canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: p.createdBy }) && (
+            {(canRespond || (p.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: p.createdBy }))) && (
               <Button component={Link} to={`/purchase-orders/${p.id}/edit`} leftSection={<Pencil aria-hidden size={16} />}>
                 {tc("actions.edit")}
               </Button>
