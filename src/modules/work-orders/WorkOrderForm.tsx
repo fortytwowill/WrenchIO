@@ -8,7 +8,7 @@ import { useSave } from "../../api/hooks";
 import { CustomFieldInputs } from "../../components/CustomFields";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
-import { FilePicker } from "../../components/Files";
+import { FilePicker, useCopiedFiles } from "../../components/Files";
 import {
   blankForm,
   formBody,
@@ -43,9 +43,13 @@ export function WorkOrderForm({
   const { t } = useTranslation("work-orders");
   const navigate = useNavigate();
   const config = useFieldConfig("workOrder");
-  const [form, setForm] = useState<WOForm>(() =>
-    record ? formFrom(record) : template ? { ...formFrom(template), archived: false } : blankForm(prefill),
-  );
+  const copied = useCopiedFiles();
+  const [form, setForm] = useState<WOForm>(() => {
+    if (record) return formFrom(record);
+    if (!template) return blankForm(prefill);
+    const copy = formFrom(template);
+    return { ...copy, image: copied(copy.image ? [copy.image] : [])[0] ?? null, files: copied(copy.files), archived: false };
+  });
   const save = useSave<WOBody, WorkOrder>("work-orders");
   const set = <K extends keyof WOForm>(key: K, value: WOForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const title = record ? t("actions.edit") : template ? t("actions.duplicate") : t("actions.new");

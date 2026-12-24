@@ -23,7 +23,7 @@ import { forbidden, HttpError } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { zCustomValues, zNumber, zRef, zRefs, zShort } from "./asset-schemas.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
@@ -125,7 +125,7 @@ export const locationInput = z.object({
 });
 export type LocationInput = z.infer<typeof locationInput>;
 
-async function checkRefs(input: LocationInput, locationId?: number): Promise<void> {
+async function checkRefs(input: LocationInput, current?: LocationRow): Promise<void> {
   await assertRefs(location, "parentLocation", input.parentLocation);
   await assertRefs(file, "image", input.image);
   await assertRefs(file, "files", input.files);
@@ -133,7 +133,8 @@ async function checkRefs(input: LocationInput, locationId?: number): Promise<voi
   await assertRefs(team, "teams", input.teams);
   await assertRefs(vendor, "vendors", input.vendors);
   await assertRefs(customer, "customers", input.customers);
-  const held = async (link: Link) => (locationId ? (await linked(link, [locationId])).get(locationId) : undefined);
+  const held = async (link: Link) => (current ? (await linked(link, [current.id])).get(current.id) : undefined);
+  await assertAttachable([input.image, ...input.files], [current?.imageId, ...((await held(locationLinks.files)) ?? [])]);
   await assertPickable(vendor, input.vendors, await held(locationLinks.vendors));
   await assertPickable(customer, input.customers, await held(locationLinks.customers));
 }
@@ -195,7 +196,7 @@ export async function patchLocation(id: number, input: LocationInput) {
   const before = await findOwned(location, id);
   if (!(await locationEditable(before))) throw forbidden();
   if (input.parentLocation === id) throw new HttpError(406, "assets.parentSameLocation");
-  await checkRefs(input, id);
+  await checkRefs(input, before);
   const usersBefore = await locationUserIds(id);
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx

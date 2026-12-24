@@ -22,9 +22,9 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan, assertCanDelete, assertCanEdit, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage } from "../lib/search.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { findOwned } from "../lib/tenant.ts";
+import { assertAttachable, findOwned } from "../lib/tenant.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
-import { linked } from "../services/links.ts";
+import { linked, type Link } from "../services/links.ts";
 import { assertBaseRefs, baseColumns, type BaseInput, baseShape, date, idsOf } from "../services/planning-base.ts";
 import { assertViewPm, createWorkOrderFromPm, listedCompanies, pmListScope, pmSearchFields, pmShows, timeZonesOf } from "../services/preventive-maintenances.ts";
 import { armSchedule, rescheduleSchedule } from "../services/schedules.ts";
@@ -111,6 +111,7 @@ router.post("/preventive-maintenances", requireClient, async (req, res) => {
     throw badRequest("planning.daysOfWeekRequired");
   }
   await assertBaseRefs(input);
+  await assertAttachable([input.image, ...(input.files ?? [])]);
   const companyId = actor().companyId;
 
   const { id, scheduleId } = await db.transaction(async (tx) => {
@@ -156,8 +157,9 @@ router.patch("/preventive-maintenances/:id", requireClient, async (req, res) => 
   const row = await findOwned(pm, intParam(req));
   assertCanEdit("PREVENTIVE_MAINTENANCES", row.createdBy);
   const input = body(req, patchSchema);
-  const held = { table: preventiveMaintenanceCustomers, owner: "preventiveMaintenanceId", ref: "customersId" };
-  await assertBaseRefs(input, (await linked(held, [row.id])).get(row.id));
+  const held = async (link: Omit<Link, "owner">) => (await linked({ ...link, owner: "preventiveMaintenanceId" }, [row.id])).get(row.id) ?? [];
+  await assertBaseRefs(input, await held({ table: preventiveMaintenanceCustomers, ref: "customersId" }));
+  await assertAttachable([input.image, ...(input.files ?? [])], [row.imageId, ...(await held({ table: preventiveMaintenanceFiles, ref: "filesId" }))]);
   await db.transaction(async (tx) => {
     const columns = baseColumns(input);
     await tx.update(pm).set({ ...columns, title: columns.title!, name: cleanText(input.name ?? null), ...updatedByActor() }).where(eq(pm.id, row.id));

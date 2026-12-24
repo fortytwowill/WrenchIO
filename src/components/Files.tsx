@@ -5,6 +5,8 @@ import { Paperclip, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api/client";
+import { useAuth } from "../app/auth";
+import { PermissionEntity } from "../models/owns/role";
 
 export type UploadedFile = { id: number; name: string; url: string; type?: string };
 
@@ -12,6 +14,13 @@ export async function uploadFiles(files: File[], type: "IMAGE" | "OTHER" = "OTHE
   const body = new FormData();
   for (const file of files) body.append("files", file);
   return api.post<UploadedFile[]>(`files/upload?hidden=false&type=${type}`, body);
+}
+
+/** Attaching a file again needs the right to see everyone's, so a copy made without it starts empty. */
+export function useCopiedFiles() {
+  const { canView, canViewOther } = useAuth();
+  const allowed = canView(PermissionEntity.FILES) && canViewOther(PermissionEntity.FILES);
+  return <T,>(files: T[]): T[] => (allowed ? files : []);
 }
 
 export function FileList({ files }: { files: UploadedFile[] }) {

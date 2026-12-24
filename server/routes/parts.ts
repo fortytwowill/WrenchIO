@@ -25,7 +25,7 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertPickable, assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
 import { linked } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
@@ -100,17 +100,18 @@ const fields: SearchFields = {
   customers: searched(tPartCustomerAssociations, tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer),
 };
 
-async function checkRefs(input: PartBody, partId?: number): Promise<void> {
+async function checkRefs(input: PartBody, current?: PartRow): Promise<void> {
   if (input.quantity < 0 || input.minQuantity < 0) throw new HttpError(406, "inventory.negativeQuantity");
   await assertRefs(ownUser, "assignedTo", input.assignedTo);
   await assertRefs(team, "teams", input.teams);
   await assertRefs(customer, "customers", input.customers);
   await assertRefs(vendor, "vendors", input.vendors);
-  const held = async (table: PgTable, ref: string) => (partId ? (await linked({ table, owner: "idPart", ref }, [partId])).get(partId) : undefined);
+  const held = async (table: PgTable, ref: string) => (current ? (await linked({ table, owner: "idPart", ref }, [current.id])).get(current.id) : undefined);
   await assertPickable(customer, input.customers, await held(tPartCustomerAssociations, "idCustomer"));
   await assertPickable(vendor, input.vendors, await held(tPartVendorAssociations, "idVendor"));
   await assertRefs(file, "files", input.files);
   await assertRefs(file, "image", input.image as Ref);
+  await assertAttachable([input.image, ...input.files], [current?.imageId, ...((await held(tPartFileAssociations, "idFile")) ?? [])]);
   if (input.category) {
     const [found] = await db
       .select({ id: partCategory.id })
@@ -266,7 +267,7 @@ router.patch("/parts/:id", requireClient, async (req, res) => {
   const existing = await findOwned(part, id);
   const usersBefore = (await partUserIds([id])).get(id) ?? [];
   must(canEdit(ENTITY, existing.createdBy) || usersBefore.includes(actor().id));
-  await checkRefs(input, id);
+  await checkRefs(input, existing);
   await assertFreeBarcode(input.barcode, id);
   const before = await partShow(existing);
   const changed = changedFields(before, input);

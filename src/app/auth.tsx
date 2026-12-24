@@ -49,6 +49,8 @@ type Auth = {
   /** Replaces the session with a linked account and reloads the app. */
   switchAccount: (userId: number) => Promise<void>;
   canView: (entity: PermissionEntity) => boolean;
+  /** Sees any record of the entity, not only their own; goes with `canView`. */
+  canViewOther: (entity: PermissionEntity) => boolean;
   canCreate: (entity: PermissionEntity) => boolean;
   canEdit: (entity: PermissionEntity, record?: Audited | null) => boolean;
   /** Edits any record of the entity, not only one this person created. */
@@ -135,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     // The server enforces permissions; these only hide what would be refused.
     canView: (e) => !!role?.viewPermissions.includes(e),
+    canViewOther: (e) => !!role?.viewOtherPermissions.includes(e),
     canCreate: (e) => !!role?.createPermissions.includes(e),
     canEdit: (e, record) => !!record && (record.createdBy === user?.id || !!role?.editOtherPermissions.includes(e)),
     canEditOther: (e) => !!role?.editOtherPermissions.includes(e),

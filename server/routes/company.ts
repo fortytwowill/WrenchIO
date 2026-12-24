@@ -8,7 +8,7 @@ import { actor } from "../lib/context.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
-import { assertRefs, refId } from "../lib/tenant.ts";
+import { assertAttachable, assertRefs, refId } from "../lib/tenant.ts";
 import { companySettingsShow, companyShow } from "../services/company.ts";
 import { cleanText } from "../services/sanitize.ts";
 
@@ -46,6 +46,7 @@ router.patch("/companies/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const input = body(req, companyBody);
   await assertRefs(file, "logo", input.logo);
+  await assertAttachable([input.logo], [actor().company.logoId]);
   // PATCH replaces these values, as Java's mapper did.
   await db
     .update(company)

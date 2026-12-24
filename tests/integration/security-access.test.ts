@@ -1,0 +1,162 @@
+/**
+ * Who may read, attach and change what inside one company, for roles between "everything" and "nothing".
+ * Each refusal is paired with the use that must keep working, and with another company where ids cross.
+ */
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const ref = (id: number) => ({ id });
+const uid = () => randomUUID().slice(0, 8);
+const idsOf = (rows: { id: number }[]) => rows.map((r) => r.id);
+
+async function made<T = any>(client: Client, method: string, path: string, body?: unknown): Promise<T> {
+  const reply = await client.request<T>(method, path, body);
+  if (reply.status !== 200) throw new Error(`${method} ${path}: ${reply.status} ${JSON.stringify(reply.body)}`);
+  return reply.body;
+}
+
+const status = async (client: Client, method: string, path: string, body?: unknown) => (await client.request(method, path, body)).status;
+
+async function upload(client: Client): Promise<number> {
+  const form = new FormData();
+  form.append("files", new File(["hello"], "note.txt", { type: "text/plain" }));
+  return (await made<any[]>(client, "POST", "/files/upload?type=OTHER&hidden=false", form))[0].id;
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
+  let server: TestServer;
+  let admin: Client;
+  let adminId: number;
+  let companyId: number;
+  /** Another company, for ids that must not cross. */
+  let other: Client;
+  let tech: { client: Client; id: number };
+  let requester: { client: Client; id: number };
+  let data: typeof import("../../server/db/index.ts");
+
+  /** Invites and signs up a member of the first company. */
+  async function join(roleId: number, tag: string) {
+    const email = `${tag}-${uid()}@example.test`;
+    const invited = await made(admin, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
+    const client = server.client();
+    const signed = await made(client, "POST", "/auth/signup", {
+      email,
+      password: PASSWORD,
+      firstName: tag,
+      lastName: "Member",
+      role: ref(roleId),
+      invitationToken: new URL(invited.links[0].url).searchParams.get("token"),
+    });
+    return { client, id: signed.user.id as number };
+  }
+
+  /** A member with a custom role holding exactly these permissions. */
+  const custom = async (tag: string, permissions: Record<string, string[]>) =>
+    join((await made(admin, "POST", "/roles", { name: `${tag} ${uid()}`, ...permissions })).id, tag);
+
+  beforeAll(async () => {
+    server = await startServer();
+    const signed = await server.signUp("access");
+    admin = signed.client;
+    adminId = signed.user.id;
+    companyId = signed.user.companyId;
+    other = (await server.signUp("elsewhere")).client;
+    data = await import("../../server/db/index.ts");
+    const roles = await made<any[]>(admin, "GET", "/roles");
+    const byCode = (code: string) => roles.find((r) => r.code === code).id as number;
+    tech = await join(byCode("TECHNICIAN"), "tech");
+    requester = await join(byCode("REQUESTER"), "requester");
+  }, 120_000);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  describe("attached files", () => {
+    let crew: { client: Client; id: number };
+    let theirs: number;
+    let foreign: number;
+    let asset: number;
+    let meter: number;
+    let location: number;
+
+    const all = ["WORK_ORDERS", "ASSETS", "LOCATIONS", "METERS", "PARTS_AND_MULTIPARTS", "PREVENTIVE_MAINTENANCES"];
+    const pm = { frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: "2040-01-01" };
+    const trigger = { title: "trigger", triggerCondition: "MORE_THAN", value: 1_000_000 };
+    const kinds = {
+      "work-orders": { create: () => ({ title: "wo" }), files: true },
+      assets: { create: () => ({ name: "asset", status: "OPERATIONAL" }), files: true },
+      locations: { create: () => ({ name: "location" }), files: true },
+      parts: { create: () => ({ name: "part", cost: 1, quantity: 1 }), files: true },
+      meters: { create: () => ({ name: "meter", updateFrequency: 1, asset: ref(asset) }), files: false },
+      "preventive-maintenances": { create: () => ({ name: "pm", title: "pm", ...pm }), files: true },
+      "work-order-meter-triggers": { create: () => ({ name: "trigger", ...trigger, meter: ref(meter) }), files: true },
+      "floor-plans": { create: () => ({ name: "plan", location: ref(location) }), files: false },
+    } as const;
+    const names = Object.keys(kinds) as (keyof typeof kinds)[];
+
+    beforeAll(async () => {
+      // Works on everything, but may see only files of their own.
+      crew = await custom("crew", {
+        viewPermissions: [...all, "SETTINGS"],
+        viewOtherPermissions: all,
+        createPermissions: [...all, "FILES"],
+        editOtherPermissions: all,
+      });
+      theirs = await upload(admin);
+      foreign = await upload(other);
+      asset = (await made(admin, "POST", "/assets", { name: "files asset" })).id;
+      location = (await made(admin, "POST", "/locations", { name: "files location" })).id;
+      meter = (await made(admin, "POST", "/meters", { name: "files meter", updateFrequency: 1, asset: ref(asset) })).id;
+    });
+
+    it.each(names)("on new %s are one's own, unless one may see other people's", async (kind) => {
+      const { create, files } = kinds[kind];
+      expect(await status(crew.client, "GET", `/files/${theirs}`)).toBe(403);
+      expect(await status(crew.client, "POST", `/${kind}`, { ...create(), image: ref(theirs) })).toBe(403);
+      if (files) expect(await status(crew.client, "POST", `/${kind}`, { ...create(), files: [ref(theirs)] })).toBe(403);
+      expect(await status(admin, "POST", `/${kind}`, { ...create(), image: ref(foreign) })).toBe(400);
+
+      const own = await upload(crew.client);
+      const mine = await made(crew.client, "POST", `/${kind}`, { ...create(), image: ref(own), ...(files && { files: [ref(own)] }) });
+      expect(mine.image.id).toBe(own);
+      expect((await made(admin, "POST", `/${kind}`, { ...create(), image: ref(own) })).image.id).toBe(own);
+    });
+
+    it.each(names)("already on %s stay when someone else edits them, and no other can be added", async (kind) => {
+      const { create, files } = kinds[kind];
+      const kept = { ...create(), image: ref(theirs), ...(files && { files: [ref(theirs)] }) };
+      const { id } = await made(admin, "POST", `/${kind}`, kept);
+      const second = await upload(admin);
+      const own = await upload(crew.client);
+
+      expect(await status(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, image: ref(second) })).toBe(403);
+      if (files) expect(await status(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, files: [ref(theirs), ref(second)] })).toBe(403);
+      const saved = await made(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, ...(files && { files: [ref(theirs), ref(own)] }) });
+      expect(saved.image.id).toBe(theirs);
+      if (files) expect(idsOf(saved.files).sort()).toEqual([theirs, own].sort());
+    });
+
+    it("follow the same rule for a technician's work order and for the company logo", async () => {
+      expect(await status(tech.client, "POST", "/work-orders", { title: "x", files: [ref(theirs)] })).toBe(403);
+      expect(await status(tech.client, "POST", "/work-orders", { title: "x", files: [ref(await upload(tech.client))] })).toBe(200);
+
+      expect(await status(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) })).toBe(403);
+      expect(await status(admin, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(foreign) })).toBe(400);
+      await made(admin, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) });
+      expect((await made(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) })).logo.id).toBe(theirs);
+      const own = await upload(crew.client);
+      expect((await made(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(own) })).logo.id).toBe(own);
+    });
+
+    it("keeps the customers of a meter trigger when someone who may not pick them edits it", async () => {
+      const customer = (await made(admin, "POST", "/customers", { name: "kept", rate: 1, email: "kept@example.test", customFields: [] })).id;
+      const body = { ...kinds["work-order-meter-triggers"].create(), customers: [ref(customer)] };
+      const { id } = await made(admin, "POST", "/work-order-meter-triggers", body);
+      expect(idsOf((await made(crew.client, "PATCH", `/work-order-meter-triggers/${id}`, body)).customers)).toEqual([customer]);
+    });
+  });
+});

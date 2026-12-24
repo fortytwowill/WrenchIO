@@ -8,7 +8,7 @@ import { useAuth } from "../../app/auth";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
-import { FileList } from "../../components/Files";
+import { FileList, useCopiedFiles } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
@@ -32,6 +32,7 @@ export default function LocationDetail() {
   const { t } = useTranslation(["locations", "common"]);
   const { canView, canCreate, canEdit, canDelete } = useAuth();
   const navigate = useNavigate();
+  const copied = useCopiedFiles();
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const allowed = canView(P);
@@ -178,7 +179,7 @@ export default function LocationDetail() {
         <LocationFormModal
           title={t("duplicateLocation")}
           source={l}
-          defaults={{ ...toLocationForm(l), name: t("copyName", { name: l.name }) }}
+          defaults={{ ...toLocationForm(l), image: copied(l.image ? [l.image] : []), files: copied(l.files), name: t("copyName", { name: l.name }) }}
           onClose={() => setDuplicating(false)}
         />
       )}

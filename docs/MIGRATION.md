@@ -59,7 +59,9 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Your own password changes only with the current one; `PATCH /users/{id}` no longer sets it.
 - `ALLOWED_ORGANIZATION_ADMINS` also applies to single sign-on.
 - Nobody can invite into, change, disable or set the password of a role that can do more than theirs.
-- Attaching an existing file needs the right to see it, unless you uploaded it.
+- Attaching an existing file, to any record or as the company logo, needs the right to see it, unless you
+  uploaded it. Files already on a record stay when someone else edits it. A duplicate made without that
+  right starts without the files.
 - An import that changes a record needs the right to edit it.
 - The public portal answers with the new request's id only.
 - Dates follow the reader's language, with month names; the company date order setting does not change

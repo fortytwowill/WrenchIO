@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomFields";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
-import { FilePicker } from "../../components/Files";
+import { FilePicker, useCopiedFiles } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { partBody, type PartBody, type PartDraft } from "./body";
 import { num, type PartRow } from "./types";
@@ -44,9 +44,15 @@ export default function PartForm({
   onSaved?: (saved: PartRow) => void;
 }) {
   const { t } = useTranslation("parts");
+  const copied = useCopiedFiles();
+  const copyDraft = (draft: PartDraft): PartDraft => ({
+    ...draft,
+    image: copied(draft.image ? [draft.image] : [])[0] ?? null,
+    files: copied(draft.files),
+  });
   const [d, setD] = useState<PartDraft>(() =>
     // A barcode is unique, so a copy starts without one.
-    copyOf ? { ...draftOf(copyOf), name: t("copyName", { name: copyOf.name }), barcode: "" } : draftOf(part),
+    copyOf ? { ...copyDraft(draftOf(copyOf)), name: t("copyName", { name: copyOf.name }), barcode: "" } : draftOf(part),
   );
   const set = <K extends keyof PartDraft>(key: K, value: PartDraft[K]) => setD((prev) => ({ ...prev, [key]: value }));
   const save = useSave<PartBody, PartRow>("parts");
