@@ -52,7 +52,8 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - A new purchase order always starts as pending. `POST /purchase-orders` also takes its part lines, as
   `partQuantities`.
 - The part lines of an approved purchase order cannot change, and only people who may approve orders can
-  edit its other details.
+  edit its other details. A workflow that approves an order adds its stock, cannot undo an approval, and
+  leaves an order that has no part lines yet pending.
 - The public portal accepts only title, description, contact, priority, due date, asset, location and
   files.
 - A workflow that fails is logged and does not fail the request.

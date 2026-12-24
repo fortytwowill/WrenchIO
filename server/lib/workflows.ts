@@ -4,6 +4,7 @@ import {
   asset,
   db,
   location,
+  partQuantity,
   purchaseOrder,
   request,
   task,
@@ -17,7 +18,9 @@ import {
 } from "../db/index.ts";
 import { toWall } from "../services/recurrence.ts";
 import { approveRequest, asCompanyOwner } from "../services/requests.ts";
+import { afterCommit } from "../services/parts.ts";
 import { timeZonesOf } from "../services/preventive-maintenances.ts";
+import { decidePurchaseOrder, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
 import { recordWorkOrderRevision } from "../services/work-order-audit.ts";
 import { actorOrNull } from "./context.ts";
 import {
@@ -188,6 +191,20 @@ async function runWorkOrderRules(trigger: WFMainCondition, companyId: number, id
   }
 }
 
+/**
+ * A rule's decision counts like a person's: approval adds the stock once and is final. An order without
+ * lines is not approved, since they could not be added afterwards; it waits for a person.
+ */
+async function decideByRule(id: number, approved: boolean): Promise<void> {
+  const effects = await db.transaction(async (tx) => {
+    const order = await lockPurchaseOrder(tx, id);
+    if (isApproved(order)) return [];
+    if (approved && !(await tx.$count(partQuantity, eq(partQuantity.purchaseOrderId, id)))) return [];
+    return decidePurchaseOrder(tx, order, approved);
+  });
+  await afterCommit(effects);
+}
+
 async function runPurchaseOrderRules(trigger: WFMainCondition, companyId: number, id: number): Promise<void> {
   for (const rule of await rulesFor(trigger, companyId, db)) {
     const [row] = await db.select().from(purchaseOrder).where(and(eq(purchaseOrder.id, id), eq(purchaseOrder.companyId, companyId)));
@@ -210,12 +227,8 @@ async function runPurchaseOrderRules(trigger: WFMainCondition, companyId: number
     });
     if (!met) continue;
     const name = PurchaseOrderAction[rule.action.purchaseOrderAction ?? -1];
-    const change =
-      name === "APPROVE" ? { status: ApprovalStatus.indexOf("APPROVED") }
-      : name === "REJECT" ? { status: ApprovalStatus.indexOf("REJECTED") }
-      : name === "ASSIGN_VENDOR" ? { vendorId: rule.action.vendorId }
-      : null;
-    if (change) await db.update(purchaseOrder).set(change).where(eq(purchaseOrder.id, id));
+    if (name === "APPROVE" || name === "REJECT") await decideByRule(id, name === "APPROVE");
+    if (name === "ASSIGN_VENDOR") await db.update(purchaseOrder).set({ vendorId: rule.action.vendorId }).where(eq(purchaseOrder.id, id));
   }
 }
 

@@ -432,5 +432,42 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         expect(await stock(fresh)).toBe(order.partQuantities[0].quantity);
       }
     });
+
+    it("follow the same approval when a workflow decides", async () => {
+      const own = (await server.signUp("rules")).client;
+      const flow = (mainCondition: string, action: object, secondaryConditions: object[] = []) =>
+        made(own, "POST", "/workflows", { title: "rule", mainCondition, action, secondaryConditions });
+      const vendor = async (name: string) => (await made(own, "POST", "/vendors", { name, companyName: name, rate: 1, customFields: [] })).id as number;
+      const [good, bad] = [await vendor("good"), await vendor("bad")];
+      const item = (await made(own, "POST", "/parts", { name: "ruled", cost: 1, quantity: 0 })).id as number;
+      const count = async () => (await made(own, "GET", `/parts/${item}`)).quantity as number;
+      const order = (id: number) => made(own, "GET", `/purchase-orders/${id}`);
+      await flow("PURCHASE_ORDER_CREATED", { purchaseOrderAction: "APPROVE" }, [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(good) }]);
+      await flow("PURCHASE_ORDER_UPDATED", { purchaseOrderAction: "REJECT" }, [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(bad) }]);
+
+      // Approved by the rule: the stock goes up, once.
+      const auto = await made(own, "POST", "/purchase-orders", { name: "auto", vendor: ref(good), partQuantities: [line(5, item)] });
+      expect(auto.status).toBe("APPROVED");
+      expect(await count()).toBe(5);
+      expect(await status(own, "PATCH", `/purchase-orders/${auto.id}/respond?approved=true`)).toBe(406);
+
+      // A rule cannot take an approval back, so it cannot be given twice.
+      await made(own, "PATCH", `/purchase-orders/${auto.id}`, { name: "auto", vendor: ref(bad) });
+      expect((await order(auto.id)).status).toBe("APPROVED");
+      expect(await status(own, "PATCH", `/purchase-orders/${auto.id}/respond?approved=true`)).toBe(406);
+      expect(await count()).toBe(5);
+
+      // Without lines there is nothing to approve yet: the order waits for a person.
+      const empty = await made(own, "POST", "/purchase-orders", { name: "empty", vendor: ref(good) });
+      expect(empty.status).toBe("PENDING");
+      await made(own, "PATCH", `/part-quantities/purchase-order/${empty.id}`, [line(2, item)]);
+      await made(own, "PATCH", `/purchase-orders/${empty.id}/respond?approved=true`);
+      expect(await count()).toBe(7);
+
+      // Rejecting a pending order still works, and adds nothing.
+      const pending = await made(own, "POST", "/purchase-orders", { name: "pending", partQuantities: [line(9, item)] });
+      expect((await made(own, "PATCH", `/purchase-orders/${pending.id}`, { name: "pending", vendor: ref(bad) })).status).toBe("REJECTED");
+      expect(await count()).toBe(7);
+    });
   });
 });

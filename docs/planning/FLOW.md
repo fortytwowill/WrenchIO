@@ -117,7 +117,8 @@ What completing can require (`server/services/work-order-status.ts`):
   out the number of days before that the company set (one by default).
 - **Meter trigger.** A reading past the threshold creates a work order.
 - **Purchase order.** A new one starts as pending. Approving adds the quantities to stock; it cannot be
-  approved twice. After that its part lines are fixed, and only someone who may approve orders edits its details.
+  approved twice. After that its part lines are fixed, and only someone who may approve orders edits its details. A
+  workflow that approves or rejects follows the same rules, and leaves an order without parts pending.
 - **Import.** Choose a CSV file, match columns, review, import; row errors are listed.
 - **Invitation.** Choose a role and addresses. The links are mailed, or shown to copy when mail is off.
 - **Switch company.** A super account switches from My account, Sessions. Saved offline data is cleared first.
