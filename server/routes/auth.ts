@@ -73,6 +73,8 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
 
 publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
+  // Before any account is looked up, so the answer is the same for all of them.
+  if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
   const key = input.username.toLowerCase();
   const address = addressKey(req.ip);
   if (!(await tryLogin(key, address))) throw new HttpError(429, "errors.tooManyRequests");

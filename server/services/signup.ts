@@ -18,8 +18,9 @@ import { config, ssoProviderId } from "../config.ts";
 import { actorOrNull } from "../lib/context.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { sendMail } from "../lib/emails.ts";
-import { Language } from "../lib/enums.ts";
+import { Language, RoleType } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
+import { tryConsume } from "../lib/rate-limit.ts";
 import { hashToken } from "../lib/tokens.ts";
 import type { Locale } from "../../src/i18n/locales.ts";
 import { createCompany } from "./company.ts";
@@ -109,12 +110,11 @@ export interface SignupInput {
   utmParams?: Partial<Record<"utm_source" | "utm_medium" | "utm_campaign" | "utm_term" | "utm_content" | "gclid" | "fbclid" | "referrer", string | null>> | null;
 }
 
-export interface SignupResult {
-  userId: number;
-  authUserId: string;
-  /** False when the address first has to be confirmed by e-mail. */
-  enabled: boolean;
-}
+/**
+ * Not enabled: the address first has to be confirmed by e-mail. It says no more, because the answer must
+ * be the same when the address already has an account.
+ */
+export type SignupResult = { enabled: true; userId: number; authUserId: string } | { enabled: false };
 
 const invalidInvitation = () => new HttpError(406, "accounts.invalidInvitation");
 const isLocalhost = (url: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
@@ -160,7 +160,12 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   const made = await db.transaction(async (tx) => {
     // Two sign-ups for one address wait for each other.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`signup:${email}`}))`);
-    if (await emailTaken(email, tx)) throw new HttpError(422, "accounts.emailInUse");
+    const taken = await emailTaken(email, tx);
+    // Where a new account is signed in at once the two cannot look the same, so the person is told.
+    if (taken && confirmByMail) return null;
+    const refuseTaken = () => {
+      if (taken) throw new HttpError(422, "accounts.emailInUse");
+    };
 
     let companyId: number;
     let newRoleId: number;
@@ -180,11 +185,14 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
           ? [{ id: sender.id }]
           : await tx.select({ id: company.id }).from(company).where(eq(company.companySettingsId, joined.companySettingsId ?? 0));
       if (!target?.id) throw new HttpError(406, "accounts.inviterNotFound");
+      // Only now: without a valid link the answer must not depend on whether the address has an account.
+      refuseTaken();
       companyId = target.id;
       newRoleId = joined.id;
       invitationId = invitation.id;
       addressProven = invitation.mailed;
     } else {
+      refuseTaken();
       const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
       const created = await createCompany(tx, {
         name: cleanText(input.companyName) ?? null,
@@ -209,10 +217,11 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
     });
     if (invitationId !== null) await tx.delete(userInvitation).where(eq(userInvitation.id, invitationId));
     if (mailToken) await saveMailToken(mailToken, userId, "activate", tx);
-    return { userId, authUserId, enabled: !confirmByMail };
+    return { userId, authUserId };
   });
 
-  if (mailToken) {
+  if (!made) await noticeOfSignup(email, locale);
+  else if (mailToken) {
     await sendMail({
       to: [email],
       subjectKey: "email.signupSubject",
@@ -221,7 +230,25 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       locale,
     });
   }
-  return made;
+  return made && !confirmByMail ? { enabled: true, ...made } : { enabled: false };
+}
+
+/** Tells the owner of an account that someone tried to sign up with its address, at most now and then. */
+async function noticeOfSignup(email: string, locale: Locale): Promise<void> {
+  const [owner] = await db
+    .select({ email: ownUser.email, roleType: role.roleType })
+    .from(ownUser)
+    .innerJoin(role, eq(role.id, ownUser.roleId))
+    .where(eq(sql`lower(${ownUser.email})`, email));
+  // The super admin's address is a placeholder, not a mailbox of this installation.
+  if (!owner || owner.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN") || !(await tryConsume("signupNotice", email))) return;
+  await sendMail({
+    to: [owner.email],
+    subjectKey: "email.signupTakenSubject",
+    template: "signup-taken",
+    params: { signInLink: `${appUrl}/sign-in?email=${encodeURIComponent(owner.email)}` },
+    locale,
+  });
 }
 
 /** The page an account e-mail leads to. It asks before it does what the link is for. */

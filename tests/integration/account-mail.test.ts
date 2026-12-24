@@ -1,7 +1,7 @@
 /** Account e-mails: what the links in them do, and what the database keeps of them. */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Mailbox, startMailbox } from "./mailbox.ts";
+import { type Mailbox, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const APP = "https://cmms.example.test";
@@ -132,5 +132,68 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(await me()).toBe(superUserId);
     expect((await parent.client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
     expect(await me()).toBe(childUserId);
+  });
+
+  describe("signing up with an address that has an account", () => {
+    it("answers as for a new address, changes nothing and tells the owner by mail", async () => {
+      const { email } = await activated("taken");
+      const before = await person(email);
+      box.clear();
+      const fresh = await register(address("fresh"));
+      const taken = await register(email.toUpperCase(), `${PASSWORD}-other`);
+      expect({ status: taken.status, body: taken.body }).toEqual({ status: fresh.status, body: fresh.body });
+      expect(taken.status).toBe(200);
+      expect(taken.headers.getSetCookie()).toEqual(fresh.headers.getSetCookie());
+      expect(await person(email)).toEqual(before);
+
+      const [notice, ...more] = box.to(email);
+      expect(more).toEqual([]);
+      expect(notice!.html).toContain(`${APP}/sign-in?email=`);
+      expect(notice!.html).not.toContain("confirm-account");
+      expect(untranslated(notice!.html + notice!.subject)).toEqual([]);
+      // Repeating it does not fill the mailbox.
+      expect((await register(email)).body).toEqual(fresh.body);
+      expect(box.to(email)).toHaveLength(1);
+      expect((await signIn(email)).reply.status).toBe(200);
+    });
+
+    it("signing in afterwards tells no more: an unconfirmed account answers like a wrong password", async () => {
+      const { email } = await activated("probe");
+      const pending = address("probe-new");
+      const guess = `${PASSWORD}-guess`;
+      await register(email, guess);
+      await register(pending, guess);
+      const answer = async (path: string, body: unknown) => {
+        const { status, body: said } = await server.client().post(path, body);
+        return { status, said };
+      };
+      const wrong = await answer("/auth/sign-in/email", { email, password: guess });
+      expect(wrong.status).toBe(401);
+      expect(await answer("/auth/sign-in/email", { email: pending, password: guess })).toEqual(wrong);
+
+      const other = await answer("/auth/signin-ldap", { username: address("nobody"), password: guess });
+      expect(await answer("/auth/signin-ldap", { username: email, password: guess })).toEqual(other);
+      expect(await answer("/auth/signin-ldap", { username: pending, password: guess })).toEqual(other);
+
+      await activate(tokenFor(pending));
+      expect((await signIn(pending, guess)).reply.status).toBe(200);
+    });
+
+    it("an invitation that is not valid does not say so either", async () => {
+      const { email, client } = await activated("inviter");
+      const roles = (await client.get<{ id: number; code: string }[]>("/roles")).body;
+      const role = { id: roles.find((r) => r.code === "TECHNICIAN")!.id };
+      const join = (who: string) =>
+        server.client().post("/auth/signup", { email: who, password: PASSWORD, firstName: "Ada", lastName: "Byron", role, invitationToken: "made-up" });
+      const unknown = await join(address("nobody"));
+      const known = await join(email);
+      expect(unknown.status).toBe(406);
+      expect({ status: known.status, body: known.body }).toEqual({ status: unknown.status, body: unknown.body });
+    });
+
+    it("sends nothing to the platform administrator's placeholder address", async () => {
+      expect((await register("superadmin@test.com")).status).toBe(200);
+      expect(box.to("superadmin@test.com")).toEqual([]);
+    });
   });
 });

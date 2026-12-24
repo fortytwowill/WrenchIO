@@ -1,6 +1,6 @@
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { trustedSsoProviders } from "../config.ts";
-import { account, apiKey, db, ownUser, session, type Tx, user } from "../db/index.ts";
+import { account, apiKey, db, ownUser, session, type Tx, user, verificationToken } from "../db/index.ts";
 
 /** A person as far as signing in is concerned. */
 export interface SignInOwner {
@@ -14,6 +14,16 @@ async function providerVouches(authUserId: string, tx: Tx | typeof db): Promise<
     .select({ id: account.id })
     .from(account)
     .where(and(eq(account.userId, authUserId), inArray(account.providerId, trustedSsoProviders())))
+    .limit(1);
+  return !!link;
+}
+
+/** Whether a disabled account is one whose sign-up was never confirmed, rather than one someone disabled. */
+export async function awaitsConfirmation(personId: number): Promise<boolean> {
+  const [link] = await db
+    .select({ id: verificationToken.id })
+    .from(verificationToken)
+    .where(and(eq(verificationToken.userId, personId), eq(verificationToken.payload, "activate")))
     .limit(1);
   return !!link;
 }

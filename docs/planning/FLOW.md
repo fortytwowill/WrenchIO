@@ -136,7 +136,7 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Action | Checked | While loading | Success | Error | Next screen |
 | --- | --- | --- | --- | --- | --- |
 | Sign in | Fields filled; server checks password and limits | Button spinner | Session starts | Alert in the form; a separate message for too many attempts | Page first asked for, or home |
-| Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail | Alert in the form | Home |
+| Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail (also when the address already has an account) | Alert in the form | Home |
 | Ask for a reset link | E-mail format | Button spinner | Message that a link was sent, whether or not the account exists | Alert | Same |
 | Save a dialog | Required fields; server checks the rest | Button spinner | Green "Saved" notice, dialog closes, lists refresh | Alert in the dialog, which stays open | Same |
 | Delete | Asks to confirm | Button spinner | Record removed | Red notice | The list |

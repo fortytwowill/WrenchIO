@@ -29,6 +29,8 @@ const LIMITS = {
   /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
+  /** Mail to the owner of an account whose address someone signs up with. */
+  signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
