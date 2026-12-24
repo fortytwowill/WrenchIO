@@ -14,9 +14,18 @@ import {
   type WebhookEvent,
 } from "./webhooks";
 
-export function WebhookDialog({ hook, onClose }: { hook: Webhook | null; onClose: () => void }) {
+export function WebhookDialog({
+  hook,
+  onClose,
+  onCreated,
+}: {
+  hook: Webhook | null;
+  onClose: () => void;
+  /** Gets the new webhook's signing secret, which the server shows only this once. */
+  onCreated: (secret: string) => void;
+}) {
   const { t } = useTranslation("settings");
-  const save = useSave<Record<string, unknown>>("webhook-endpoints");
+  const save = useSave<Record<string, unknown>, Webhook>("webhook-endpoints");
   const [url, setUrl] = useState(hook?.url ?? "");
   const [event, setEvent] = useState<WebhookEvent>(hook?.event ?? "NEW_WORK_ORDER");
   const [assetStatuses, setAssetStatuses] = useState(hook?.assetStatuses ?? []);
@@ -44,8 +53,8 @@ export function WebhookDialog({ hook, onClose }: { hook: Webhook | null; onClose
       opened
       onClose={onClose}
       title={t(hook ? "webhooks.edit" : "webhooks.add")}
-      onSubmit={() =>
-        save.mutateAsync({
+      onSubmit={async () => {
+        const saved = await save.mutateAsync({
           id: hook?.id,
           values: {
             url: url.trim(),
@@ -58,8 +67,9 @@ export function WebhookDialog({ hook, onClose }: { hook: Webhook | null; onClose
             approved: event === "WORK_REQUEST_STATUS_CHANGE" && approved !== "any" ? approved === "yes" : null,
             serialize: event.includes("_CHANGE") || (canSerialize && serialize),
           },
-        })
-      }
+        });
+        if (!hook) onCreated(saved.secret);
+      }}
     >
       <TextInput type="url" label={t("webhooks.url")} required maxLength={255} value={url} onChange={(e) => setUrl(e.currentTarget.value)} />
       <Select

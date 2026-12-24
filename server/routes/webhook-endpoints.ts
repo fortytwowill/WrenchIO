@@ -29,6 +29,9 @@ export const router = Router();
 
 type Endpoint = typeof webhookEndpoint.$inferSelect;
 
+/** Enough to tell which secret is in use; the whole one is shown only when it is made. */
+const masked = (secret: string) => `••••${secret.slice(-4)}`;
+
 async function show(rows: Endpoint[]) {
   const filters = await endpointFilters(rows.map((r) => r.id));
   const categories = await byIds(workOrderCategory, rows.flatMap((r) => filters(r.id).categoryIds));
@@ -37,7 +40,7 @@ async function show(rows: Endpoint[]) {
     return {
       ...auditFields(row),
       url: row.url,
-      secret: row.secret,
+      secret: masked(row.secret),
       code: null,
       enabled: row.enabled,
       event: row.event,
@@ -148,7 +151,7 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
     await saveFilters(tx, row!.id, data, categories);
     return row!;
   });
-  res.json(await showSaved(saved, data));
+  res.json({ ...(await showSaved(saved, data)), secret: saved.secret });
 });
 
 router.get("/webhook-endpoints", requireClient, async (_req, res) => {

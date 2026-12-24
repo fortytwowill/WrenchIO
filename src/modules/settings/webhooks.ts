@@ -71,6 +71,7 @@ export type Webhook = {
   id: number;
   url: string;
   event: WebhookEvent;
+  /** Masked, except in the reply that creates the webhook. */
   secret: string;
   assetStatuses: string[];
   workOrderStatuses: string[];

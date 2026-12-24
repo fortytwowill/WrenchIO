@@ -172,6 +172,7 @@ The operator is whoever runs the installation and holds its `.env`.
 | Password hashes | Nobody through the app | Argon2id or BCrypt |
 | Session records (address, browser) | Not shown in the app | HTTP-only cookie; origin check on every write |
 | API keys | Shown once to their owner, when created | Stored as a hash, which no reply contains |
+| Webhook signing secrets | People who may view settings: in full once, when created or replaced, then the last four characters | Company scoping |
 | Names, e-mails, phone numbers, hourly rates | People with "People and teams" permissions; names in pick lists are visible to the whole company | Company scoping |
 | Signatures, comments, files | People who may open the work order or file | Signed links that expire after three hours (`server/lib/storage.ts`) |
 | Contact given on a request portal | People who may open the request | Company scoping |

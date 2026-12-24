@@ -1,4 +1,4 @@
-import { Button, Card, Group, PasswordInput, Stack, Text } from "@mantine/core";
+import { Button, Card, Group, Stack, Text } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import { useGet, useRemove, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Empty, Failed, Loading } from "../../components/States";
 import { formatDateTime } from "../../lib/format";
+import { SecretModal } from "./SecretModal";
 import { WebhookDialog } from "./WebhookDialog";
 import type { Webhook } from "./webhooks";
 
@@ -14,8 +15,9 @@ export default function WebhooksTab() {
   const { t } = useTranslation("settings");
   const query = useGet<Webhook[]>("webhook-endpoints");
   const remove = useRemove("webhook-endpoints");
-  const rotate = useWrite((id: number) => api.patch(`webhook-endpoints/${id}/rotate-secret`), "webhook-endpoints");
+  const rotate = useWrite((id: number) => api.patch<{ message: string }>(`webhook-endpoints/${id}/rotate-secret`), "webhook-endpoints");
   const [editing, setEditing] = useState<Webhook | "new" | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
 
   if (query.isError) return <Failed error={query.error} onRetry={() => void query.refetch()} />;
   if (!query.data) return <Loading />;
@@ -38,17 +40,12 @@ export default function WebhooksTab() {
             <Text size="sm" c="dimmed">
               {t("webhooks.lastTriggered", { date: formatDateTime(hook.lastTriggeredAt) })}
             </Text>
-            <PasswordInput
-              label={t("webhooks.secret")}
-              value={hook.secret}
-              readOnly
-              visibilityToggleButtonProps={{ "aria-label": t("webhooks.showSecret"), tabIndex: 0 }}
-            />
+            <Text size="sm">{t("webhooks.secret", { secret: hook.secret })}</Text>
             <Group gap="xs">
               <Button variant="default" onClick={() => setEditing(hook)}>
                 {t("common:actions.edit")}
               </Button>
-              <ConfirmButton color="orange" message={t("webhooks.rotateConfirm")} onConfirm={() => rotate.mutateAsync(hook.id)}>
+              <ConfirmButton color="orange" message={t("webhooks.rotateConfirm")} onConfirm={async () => setSecret((await rotate.mutateAsync(hook.id)).message)}>
                 {t("webhooks.rotate")}
               </ConfirmButton>
               <ConfirmButton onConfirm={() => remove.mutateAsync(hook.id)} />
@@ -56,7 +53,8 @@ export default function WebhooksTab() {
           </Stack>
         </Card>
       ))}
-      {editing && <WebhookDialog hook={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <WebhookDialog hook={editing === "new" ? null : editing} onClose={() => setEditing(null)} onCreated={setSecret} />}
+      <SecretModal title={t("webhooks.secretTitle")} help={t("webhooks.secretHelp")} value={secret} onClose={() => setSecret(null)} />
     </Stack>
   );
 }

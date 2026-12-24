@@ -80,6 +80,7 @@ refused:
 - Only people who may edit others set an hourly rate.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
   or removing a person still ends their keys.
+- A webhook's signing secret is shown when it is created or replaced, and masked after that.
 - A request portal lists assets or locations only when it has that field open.
 - Single sign-on joins a password account only after its address was proven by a mailed invitation or a
   password reset. Password accounts that existed before this count as unproven until their owner resets

@@ -737,7 +737,7 @@ An in-app notice.
 
 #### `webhook_endpoint`
 
-Where one event is sent. `secret` signs it.
+Where one event is sent. `secret` signs it; replies mask it after it was made.
 
 | Field | Type | Required | Note |
 | --- | --- | --- | --- |

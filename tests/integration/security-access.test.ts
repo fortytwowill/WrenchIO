@@ -186,4 +186,25 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(401);
     });
   });
+
+  describe("webhook secrets", () => {
+    it("are shown in full when made or replaced, and masked after that", async () => {
+      const body = { url: "http://93.184.216.34/hook", event: "NEW_WORK_ORDER" };
+      const stored = async (id: number) => (await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id)))[0]!.secret;
+      const listed = async (id: number) => (await made<any[]>(admin, "GET", "/webhook-endpoints")).find((h) => h.id === id).secret as string;
+
+      const hook = await made(admin, "POST", "/webhook-endpoints", body);
+      expect(hook.secret).toMatch(/^whsec_[0-9a-f]{64}$/);
+      expect(hook.secret).toBe(await stored(hook.id));
+      expect(await listed(hook.id)).toBe(`••••${hook.secret.slice(-4)}`);
+      expect((await made(admin, "PATCH", `/webhook-endpoints/${hook.id}`, body)).secret).toBe(`••••${hook.secret.slice(-4)}`);
+      expect(await stored(hook.id)).toBe(hook.secret);
+
+      expect(await status(other, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`)).toBe(403);
+      const { message: next } = await made(admin, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`);
+      expect(next).not.toBe(hook.secret);
+      expect(next).toBe(await stored(hook.id));
+      expect(await listed(hook.id)).toBe(`••••${next.slice(-4)}`);
+    });
+  });
 });
