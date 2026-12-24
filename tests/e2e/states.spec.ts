@@ -146,6 +146,50 @@ test("an expired session says so, a sign-out does not", async ({ page, context }
   await expect(page.getByText(/session expired/i)).toHaveCount(0);
 });
 
+test("a sign-out the server did not get is repeated, and opens nothing meanwhile", async ({ page, context }, testInfo) => {
+  await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /menu/i }).last().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  const notice = page.getByText("the server could not be told");
+  await expect(notice).toBeVisible();
+  await looksRight(page, testInfo, "sign-out-pending");
+
+  // The connection is back but the server refuses: coming from the provider's address opens nothing.
+  const signOut = "**/api/auth/sign-out";
+  await page.route(signOut, (r) => r.fulfill({ status: 503, body: "" }));
+  await context.setOffline(false);
+  await page.goto("/sign-in?sso=done");
+  await expect(notice).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+
+  await page.unroute(signOut);
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText(/session expired/i)).toHaveCount(0);
+  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+});
+
+test("signing in again while a sign-out is pending keeps the new session", async ({ page }) => {
+  const email = await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.route("**/api/auth/sign-out", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.getByRole("button", { name: /menu/i }).last().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByText("the server could not be told")).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.locator('form button[type="submit"]').click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.unroute("**/api/auth/sign-out");
+  await page.reload();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+});
+
 test("a server that cannot be reached is named in plain words", async ({ page }, testInfo) => {
   await enter(page);
   await expect(page.getByRole("navigation").first()).toBeVisible();

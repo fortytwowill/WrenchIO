@@ -150,7 +150,7 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Reject a request | Same, plus a reason | Button spinner | Status shows rejected, with the reason | Alert in the dialog | Same |
 | Send a portal request | Required fields, photo or file if required, challenge if set | Button spinner | Thank-you message | Alert in the form | Same |
 | Export CSV | View others' permission | Button spinner | File downloads | Red notice | Same |
-| Sign out | Warns if changes are unsent | None | Session and saved data removed | None shown | `/sign-in` |
+| Sign out | Warns if changes are unsent | None | Session and saved data removed | Saved data is removed; the sign-in page says the session is still open on the server and repeats the request every 30 seconds, on reconnecting and at the next start | `/sign-in` |
 
 ## Empty, offline and error screens
 

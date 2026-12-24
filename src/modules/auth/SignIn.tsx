@@ -5,6 +5,7 @@ import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { api, ApiError } from "../../api/client";
 import { keptCount } from "../../api/offline";
 import { useAuth } from "../../app/auth";
+import { signOutPending } from "../../app/sign-out";
 import { AuthCard } from "./AuthCard";
 import { useProviders } from "./providers";
 import { SsoButton } from "./SsoButton";
@@ -14,7 +15,7 @@ const safePath = (path: string | null | undefined) => (path && /^\/(?![/\\])/.te
 
 export default function SignIn() {
   const { t } = useTranslation("auth");
-  const { signedIn, signIn, resume, expired } = useAuth();
+  const { signedIn, signIn, signInWith, resume, expired, signOutUnconfirmed } = useAuth();
   const [params] = useSearchParams();
   const state = useLocation().state as { from?: string } | null;
   const from = safePath(state?.from ?? params.get("from"));
@@ -27,10 +28,12 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Back from the identity provider with the session cookie already set.
+  // Back from the identity provider with the session cookie already set. With a sign-out still to finish
+  // when the page opened, the cookie is the old one.
+  const [leftOver] = useState(signOutPending);
   useEffect(() => {
-    if (sso === "done" && !signedIn) resume();
-  }, [sso, signedIn, resume]);
+    if (sso === "done" && !signedIn && !leftOver) resume();
+  }, [sso, signedIn, leftOver, resume]);
 
   if (signedIn) return <Navigate to={from} replace />;
 
@@ -47,8 +50,7 @@ export default function SignIn() {
     setError(null);
     try {
       if (ldap) {
-        await api.post("auth/signin-ldap", { username: login.trim(), password });
-        resume();
+        await signInWith(() => api.post("auth/signin-ldap", { username: login.trim(), password }));
       } else await signIn(login.trim(), password);
     } catch (e) {
       fail(e, t(ldap ? "failedLdap" : "failed"));
@@ -62,6 +64,11 @@ export default function SignIn() {
           {expired && (
             <Alert color="yellow" role="status">
               {t("sessionExpired")}
+            </Alert>
+          )}
+          {signOutUnconfirmed && (
+            <Alert color="yellow" role="status">
+              {t("signOutUnconfirmed")}
             </Alert>
           )}
           {kept > 0 && (

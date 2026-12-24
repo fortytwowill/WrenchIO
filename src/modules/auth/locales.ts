@@ -39,6 +39,7 @@ const en = {
   deletedText: "Your account has been deleted.",
   unsentKept: "{{count}} change(s) saved on this device will be sent after you sign in with the same account.",
   sessionExpired: "Your session expired. Sign in again.",
+  signOutUnconfirmed: "You are signed out on this device, but the server could not be told. Keep this page open: it tries again until the session is closed.",
 };
 
 const fr: typeof en = {
@@ -82,6 +83,7 @@ const fr: typeof en = {
   deletedText: "Votre compte a été supprimé.",
   unsentKept: "{{count}} modification(s) enregistrée(s) sur cet appareil seront envoyées après votre connexion avec le même compte.",
   sessionExpired: "Votre session a expiré. Connectez-vous de nouveau.",
+  signOutUnconfirmed: "Vous êtes déconnecté sur cet appareil, mais le serveur n'a pas pu en être avisé. Gardez cette page ouverte : elle réessaie jusqu'à ce que la session soit fermée.",
 };
 
 const es: typeof en = {
@@ -125,6 +127,7 @@ const es: typeof en = {
   deletedText: "Tu cuenta se eliminó.",
   unsentKept: "{{count}} cambio(s) guardado(s) en este dispositivo se enviarán cuando inicies sesión con la misma cuenta.",
   sessionExpired: "Tu sesión expiró. Vuelve a iniciar sesión.",
+  signOutUnconfirmed: "Se cerró la sesión en este dispositivo, pero no se pudo avisar al servidor. Deja esta página abierta: lo intentará hasta que la sesión quede cerrada.",
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };
