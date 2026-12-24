@@ -13,6 +13,7 @@ import {
   workOrderCustomers,
   workOrderFiles,
   file,
+  preventiveMaintenance,
   type Tx,
 } from "../db/index.ts";
 import { config } from "../config.ts";
@@ -24,9 +25,11 @@ import { badRequest, conflict, forbidden, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
+import { findOwned } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { setCustomFieldValues } from "./custom-fields.ts";
+import { assertViewPm } from "./preventive-maintenances.ts";
 import { cleanText } from "./sanitize.ts";
 import {
   canDeleteWorkOrder,
@@ -187,6 +190,8 @@ export async function afterWorkOrderCreated(id: number): Promise<void> {
 export async function createWorkOrderByUser(input: WorkOrderPost): Promise<number> {
   assertCan("create", "WORK_ORDERS");
   await assertPostRefs(input);
+  // Its next run waits for this work order, and the reply names it.
+  if (input.parentPreventiveMaintenance) await assertViewPm(await findOwned(preventiveMaintenance, input.parentPreventiveMaintenance.id));
   const me = actor();
   const autoAssign = me.preferences.autoAssignWorkOrders;
   const id = await createWorkOrder({

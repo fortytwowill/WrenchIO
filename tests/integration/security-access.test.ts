@@ -470,4 +470,19 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await count()).toBe(7);
     });
   });
+
+  describe("new work orders", () => {
+    it("name a preventive maintenance only if the person may view it", async () => {
+      const plan = { name: "plan", title: "plan", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "COMPLETED_DATE", startsOn: "2040-01-01" };
+      const hidden = (await made(admin, "POST", "/preventive-maintenances", plan)).id;
+      const assigned = (await made(admin, "POST", "/preventive-maintenances", { ...plan, assignedTo: [ref(tech.id)] })).id;
+      const foreign = (await made(other, "POST", "/preventive-maintenances", plan)).id;
+      const create = (client: Client, id: number) => status(client, "POST", "/work-orders", { title: "from plan", parentPreventiveMaintenance: ref(id) });
+      expect(await create(tech.client, hidden)).toBe(403);
+      expect(await create(tech.client, foreign)).toBe(400);
+      expect((await made(admin, "GET", `/preventive-maintenances/${hidden}`)).nextWorkOrderDate).not.toBeNull();
+      expect(await create(tech.client, assigned)).toBe(200);
+      expect(await create(admin, hidden)).toBe(200);
+    });
+  });
 });
