@@ -25,7 +25,7 @@ import { assertCan, can } from "../lib/permissions.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
-import { objectKey, putObject } from "../lib/storage.ts";
+import { objectKey, putObject, safeContentType } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { accessibleTask } from "../services/task-access.ts";
 
@@ -61,17 +61,6 @@ async function receiveFiles(req: Request, res: Response): Promise<Express.Multer
   return files;
 }
 
-/** The content type by signature where one is recognisable; a client can claim anything. */
-function contentType(data: Buffer, claimed: string): string {
-  const starts = (hex: string, at = 0) => data.subarray(at, at + hex.length / 2).toString("hex") === hex;
-  if (starts("89504e470d0a1a0a")) return "image/png";
-  if (starts("ffd8ff")) return "image/jpeg";
-  if (starts("47494638")) return "image/gif";
-  if (starts("52494646") && starts("57454250", 8)) return "image/webp";
-  if (starts("25504446")) return "application/pdf";
-  return claimed || "application/octet-stream";
-}
-
 interface Owner {
   folder: string;
   companyId: number;
@@ -87,7 +76,7 @@ async function storeFiles(files: Express.Multer.File[], owner: Owner) {
     files.map(async (f) => {
       const name = f.originalname.replaceAll("\0", "").slice(0, 255) || "unnamed";
       const path = objectKey(name, owner.folder);
-      await putObject(path, f.buffer, contentType(f.buffer, f.mimetype));
+      await putObject(path, f.buffer, safeContentType(f.buffer, f.mimetype));
       return {
         name,
         path,
