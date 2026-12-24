@@ -224,10 +224,12 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     const owner = await server.signUp("reset");
     expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
     const { db, verification, user } = await database();
-    const { and, eq, like } = await import("drizzle-orm");
+    const { eq } = await import("drizzle-orm");
     const [account] = await db.select().from(user).where(eq(user.email, owner.email));
-    const [link] = await db.select().from(verification).where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, account!.id)));
-    const token = link!.identifier.split(":")[1]!;
+    // The token is only in the mail (see account-mail.test.ts); the link it made is replaced by one known here.
+    expect(await db.delete(verification).where(eq(verification.value, account!.id)).returning()).toHaveLength(1);
+    const token = randomUUID();
+    await db.insert(verification).values({ id: randomUUID(), identifier: `reset-password:${token}`, value: account!.id, expiresAt: new Date(Date.now() + 60_000) });
     const reset = (newPassword: string) => server.client().post("/auth/reset-password", { token, newPassword });
     expect((await reset("password1234")).status).toBe(400);
     expect((await reset(NEW_PASSWORD)).status).toBe(200);

@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   company,
@@ -20,6 +20,7 @@ import { createdByActor } from "../lib/audit.ts";
 import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
+import { hashToken } from "../lib/tokens.ts";
 import type { Locale } from "../../src/i18n/locales.ts";
 import { createCompany } from "./company.ts";
 import type { MailLinkKind } from "./accounts.ts";
@@ -27,7 +28,6 @@ import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 
 const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
-const hashToken = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
 /** Java's Helper.generateStringId(). */
 export const randomId = (): string =>
   Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[n % 36]).join("");
@@ -224,7 +224,7 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   return made;
 }
 
-/** Links in account e-mails work for 20 minutes, and only for the action they were sent for. */
+/** Links in account e-mails work for 20 minutes, and only for the action they were sent for. Only the hash is kept. */
 export async function saveMailToken(token: string, userId: number, kind: MailLinkKind, tx: Tx | typeof db = db): Promise<void> {
-  await tx.insert(verificationToken).values({ token, userId, payload: kind, createdAt: new Date(), expiryDate: new Date(Date.now() + 20 * 60_000) });
+  await tx.insert(verificationToken).values({ token: hashToken(token), userId, payload: kind, createdAt: new Date(), expiryDate: new Date(Date.now() + 20 * 60_000) });
 }

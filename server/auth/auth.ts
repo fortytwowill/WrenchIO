@@ -79,6 +79,8 @@ export const auth = betterAuth({
   // A failure Better Auth would show on its own page (a callback without state) goes to the sign-in page.
   onAPIError: { errorURL: new URL("/sign-in?sso=error", config.APP_URL).href },
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
+  // The tokens of reset links and provider round trips, readable only by whoever holds the link.
+  verification: { storeIdentifier: "hashed" },
   emailAndPassword: {
     enabled: true,
     // Sign-up goes through /api/auth/signup, which also creates the company records.
