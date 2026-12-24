@@ -825,13 +825,13 @@ Every record belongs to one company. 39 tables have a `company_id`. The others g
 row: categories, roles, checklists and custom fields through `company_settings_id`; readings through the meter;
 costs through the work order; link tables through either side.
 
-PostgreSQL does not enforce this: there is no row-level security
-([ADR 0005](../adr/0005-tenant-isolation-in-the-application.md)). The server does, in `server/lib/tenant.ts`:
+PostgreSQL row-level security enforces it ([ADR 0010](../adr/0010-row-level-security.md)); the policies are in
+`server/db/rls.ts`. The server checks it as well, in `server/lib/tenant.ts`:
 
 | Function | Rule |
 | --- | --- |
 | `inCompany` | Lists hold only the person's own company |
-| `findOwned` | One record: 404 if missing, 403 if in a company the person cannot reach |
+| `findOwned` | One record: 404 if missing or in a company the person cannot reach |
 | `assertRefs` | Every id in a request body must exist in the person's company, or in a linked child company |
 | `assertPickable` | A newly linked vendor or customer must be one the person may pick |
 | `assertAttachable` | A newly attached file must be the person's own upload, unless they may see others' files |

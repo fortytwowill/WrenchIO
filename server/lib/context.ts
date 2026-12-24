@@ -14,6 +14,7 @@ import {
   roleViewPermissions,
   superAccountRelation,
 } from "../db/index.ts";
+import { companyScope, systemScope, withScope } from "../db/scope.ts";
 import type { Locale } from "../../src/i18n/locales.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { Language, PermissionEntity, RoleCode, RoleType } from "./enums.ts";
@@ -65,7 +66,9 @@ export function actor(): Actor {
 }
 
 export function runAs<T>(who: Actor, fn: () => T): T {
-  return storage.run(who, fn);
+  // The database shows this person their company and its child companies; platform admins see all.
+  const scope = who.isSuperAdmin ? systemScope : companyScope([who.companyId, ...who.childCompanyIds]);
+  return storage.run(who, () => withScope(scope, fn));
 }
 
 async function permissionSet(

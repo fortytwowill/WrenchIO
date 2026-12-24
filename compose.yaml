@@ -15,7 +15,10 @@ services:
     env_file: .env
     environment:
       PORT: "3201"
-      DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-wrenchio}
+      # The server's login, which row-level security applies to. The migrate step creates it.
+      DATABASE_URL: postgresql://wrenchio_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-wrenchio}
+      # The owner, for the migrate step only: the server process is started without it.
+      MIGRATION_DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-wrenchio}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
       APP_URL: ${APP_URL:?set APP_URL to the address people open}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}

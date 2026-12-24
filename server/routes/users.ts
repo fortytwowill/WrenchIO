@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, exists, gte, inArray, notExists, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
 import { requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
-import { company, db, file, location, ownUser, role, user, userInvitation } from "../db/index.ts";
+import { company, db, systemDb, file, location, ownUser, role, user, userInvitation } from "../db/index.ts";
 import { updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { byIds, userMini } from "../lib/dto.ts";
@@ -79,7 +79,7 @@ router.post("/users/invite", async (req, res) => {
   const invited = await db.transaction(async (tx) => {
     const made: { email: string; url: string }[] = [];
     for (const email of input.emails) {
-      if (!z.email().safeParse(email).success || (await emailTaken(email, tx))) throw new HttpError(406, "accounts.emailInUse");
+      if (!z.email().safeParse(email).success || (await emailTaken(email))) throw new HttpError(406, "accounts.emailInUse");
       await revokeInvitations(email, me.companyId, tx);
       const token = await issueInvitation(email, joined.id, tx, mailed);
       made.push({ email, url: `${appUrl}/account/register?email=${encodeURIComponent(email)}&role=${joined.id}&token=${token}` });
@@ -114,13 +114,20 @@ router.get("/users/invitations/last-week", requireClient, async (_req, res) => {
       and(
         inArray(userInvitation.createdBy, members),
         gte(userInvitation.createdAt, new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)),
-        notExists(db.select({ x: sql`1` }).from(ownUser).where(sql`lower(${ownUser.email}) = lower(${userInvitation.email})`)),
       ),
     )
     .orderBy(desc(userInvitation.createdAt));
+  // Someone who has an account by now, in any company, is no longer invited.
+  const invited = [...new Set(rows.map((r) => r.email.toLowerCase()))];
+  const email = sql<string>`lower(${ownUser.email})`;
+  const joined = invited.length ? await systemDb.select({ email }).from(ownUser).where(inArray(email, invited)) : [];
+  const taken = new Set(joined.map((r) => r.email));
   // Newest invitation per address.
   const latest = new Map<string, (typeof rows)[number]>();
-  for (const r of rows) if (!latest.has(r.email.toLowerCase())) latest.set(r.email.toLowerCase(), r);
+  for (const r of rows) {
+    const address = r.email.toLowerCase();
+    if (!taken.has(address) && !latest.has(address)) latest.set(address, r);
+  }
   res.json([...latest.values()]);
 });
 

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { beforeSso, type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 const directoryEntry = vi.hoisted(() => ({ dn: "uid=johnsmith,dc=example", uid: "johnsmith" as string | undefined, mail: "john@directory.test", givenName: "John", sn: "Smith" }));
 
@@ -89,7 +90,11 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
   });
 
   /** Dynamic: server modules read the environment that startServer() sets. */
-  const database = async () => ({ ...(await import("../../server/db/index.ts")), ...(await import("drizzle-orm")) });
+  const database = async () => {
+    const module = await import("../../server/db/index.ts");
+    // Tests look across companies: the system handle.
+    return { ...module, db: module.systemDb, ...(await import("drizzle-orm")) };
+  };
 
   /** Signs in through the provider and returns the client with whatever session it got. */
   async function throughProvider(sub: string, email: string, verified: boolean): Promise<{ client: Client; userId: string | undefined; location: string }> {
@@ -163,7 +168,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
     await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
 
     const { proveAddress } = await import("../../server/auth/credentials.ts");
-    expect(await proveAddress(ssoOwner)).toBe("proven");
+    expect(await asSystem(() => proveAddress(ssoOwner))).toBe("proven");
     expect(await links(id)).toEqual(["credential"]);
     expect(await keyStatus(key.code)).toBe(200);
     expect((await before.client.get("/auth/me")).status).toBe(401);
@@ -198,7 +203,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
   });
 
   it("makes no key for a request whose session a reset ended meanwhile", async () => {
-    const { db, apiKey, ownUser, session, eq, count, sql } = await database();
+    const { db, apiKey, ownUser, session, eq, count } = await database();
     const [me] = await db.select().from(ownUser).where(eq(ownUser.id, bossId));
     const keys = async () => (await db.select({ n: count() }).from(apiKey).where(eq(apiKey.userId, bossId)))[0]!.n;
     const before = await keys();
@@ -210,8 +215,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
       let answered = false;
       pending = boss.post("/api-keys", { label: "too late" }).finally(() => (answered = true));
       // Until the request is waiting for that lock, or has answered without taking it.
-      const waiting = sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
-      while (!answered && !(await db.execute(waiting)).length) continue;
+      while (!answered && !(await server.lockWaits())) continue;
       await tx.delete(session).where(eq(session.userId, me!.authUserId!));
     });
     expect((await pending!).status).toBe(401);
@@ -228,7 +232,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
   });
 
   it("makes one successor when a key is rotated twice at once", async () => {
-    const { db, apiKey, ownUser, eq, count, sql } = await database();
+    const { db, apiKey, ownUser, eq, count } = await database();
     const key = await makeKey(boss);
     const keys = async () => (await db.select({ n: count() }).from(apiKey).where(eq(apiKey.userId, bossId)))[0]!.n;
     const before = await keys();
@@ -239,8 +243,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
       // Holds both rotations after they have read the key as live.
       await tx.select().from(ownUser).where(eq(ownUser.id, bossId)).for("update");
       pending = [1, 2].map(() => boss.post(`/api-keys/${key.id}/rotate`).finally(() => answered++));
-      const waiting = sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
-      while (answered < 2 && (await db.execute(waiting)).length < 2) continue;
+      while (answered < 2 && (await server.lockWaits()) < 2) continue;
     });
     expect((await Promise.all(pending)).map((r) => r.status).sort()).toEqual([200, 400]);
     expect(await keys()).toBe(before + 1);
@@ -271,7 +274,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
   });
 
   it("serves a password change that cannot overwrite a reset finishing meanwhile", async () => {
-    const { db, account, ownUser, eq, and, sql } = await database();
+    const { db, account, ownUser, eq, and } = await database();
     const [me] = await db.select().from(ownUser).where(eq(ownUser.id, bossId));
     const credential = and(eq(account.userId, me!.authUserId!), eq(account.providerId, "credential"));
     const theirs = await Bun.password.hash("Owners-new-pass-3!");
@@ -283,8 +286,7 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
       // What a reset does first: write the new hash.
       await tx.update(account).set({ password: theirs }).where(credential);
       pending = boss.post("/auth/updatepwd", { oldPassword: PASSWORD, newPassword: "Squatter-pass-4!" }).finally(() => (answered = true));
-      const waiting = sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
-      while (!answered && !(await db.execute(waiting)).length) continue;
+      while (!answered && !(await server.lockWaits())) continue;
     });
     expect((await pending!).status).toBe(406);
     expect((await db.select().from(account).where(credential))[0]!.password).toBe(theirs);

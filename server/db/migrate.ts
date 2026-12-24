@@ -2,8 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
+import { PgBoss } from "pg-boss";
 import postgres from "postgres";
 import { loadEnv } from "../env.ts";
+import { applyRls } from "./rls.ts";
+import { GROUP_ROLES, ensureGroupRoles, provisionLogin } from "./roles.ts";
 
 const MIGRATIONS = new URL("../drizzle/", import.meta.url).pathname;
 /** The last Liquibase change set of the Java app. A database behind it must run that release first. */
@@ -41,11 +44,52 @@ async function adoptLegacyDatabase(sql: postgres.Sql): Promise<void> {
   console.log("Existing database adopted: baseline recorded without running it.");
 }
 
-export async function runMigrations(url: string): Promise<void> {
-  const sql = postgres(url, { max: 1, onnotice: () => {} });
+/**
+ * pg-boss's tables are installed by the owner, and the runtime login gets direct access to them:
+ * the queue connects without switching to a group role.
+ */
+async function installQueue(ownerUrl: string): Promise<void> {
+  const boss = new PgBoss({ connectionString: ownerUrl, supervise: false, schedule: false });
+  await boss.start();
+  await boss.stop();
+}
+
+async function grantQueue(owner: postgres.Sql, loginUrl: string): Promise<void> {
+  const login = `"${decodeURIComponent(new URL(loginUrl).username)}"`;
+  for (const statement of [
+    `GRANT USAGE ON SCHEMA pgboss TO ${login}`,
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA pgboss TO ${login}`,
+    `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA pgboss TO ${login}`,
+    `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA pgboss TO ${login}`,
+  ]) {
+    await owner.unsafe(statement);
+  }
+}
+
+/**
+ * Migrations, the job queue's schema and row-level security, as the database owner. `loginUrl` is
+ * what the server will connect with; `provision` creates or updates that login.
+ */
+export async function runMigrations(ownerUrl: string, { loginUrl, provision }: { loginUrl: string; provision: boolean }): Promise<void> {
+  const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
   try {
     await adoptLegacyDatabase(sql);
     await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
+    await installQueue(ownerUrl);
+    await applyRls(sql);
+    if (provision) await provisionLogin(sql, loginUrl, GROUP_ROLES);
+    await grantQueue(sql, loginUrl);
+  } finally {
+    await sql.end();
+  }
+}
+
+/** The roles alone, for before a dump is restored into a new cluster: a dump carries no roles. */
+export async function createRoles(ownerUrl: string, loginUrl: string): Promise<void> {
+  const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
+  try {
+    await ensureGroupRoles(sql);
+    await provisionLogin(sql, loginUrl, GROUP_ROLES);
   } finally {
     await sql.end();
   }
@@ -53,8 +97,10 @@ export async function runMigrations(url: string): Promise<void> {
 
 if (import.meta.main) {
   loadEnv();
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set");
-  await runMigrations(url);
+  const owner = process.env.MIGRATION_DATABASE_URL;
+  const loginUrl = process.env.DATABASE_URL;
+  if (!owner || !loginUrl) throw new Error("Set MIGRATION_DATABASE_URL (the database owner) and DATABASE_URL (the app's login)");
+  if (process.argv.includes("--roles-only")) await createRoles(owner, loginUrl);
+  else await runMigrations(owner, { loginUrl, provision: true });
   console.log("Database is up to date.");
 }

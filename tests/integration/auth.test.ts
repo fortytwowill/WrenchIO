@@ -13,6 +13,7 @@ import { createServer, type Server } from "node:http";
 import { Client as Ldap } from "ldapts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { beforeSso, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 const LDAP_URL = process.env.TEST_LDAP_URL;
 const LDAP_ADMIN = process.env.TEST_LDAP_ADMIN_DN ?? "cn=admin,dc=example,dc=test";
@@ -91,7 +92,11 @@ afterAll(async () => {
 });
 
 // Server modules are imported late: they read the environment startServer() sets.
-const database = () => import("../../server/db/index.ts");
+const database = async () => {
+  const module = await import("../../server/db/index.ts");
+  // Tests look across companies: the system handle.
+  return { ...module, db: module.systemDb };
+};
 
 async function signIn(email: string, password = PASSWORD): Promise<{ client: Client; status: number }> {
   const client = server.client();
@@ -491,7 +496,7 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("LDAP", () => {
       await ldap.add(dn("bob"), entry("bob", `bob-${run}@example.test`));
     });
     const { syncLdapUsers } = await import("../../server/services/ldap.ts");
-    await syncLdapUsers();
+    await asSystem(() => syncLdapUsers());
     expect((await alice.client.get("/auth/me")).status).toBe(401);
     const { db, ownUser } = await database();
     const { eq } = await import("drizzle-orm");

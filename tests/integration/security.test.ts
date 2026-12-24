@@ -54,7 +54,7 @@ interface Seeded {
 async function seed(server: TestServer, tag: string): Promise<Seeded> {
   const { client: c, user } = await server.signUp(tag);
   // Server modules are imported late: they read the environment startServer() sets.
-  const { db, notification, workOrderHistory } = await import("../../server/db/index.ts");
+  const { systemDb: db, notification, workOrderHistory } = await import("../../server/db/index.ts");
   const { eq } = await import("drizzle-orm");
   const id = async (method: string, path: string, body?: unknown) => (await made(c, method, path, body)).id as number;
   const tech = await join(server, c, "TECHNICIAN", `${tag}-tech-${randomUUID().slice(0, 6)}@example.test`);
@@ -492,13 +492,14 @@ let b: Seeded;
 
 /** Every row of every table, to prove a batch of requests changed nothing. */
 async function snapshot(): Promise<Map<string, string[]>> {
-  const { sql } = await import("../../server/db/index.ts");
-  const tables = await sql<{ name: string }[]>`select tablename as name from pg_tables where schemaname = 'public'`;
+  const { systemDb } = await import("../../server/db/index.ts");
+  const { sql } = await import("drizzle-orm");
+  const tables = await systemDb.execute<{ name: string }>(sql`select tablename as name from pg_tables where schemaname = 'public'`);
   const out = new Map<string, string[]>();
   for (const { name } of tables) {
     // Sign-in bookkeeping moves on its own.
     if (name === "session") continue;
-    const rows = await sql.unsafe<{ row: string }[]>(`select (to_jsonb(t) - 'last_used' - 'last_login')::text as row from "${name}" t`);
+    const rows = await systemDb.execute<{ row: string }>(sql.raw(`select (to_jsonb(t) - 'last_used' - 'last_login')::text as row from "${name}" t`));
     out.set(name, rows.map((r) => r.row).sort());
   }
   return out;
@@ -633,7 +634,7 @@ describe.skipIf(!TEST_DATABASE_URL)("another company", () => {
     const changed = difference(before, await snapshot());
     // Whatever the import did, A's rows stay as they were and nothing new points at them.
     expect(changed.filter((c) => c.startsWith("-") && c.includes("zza"))).toEqual([]);
-    const { db, asset, workOrder } = await import("../../server/db/index.ts");
+    const { systemDb: db, asset, workOrder } = await import("../../server/db/index.ts");
     const { and, eq, or } = await import("drizzle-orm");
     expect(await db.select().from(asset).where(and(eq(asset.companyId, b.ids.company), eq(asset.locationId, a.ids.location)))).toEqual([]);
     expect(await db.select().from(workOrder).where(and(eq(workOrder.companyId, b.ids.company), or(eq(workOrder.assetId, a.ids.asset), eq(workOrder.locationId, a.ids.location))))).toEqual([]);

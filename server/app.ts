@@ -5,6 +5,7 @@ import { toNodeHandler } from "better-auth/node";
 import { resolve } from "node:path";
 import { config, isProduction, trustedOrigins } from "./config.ts";
 import { auth } from "./auth/auth.ts";
+import { systemScope, withScope } from "./db/scope.ts";
 import { limitPublicRead, requireActor } from "./auth/require-actor.ts";
 import { limitAuthBody } from "./lib/auth-body-limit.ts";
 import { clientIp, trustProxySetting } from "./lib/client-ip.ts";
@@ -56,7 +57,8 @@ export async function createApp(): Promise<Express> {
     (req, res, next) => {
       // Better Auth resolves dot segments, so a path that changes when resolved could reach any of its routes.
       if (new URL(req.url, "http://local").pathname !== req.path) return next();
-      return authHandler(req, res);
+      // Sign-in works across companies, and so do the hooks it runs.
+      return withScope(systemScope, () => authHandler(req, res));
     },
   );
   for (const m of modules) if (m.publicRouter) app.use("/api", json, rejectNulBytes, m.publicRouter);

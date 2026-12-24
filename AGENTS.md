@@ -48,6 +48,9 @@ bun run check         # everything above except e2e, plus docs
 - Containers run on Kiri (`kiri compose …`), never Docker Desktop, Colima or OrbStack.
 - Every query on company data is limited to the actor's company (`server/lib/tenant.ts`), and every id a
   request body points at is checked with `assertRefs`. A new endpoint needs a cross-company test.
+- PostgreSQL row-level security backs this up (ADR 0010). A new table needs a rule in `server/db/rls.ts`.
+  Code outside a signed-in request needs a scope from `server/db/scope.ts`; `systemDb` is only for sign-in,
+  global uniqueness, system tables and jobs. Never add a `USING (true)` policy to a company table.
 - No user-visible literal strings. Web: `src/modules/<name>/locales.ts`. Server:
   `server/i18n/messages/<area>.ts`. Always all of `en-CA`, `fr-CA`, `es-419`. Canadian spelling.
 - Validate at the boundary with zod. Throw `HttpError` with a message key, never a sentence.

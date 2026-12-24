@@ -63,7 +63,7 @@ describe.skipIf(!TEST_DATABASE_URL)("links straight to storage", () => {
   test("a file stored before with an active type downloads too", async () => {
     const { id } = await upload("old.html", HTML, "text/html");
     // Dynamic: server modules read the environment that startServer() sets.
-    const { db, file } = await import("../../server/db/index.ts");
+    const { systemDb: db, file } = await import("../../server/db/index.ts");
     const { eq } = await import("drizzle-orm");
     const { S3_BUCKET: bucket, S3_ACCESS_KEY_ID: accessKeyId, S3_SECRET_ACCESS_KEY: secretAccessKey } = process.env;
     const path = `test/${randomUUID()}_old.html`;

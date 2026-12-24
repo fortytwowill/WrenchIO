@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import { db, ownUser, role, webhookEndpoint } from "./db/index.ts";
+import { assertRuntimeRole, db, ownUser, role, webhookEndpoint } from "./db/index.ts";
+import { asSystem } from "./db/scope.ts";
 import { setPassword } from "./auth/credentials.ts";
 import { hashPassword, verifyPassword } from "./auth/password.ts";
 import { config } from "./config.ts";
@@ -107,7 +108,11 @@ async function sealWebhookSecrets(): Promise<void> {
 
 /** Data the application needs before it serves requests (Java's ApplicationInitializer). */
 export async function initialize(): Promise<void> {
-  await initializeSuperAdmin();
-  await syncDefaultRoles();
-  await sealWebhookSecrets();
+  // A superuser login would ignore row-level security, so refuse to serve with one.
+  await assertRuntimeRole();
+  await asSystem(async () => {
+    await initializeSuperAdmin();
+    await syncDefaultRoles();
+    await sealWebhookSecrets();
+  });
 }

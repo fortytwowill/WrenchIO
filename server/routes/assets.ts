@@ -29,6 +29,7 @@ import { joined, linked, teamUsers } from "../services/links.ts";
 import { pageable } from "../services/pageable.ts";
 import { portalCompany } from "../services/public-mini.ts";
 import { locationViewable } from "../services/locations.ts";
+import { asCompanies } from "../db/scope.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -123,7 +124,9 @@ publicRouter.get("/assets/public/mini/:portalUUID", async (req, res) => {
   const where = req.query.locationId
     ? and(eq(asset.companyId, companyId), eq(asset.locationId, intParam(req, "locationId")))!
     : eq(asset.companyId, companyId);
-  res.json((await listAssets(where)).map(assetMini));
+  await asCompanies([companyId], async () => {
+    res.json((await listAssets(where)).map(assetMini));
+  });
 });
 
 router.get("/assets/location/:id", async (req, res) => {

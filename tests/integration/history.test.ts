@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { type MailSink, startMailSink } from "./smtp-sink.ts";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 type Row = Record<string, any>;
 type Tx = import("../../server/db/index.ts").Tx;
@@ -58,14 +59,14 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
       const part = await makePart();
       await send("POST", `/parts/${part}/restock`, { quantity: 3 });
       await refused(`/parts/${part}`, /stock movements/);
-      expect(await data.db.$count(data.partTransaction, eq(data.partTransaction.partId, part))).toBe(1);
+      expect(await data.systemDb.$count(data.partTransaction, eq(data.partTransaction.partId, part))).toBe(1);
     });
 
     test("one on a work order is kept, also when its stock is not counted", async () => {
       const part = await makePart({ nonStock: true });
       const order = await makeOrder();
       await send("PATCH", `/part-quantities/work-order/${order}`, [part]);
-      expect(await data.db.$count(data.partTransaction, eq(data.partTransaction.partId, part))).toBe(0);
+      expect(await data.systemDb.$count(data.partTransaction, eq(data.partTransaction.partId, part))).toBe(0);
       await refused(`/parts/${part}`, /work order/);
     });
 
@@ -220,7 +221,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
     await send("PATCH", `/part-quantities/work-order/${order}`, [part]);
     const stranger = (await server.signUp("stranger")).client;
     for (const path of [`/parts/${part}`, `/part-categories/${category}`, `/meters/${meter}`, `/assets/${asset}`, `/work-orders/${order}`]) {
-      expect((await stranger.del(path)).status, path).toBe(403);
+      expect((await stranger.del(path)).status, path).toBe(404);
       await send("GET", path);
     }
   });
@@ -229,7 +230,7 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
   describe("history being written at the same moment counts", () => {
     async function race(path: string, write: (tx: Tx) => Promise<unknown>) {
       let reply: Promise<{ status: number }> | undefined;
-      await data.db.transaction(async (tx) => {
+      await data.systemDb.transaction(async (tx) => {
         await write(tx);
         reply = client.del(path);
         // The delete must be waiting for this transaction, not answered yet.
@@ -278,9 +279,9 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
     const order = await makeOrder();
     await send("PATCH", `/part-quantities/work-order/${order}`, [await makePart()]);
     const { deleteCompany } = await import("../../server/services/company.ts");
-    await deleteCompany(companyId);
+    await asSystem(() => deleteCompany(companyId));
     for (const table of [data.asset, data.part, data.workOrder, data.partTransaction] as const) {
-      expect(await data.db.$count(table, eq(table.companyId, companyId))).toBe(0);
+      expect(await data.systemDb.$count(table, eq(table.companyId, companyId))).toBe(0);
     }
   });
 });

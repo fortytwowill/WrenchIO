@@ -8,7 +8,7 @@ import { z } from "zod";
 import { config, isProduction, ssoProviderId, trustedOrigins, trustedSsoProviders } from "../config.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
-import { account, db, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
+import { account, db, systemDb, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
@@ -80,7 +80,7 @@ export const auth = betterAuth({
   trustedOrigins,
   // A failure Better Auth would show on its own page (a callback without state) goes to the sign-in page.
   onAPIError: { errorURL: new URL("/sign-in?sso=error", config.APP_URL).href },
-  database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
+  database: drizzleAdapter(systemDb, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
   // The tokens of reset links and provider round trips, readable only by whoever holds the link.
   verification: { storeIdentifier: "hashed" },
   emailAndPassword: {

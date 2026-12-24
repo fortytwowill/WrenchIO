@@ -21,7 +21,11 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
   });
 
   /** Dynamic: server modules read the environment that startServer() sets. */
-  const database = async () => ({ ...(await import("../../server/db/index.ts")), ...(await import("drizzle-orm")) });
+  const database = async () => {
+    const module = await import("../../server/db/index.ts");
+    // Tests look across companies: the system handle.
+    return { ...module, db: module.systemDb, ...(await import("drizzle-orm")) };
+  };
   const address = (who: string) => `${who}-${run}@example.test`;
   const register = (email: string, password = PASSWORD) =>
     server.client().post<{ message: string }>("/auth/signup", { email, password, firstName: "Ada", lastName: "Byron", companyName: `${email} Inc` });

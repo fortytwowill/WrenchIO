@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { db, rateLimitBucket } from "../db/index.ts";
+import { rateLimitBucket, systemDb } from "../db/index.ts";
 import { type Band, LocalBuckets } from "./local-buckets.ts";
 
 const MINUTE = 60_000;
@@ -50,7 +50,7 @@ export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
       sql`least(${b.capacity}::float8, ${tokens}[${sql.raw(String(i + 1))}] + ${elapsed} * ${b.refill / b.periodMs}::float8)`,
   );
   // One statement, so two instances cannot both take the last token.
-  const taken = await db
+  const taken = await systemDb
     .insert(rateLimitBucket)
     .values({ key: bucketKey(limit, key), tokens: bands.map((b) => b.capacity - 1), at: sql`clock_timestamp()` })
     .onConflictDoUpdate({
@@ -83,7 +83,7 @@ export async function resetLogin(account: string, address: string): Promise<void
 
 /** Forgets the attempts for a key, e.g. after a successful sign-in. */
 export async function resetLimit(limit: Limit, key: string): Promise<void> {
-  await db.delete(rateLimitBucket).where(eq(rateLimitBucket.key, bucketKey(limit, key)));
+  await systemDb.delete(rateLimitBucket).where(eq(rateLimitBucket.key, bucketKey(limit, key)));
 }
 
 /**

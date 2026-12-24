@@ -2,6 +2,7 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 const DAY = 86_400_000;
 type Row = Record<string, any>;
@@ -61,13 +62,13 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
   test("an edited schedule runs on its new terms", async () => {
     const pm = await ok(admin.post("/preventive-maintenances", { title: "Inspect", name: "Inspect", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + 2 * DAY) }));
     const scheduleId = pm.schedule.id;
-    const orders = () => data.db.select().from(data.workOrder).where(eq(data.workOrder.parentPreventiveMaintenanceId, pm.id));
+    const orders = () => data.systemDb.select().from(data.workOrder).where(eq(data.workOrder.parentPreventiveMaintenanceId, pm.id));
     const plan = { frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: pm.schedule.startsOn };
     await ok(admin.patch(`/schedules/${scheduleId}`, { ...plan, endsOn: new Date(Date.now() + DAY) }));
-    await schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY));
+    await asSystem(() => schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY)));
     expect(await orders()).toHaveLength(0);
     await ok(admin.patch(`/schedules/${scheduleId}`, { ...plan, endsOn: null }));
-    await schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY));
+    await asSystem(() => schedules.runSchedules([scheduleId], new Date(Date.now() + 3 * DAY)));
     expect(await orders()).toHaveLength(1);
   });
 
@@ -191,7 +192,7 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     const gauge = await ok(admin.post("/assets", { name: "Generator" }));
     const meter = await ok(admin.post("/meters", { name: "Hours", unit: "h", updateFrequency: 1, asset: { id: gauge.id }, users: [{ id: me.id }] }));
     await ok(admin.post("/work-order-meter-triggers", { name: "Service", title: "Service at 100 h", triggerCondition: "MORE_THAN", value: 100, priority: "HIGH", meter: { id: meter.id } }));
-    const orders = () => data.db.select().from(data.workOrder).where(eq(data.workOrder.title, "Service at 100 h"));
+    const orders = () => data.systemDb.select().from(data.workOrder).where(eq(data.workOrder.title, "Service at 100 h"));
     const reading = await ok(admin.post("/readings", { value: 100, meter: { id: meter.id } }));
     expect(await orders()).toHaveLength(0);
     // One reading per period.

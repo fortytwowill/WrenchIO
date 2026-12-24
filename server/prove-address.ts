@@ -5,9 +5,10 @@
  */
 import { proveAddress } from "./auth/credentials.ts";
 import { sql } from "./db/index.ts";
+import { asSystem } from "./db/scope.ts";
 
 const email = process.argv[2] ?? "";
-const result = email === "" ? "usage" : await proveAddress(email);
+const result = email === "" ? "usage" : await asSystem(() => proveAddress(email));
 console.log(
   {
     proven: `Proven: ${email}`,

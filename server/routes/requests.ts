@@ -4,7 +4,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { limitAnonymous, requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
-import { asset, company, companySettings, db, file, generalPreferences, location, request, requestCustomers, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
+import { asset, company, companySettings, db, systemDb, file, generalPreferences, location, request, requestCustomers, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
 import { linked } from "../services/links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
@@ -34,6 +34,7 @@ import {
 import { cleanText } from "../services/sanitize.ts";
 import { workOrderShow } from "../services/work-order-dto.ts";
 import { expandLocations } from "../services/work-order-search.ts";
+import { asCompanies } from "../db/scope.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -245,42 +246,45 @@ async function verifyRecaptcha(token: unknown): Promise<void> {
 
 publicRouter.post("/requests/portal/:uuid", limitAnonymous, async (req, res) => {
   await verifyRecaptcha(req.query.recaptchaToken);
-  const [portal] = await db.select().from(requestPortal).where(eq(requestPortal.uuid, String(req.params.uuid)));
+  const [portal] = await systemDb.select().from(requestPortal).where(eq(requestPortal.uuid, String(req.params.uuid)));
   if (!portal) throw notFound("planning.portalNotFound");
-  const input = body(req, portalInput);
-  const companyId = portal.companyId;
-  const fileIds = idsOf(input.files);
-  const attached = [...new Set([...fileIds, ...[input.image?.id, input.audioDescription?.id].filter((id) => id !== undefined)])];
-  await assertPortalFiles(attached, companyId, portal.uuid);
+  // Anonymous: from here on, the portal company's rows only.
+  await asCompanies([portal.companyId], async () => {
+    const input = body(req, portalInput);
+    const companyId = portal.companyId;
+    const fileIds = idsOf(input.files);
+    const attached = [...new Set([...fileIds, ...[input.image?.id, input.audioDescription?.id].filter((id) => id !== undefined)])];
+    await assertPortalFiles(attached, companyId, portal.uuid);
 
-  // Only an asset or location field lets the submitter pick one; a fixed choice in that field wins.
-  const fields = await db.select().from(requestPortalField).where(eq(requestPortalField.requestPortalId, portal.id));
-  const assetField = fields.find((f) => f.type === "ASSET");
-  const locationField = fields.find((f) => f.type === "LOCATION");
-  const assetId = assetField ? (assetField.assetId ?? input.asset?.id ?? null) : null;
-  const locationId = locationField ? (locationField.locationId ?? input.location?.id ?? null) : null;
-  await assertPortalRefs(companyId, assetId, locationId);
+    // Only an asset or location field lets the submitter pick one; a fixed choice in that field wins.
+    const fields = await db.select().from(requestPortalField).where(eq(requestPortalField.requestPortalId, portal.id));
+    const assetField = fields.find((f) => f.type === "ASSET");
+    const locationField = fields.find((f) => f.type === "LOCATION");
+    const assetId = assetField ? (assetField.assetId ?? input.asset?.id ?? null) : null;
+    const locationId = locationField ? (locationField.locationId ?? input.location?.id ?? null) : null;
+    await assertPortalRefs(companyId, assetId, locationId);
 
-  const { settingsId, locale } = await portalCompany(companyId);
-  const columns = baseColumns({ ...input, estimatedDuration: 0 });
-  const row = await createRequest(
-    {
-      values: {
-        ...columns,
-        title: columns.title!,
-        assetId,
-        locationId,
-        contact: cleanText(input.contact ?? null),
-        audioDescriptionId: input.audioDescription?.id ?? null,
-        requestPortalId: portal.id,
+    const { settingsId, locale } = await portalCompany(companyId);
+    const columns = baseColumns({ ...input, estimatedDuration: 0 });
+    const row = await createRequest(
+      {
+        values: {
+          ...columns,
+          title: columns.title!,
+          assetId,
+          locationId,
+          contact: cleanText(input.contact ?? null),
+          audioDescriptionId: input.audioDescription?.id ?? null,
+          requestPortalId: portal.id,
+        },
+        links: { assignedTo: [], customers: [], files: fileIds },
+        customFields: [],
       },
-      links: { assignedTo: [], customers: [], files: fileIds },
-      customFields: [],
-    },
-    { id: companyId, settingsId },
-    input.contact?.trim() ? cleanText(input.contact) : t(locale, "planning.someone"),
-    locale,
-  );
-  // The sender is anonymous: the full record names the people a workflow assigned.
-  res.json({ id: row.id });
+      { id: companyId, settingsId },
+      input.contact?.trim() ? cleanText(input.contact) : t(locale, "planning.someone"),
+      locale,
+    );
+    // The sender is anonymous: the full record names the people a workflow assigned.
+    res.json({ id: row.id });
+  });
 });

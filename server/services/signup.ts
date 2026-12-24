@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   company,
   currency,
-  db,
+  db, systemDb,
   ownUser,
   role,
   type Tx,
@@ -35,7 +35,8 @@ export const randomId = (): string =>
 
 export const appUrl = config.APP_URL.replace(/\/+$/, "");
 
-export async function emailTaken(email: string, tx: Tx | typeof db = db): Promise<boolean> {
+/** An address is unique across companies, so the default handle sees all of them. */
+export async function emailTaken(email: string, tx: Tx | typeof db = systemDb): Promise<boolean> {
   const [found] = await tx.select({ id: ownUser.id }).from(ownUser).where(eq(sql`lower(${ownUser.email})`, email.toLowerCase())).limit(1);
   return !!found;
 }
