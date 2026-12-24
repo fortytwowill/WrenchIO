@@ -2,12 +2,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { db, partCategory, purchaseOrderCategory } from "../db/index.ts";
+import { db, partCategory, purchaseOrderCategory, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
+import { lockUnusedPartCategory } from "../services/history.ts";
 import { canDelete, canEdit, canView, must, mustViewList, requireClient, text } from "../services/inventory.ts";
 import { cleanText } from "../services/sanitize.ts";
 
@@ -36,7 +37,7 @@ async function owned(table: Table, id: number): Promise<Row> {
   return row;
 }
 
-function register(path: string, table: Table, clean: typeof cleanText): void {
+function register(path: string, table: Table, clean: typeof cleanText, lockUnused?: (tx: Tx, id: number) => Promise<void>): void {
   router.get(path, async (_req, res) => {
     mustViewList(ENTITY);
     const rows = await db.select().from(table).where(eq(table.companySettingsId, actor().companySettings.id)).orderBy(table.id);
@@ -88,11 +89,14 @@ function register(path: string, table: Table, clean: typeof cleanText): void {
   router.delete(`${path}/:id`, requireClient, async (req, res) => {
     const row = await owned(table, intParam(req));
     must(canDelete(ENTITY, row.createdBy));
-    await db.delete(table).where(eq(table.id, row.id));
+    await db.transaction(async (tx) => {
+      await lockUnused?.(tx, row.id);
+      await tx.delete(table).where(eq(table.id, row.id));
+    });
     res.json(ok("Deleted successfully"));
   });
 }
 
-register("/part-categories", partCategory, cleanText);
+register("/part-categories", partCategory, cleanText, lockUnusedPartCategory);
 // Java never sanitised purchase order categories.
 register("/purchase-order-categories", purchaseOrderCategory, (value) => value);

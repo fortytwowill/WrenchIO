@@ -56,6 +56,9 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - The part lines of an approved purchase order cannot change, and only people who may approve orders can
   edit its other details. A workflow that approves an order adds its stock, cannot undo an approval, and
   leaves an order that has no part lines yet pending.
+- A part, meter, asset or work order with maintenance history is no longer deleted, nor is a part category
+  holding such a part: the reply is 409. See
+  [BACKEND-SCHEMA.md](planning/BACKEND-SCHEMA.md#when-things-are-deleted).
 - The public portal accepts only title, description, contact, priority, due date, asset, location and
   files.
 - A workflow that fails is logged and does not fail the request.

@@ -38,6 +38,7 @@ import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.
 import { linked, pick, setLinks, teamMinis, teamUsers, userMinis, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
 import { refuseCycle } from "./hierarchy.ts";
+import { lockUnusedAsset } from "./history.ts";
 
 export const assetLinks = {
   assignedTo: { table: tAssetUserAssociations, owner: "idAsset", ref: "idUser" },
@@ -444,6 +445,8 @@ export async function triggerDownTime(id: number, status: AssetStatus): Promise<
 export async function deleteAsset(id: number): Promise<void> {
   const row = await findOwned(asset, id);
   if (!can("deleteOther", "ASSETS") && row.createdBy !== actor().id) throw forbidden();
-  const [deleted] = await db.delete(asset).where(eq(asset.id, id)).returning({ id: asset.id });
-  if (!deleted) throw notFound();
+  await db.transaction(async (tx) => {
+    await lockUnusedAsset(tx, id);
+    await tx.delete(asset).where(eq(asset.id, id));
+  });
 }

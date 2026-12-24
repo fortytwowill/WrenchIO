@@ -90,6 +90,7 @@ the last Java version. The repository does not say whether a production installa
   bun run test tests/integration/planning.test.ts tests/integration/scheduler.test.ts
   bun run test tests/integration/assets.test.ts tests/integration/inventory.test.ts
   bun run test tests/integration/data.test.ts tests/integration/files.test.ts
+  bun run test tests/integration/history.test.ts
   bun run test tests/integration/notifications.test.ts tests/integration/bug-reports.test.ts
   ```
 
@@ -98,6 +99,7 @@ the last Java version. The repository does not say whether a production installa
 | Gap | Evidence |
 | --- | --- |
 | Four webhook events can be chosen but are never sent: new purchase order, purchase order change, purchase order status change, work order overdue | `src/modules/settings/webhooks.ts` lists them; no route, service or job emits them |
+| An asset can be archived through the API or a CSV import, but the web app has no button for it | `server/services/assets.ts`, `src/modules/assets/AssetDetail.tsx` |
 | NFC lookup has an endpoint but no reader or editable field in the web app | `server/routes/assets.ts`, `src/modules/assets/AssetForm.tsx` |
 | Work order history shows only in the PDF report, not on the work order page | `src/modules/work-orders/Report.tsx`, `src/modules/work-orders/WorkOrderDetail.tsx` |
 | A requester cannot open the work order raised from their request in the web app | [FLOW.md](FLOW.md#where-the-screen-and-the-server-differ) |

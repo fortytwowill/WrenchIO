@@ -927,15 +927,32 @@ The pick lists of people and teams show the whole company's names, whatever "vie
 
 Deleting is permanent. There is no recycle bin. Work orders and assets can be archived instead.
 
+A record that holds maintenance history is not deleted: the server answers 409 and says why
+(`server/services/history.ts`). The check and the delete share one transaction, under a row lock, so history
+written at the same moment counts.
+
+| Record | Kept when it has |
+| --- | --- |
+| Part | A stock movement (restock or use), or a line on a work order or purchase order |
+| Part category | A part in it that is kept by the rule above. Its parts are deleted with it |
+| Meter | A reading |
+| Asset | Downtime, or a meter with a reading, on it or any asset below it |
+| Work order | Time, a cost, a part line or a stock movement |
+
+Tasks, comments, files and links alone do not keep a work order. Setting the stock while creating or editing a
+part is not a stock movement. Deleting a whole company does not apply these rules. What still goes with a record
+that may be deleted:
+
 | Deleted | Goes with it | Stays |
 | --- | --- | --- |
-| Work order | Tasks, time, costs, comments, links, part lines and stock movements | Its request and its history rows |
-| Asset | Its sub-assets, meters with their readings, downtime | Work orders, requests and preventive maintenance, without the asset |
-| Location | Its sub-locations and floor plans | Assets, meters and work orders, without the location |
-| Meter | Readings and meter triggers | Work orders already created |
+| Work order | Tasks, comments and links | Its request and its history rows |
+| Asset | Its sub-assets and their meters | Work orders, requests and preventive maintenance, without the asset |
+| Location | Its sub-locations and floor plans | Assets, meters and work orders, with their history, without the location |
+| Meter | Meter triggers | Work orders already created |
 | Preventive maintenance | Schedule, tasks | Work orders already created |
 | Request | Its links | The work order made from it |
-| Part | Lines on work orders and purchase orders, stock movements | The orders |
+| Part | Its places in sets, on assets and in preventive maintenance | Those records |
+| Part category | The parts in it | |
 | Purchase order | Its part lines | Stock already added |
 | Vendor, customer | Their links | Records that named them |
 | Request portal | Its fields | Requests filed through it |

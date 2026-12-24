@@ -17,6 +17,8 @@ export default {
     startAfterEnd: "The start date must be before the end date.",
     portalHidesAssets: "This portal is not set up to list assets.",
     portalHidesLocations: "This portal is not set up to list locations.",
+    meterHasReadings: "This meter has readings, so it cannot be deleted.",
+    assetHasHistory: "This asset, or one under it, has meter readings or downtime, so it cannot be deleted. Archive it instead.",
   },
   "fr-CA": {
     customFieldNotFound: "Champ personnalisé introuvable.",
@@ -36,6 +38,8 @@ export default {
     startAfterEnd: "La date de début doit précéder la date de fin.",
     portalHidesAssets: "Ce portail n'est pas configuré pour afficher les actifs.",
     portalHidesLocations: "Ce portail n'est pas configuré pour afficher les emplacements.",
+    meterHasReadings: "Ce compteur a des relevés; il ne peut pas être supprimé.",
+    assetHasHistory: "Cet actif, ou un actif sous celui-ci, a des relevés de compteur ou des arrêts; il ne peut pas être supprimé. Archivez-le plutôt.",
   },
   "es-419": {
     customFieldNotFound: "No se encontró el campo personalizado.",
@@ -55,5 +59,7 @@ export default {
     startAfterEnd: "La fecha de inicio debe ser anterior a la fecha de fin.",
     portalHidesAssets: "Este portal no está configurado para mostrar activos.",
     portalHidesLocations: "Este portal no está configurado para mostrar ubicaciones.",
+    meterHasReadings: "Este medidor tiene lecturas, por lo que no se puede eliminar.",
+    assetHasHistory: "Este activo, o uno debajo de él, tiene lecturas de medidor o periodos de inactividad, por lo que no se puede eliminar. Archívalo en su lugar.",
   },
 };
