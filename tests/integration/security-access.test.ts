@@ -531,4 +531,39 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await made(admin, "GET", `/asset-downtimes/asset/${asset}`)).toHaveLength(1);
     });
   });
+
+  describe("pick lists", () => {
+    it("of parts, sets and meters need the matching view permission", async () => {
+      await made(admin, "POST", "/parts", { name: "picked", cost: 1, quantity: 1 });
+      for (const list of ["parts", "multi-parts", "meters"]) {
+        expect(await status(requester.client, "GET", `/${list}/mini`), list).toBe(403);
+        expect(await status(tech.client, "GET", `/${list}/mini`), list).toBe(200);
+        expect(await status(admin, "GET", `/${list}/mini`), list).toBe(200);
+      }
+      expect((await made<any[]>(tech.client, "GET", "/parts/mini")).map((p) => p.name)).toContain("picked");
+      expect((await made<any[]>(other, "GET", "/parts/mini")).map((p) => p.name)).not.toContain("picked");
+    });
+
+    it("of assets and locations are also open to people who file requests or create work orders", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "pickable", barCode: "PICK-1", nfcId: "PICK-2" })).id;
+      const location = (await made(admin, "POST", "/locations", { name: "pickable" })).id;
+      const outsider = await custom("vendorsonly", { viewPermissions: ["VENDORS_AND_CUSTOMERS"] });
+      const viewer = await custom("viewer", { viewPermissions: ["ASSETS", "LOCATIONS"] });
+      const planner = await custom("planner", { createPermissions: ["WORK_ORDERS"], viewPermissions: ["WORK_ORDERS"] });
+      const codes = ["/assets/barcode?data=PICK-1", "/assets/nfc?nfcId=PICK-2"];
+
+      for (const path of ["/assets/mini", "/locations/mini", ...codes]) expect(await status(outsider.client, "GET", path), path).toBe(403);
+      for (const { client } of [viewer, planner, requester, tech]) {
+        expect(idsOf(await made(client, "GET", "/assets/mini"))).toContain(asset);
+        expect(idsOf(await made(client, "GET", "/locations/mini"))).toContain(location);
+        for (const path of codes) expect((await made(client, "GET", path)).id, path).toBe(asset);
+      }
+      expect(idsOf(await made(other, "GET", "/assets/mini"))).not.toContain(asset);
+
+      // The forms these lists fill still save.
+      const chosen = { asset: ref(asset), location: ref(location) };
+      expect((await made(requester.client, "POST", "/requests", { title: "with asset", ...chosen })).asset.id).toBe(asset);
+      expect((await made(tech.client, "POST", "/work-orders", { title: "with asset", ...chosen })).location.id).toBe(location);
+    });
+  });
 });

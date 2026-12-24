@@ -47,6 +47,7 @@ router.get("/multi-parts", async (_req, res) => {
 });
 
 router.get("/multi-parts/mini", requireClient, async (_req, res) => {
+  mustViewList(ENTITY);
   res.json((await withParts(await list())).map(({ row, parts }) => ({ id: row.id, name: row.name, parts })));
 });
 

@@ -173,6 +173,7 @@ router.post("/parts/search", async (req, res) => {
 });
 
 router.get("/parts/mini", requireClient, async (_req, res) => {
+  mustViewList(ENTITY);
   const rows = await db.select().from(part).where(inCompany(part)).orderBy(part.id);
   res.json(rows.map(partMini));
 });

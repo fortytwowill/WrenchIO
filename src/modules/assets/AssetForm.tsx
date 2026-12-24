@@ -227,7 +227,7 @@ export function AssetFormModal({
         value={form.customers}
         onChange={(ids) => set("customers", ids)}
       />
-      <EntityMultiSelect kind="part" label={t("fields.parts")} value={form.parts} onChange={(ids) => set("parts", ids)} />
+      <EntityMultiSelect kind="part" known={(record ?? source)?.parts} label={t("fields.parts")} value={form.parts} onChange={(ids) => set("parts", ids)} />
       <TextInput label={t("fields.area")} value={form.area} onChange={(e) => set("area", e.currentTarget.value)} />
       <TextInput label={t("fields.power")} value={form.power} onChange={(e) => set("power", e.currentTarget.value)} />
       <NumberInput

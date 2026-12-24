@@ -8,6 +8,8 @@ public issue.
 
 - The pick lists used to assign work (`/users/mini`, `/teams/mini`) show the whole company's names,
   whatever "view other" says.
+- The pick lists of parts, sets and meters show the whole company's names to anyone who may view that kind
+  of record; those of assets and locations also to anyone who may create requests or work orders.
 - Signing up with a password does not prove who owns the address. (Beside single sign-on it cannot
   create a company at all.) `ALLOWED_ORGANIZATION_ADMINS` limits which addresses can, but whoever
   types a listed address first, before it has an account, gets it.

@@ -8,7 +8,7 @@ import { AssetStatus } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
-import { can } from "../lib/permissions.ts";
+import { assertCanPick, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import {
@@ -96,6 +96,7 @@ async function partViewable(id: number, createdBy: number | null): Promise<boole
 }
 
 async function byCode(column: "nfcId" | "barCode", value: unknown) {
+  assertCanPick("ASSETS");
   const row = typeof value === "string" ? await findByCode(column, value) : undefined;
   if (!row) throw notFound();
   return assetMini(row);
@@ -110,6 +111,7 @@ router.get("/assets/barcode", async (req, res) => {
 });
 
 router.get("/assets/mini", requireClient, async (req, res) => {
+  assertCanPick("ASSETS");
   const where = req.query.locationId
     ? and(inCompany(asset), eq(asset.locationId, intParam(req, "locationId")))!
     : inCompany(asset);

@@ -7,7 +7,7 @@ import { locationMini } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
-import { can } from "../lib/permissions.ts";
+import { assertCanPick, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import { joined } from "../services/links.ts";
@@ -91,6 +91,7 @@ router.get("/locations/children/:id", async (req, res) => {
 });
 
 router.get("/locations/mini", requireClient, async (_req, res) => {
+  assertCanPick("LOCATIONS");
   res.json((await listLocations(inCompany(location))).map(locationMini));
 });
 

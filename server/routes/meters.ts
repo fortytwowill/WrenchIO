@@ -6,7 +6,7 @@ import { actor } from "../lib/context.ts";
 import { named } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { can } from "../lib/permissions.ts";
+import { assertCan, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { inCompany } from "../lib/tenant.ts";
 import { viewableAsset } from "../services/assets.ts";
@@ -59,6 +59,7 @@ router.post("/meters/search", async (req, res) => {
 });
 
 router.get("/meters/mini", requireClient, async (_req, res) => {
+  assertCan("view", "METERS");
   const rows = await db.select().from(meter).where(inCompany(meter)).orderBy(asc(meter.id));
   res.json(rows.map(named));
 });

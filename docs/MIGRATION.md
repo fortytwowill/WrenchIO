@@ -87,6 +87,8 @@ refused:
 - Only people who may edit others set an hourly rate. Time entries and downloaded reports show the rate, and
   the cost made from it, only to those who may view that person; the time and cost export needs the right
   to view everyone.
+- The pick lists of parts, sets and meters need the right to view them. Those of assets and locations, and
+  finding an asset by its barcode or NFC tag, need that right or the right to create requests or work orders.
 - A new work order names a preventive maintenance only if its author may view it.
 - Setting an asset's status with a new work order, or while approving a request, needs edit rights on the
   asset. It now opens or ends the asset's downtime and sends the usual notices.
