@@ -23,6 +23,7 @@ import {
   listAssets,
   patchAsset,
   viewableAsset,
+  visibleAssets,
 } from "../services/assets.ts";
 import { joined, linked, teamUsers } from "../services/links.ts";
 import { pageable } from "../services/pageable.ts";
@@ -126,15 +127,16 @@ publicRouter.get("/assets/public/mini/:portalUUID", async (req, res) => {
 router.get("/assets/location/:id", async (req, res) => {
   const id = intParam(req);
   if (!(await locationViewable(await findOwned(location, id)))) throw forbidden();
-  res.json(await assetShows(await listAssets(and(inCompany(asset), eq(asset.locationId, id))!)));
+  res.json(await assetShows(await listAssets(and(inCompany(asset), eq(asset.locationId, id), visibleAssets())!)));
 });
 
 router.get("/assets/part/:id", async (req, res) => {
   const row = await findOwned(part, intParam(req));
   if (!(await partViewable(row.id, row.createdBy))) throw forbidden();
+  const visible = visibleAssets();
   const owners = await linked({ table: tAssetPartAssociations, owner: "idPart", ref: "idAsset" }, [row.id]);
   const ids = owners.get(row.id) ?? [];
-  res.json(ids.length ? await assetShows(await listAssets(and(inCompany(asset), inArray(asset.id, ids))!)) : []);
+  res.json(ids.length ? await assetShows(await listAssets(and(inCompany(asset), inArray(asset.id, ids), visible)!)) : []);
 });
 
 router.get("/assets/children/:id/paginated", async (req, res) => {

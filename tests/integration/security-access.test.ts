@@ -271,5 +271,26 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(blind.client, "GET", `/meters/asset/${asset}`)).toBe(403);
       expect(await status(other, "GET", `/meters/asset/${asset}`)).toBe(403);
     });
+
+    it("show the assets of a location or a part only to those who may view them", async () => {
+      const both = ["LOCATIONS", "PARTS_AND_MULTIPARTS"];
+      const blind = await custom("noassets", { viewPermissions: both, viewOtherPermissions: both });
+      const some = await custom("ownassets", { viewPermissions: [...both, "ASSETS"], viewOtherPermissions: both });
+      const location = (await made(admin, "POST", "/locations", { name: "with assets" })).id;
+      const part = (await made(admin, "POST", "/parts", { name: "with assets", cost: 1, quantity: 1 })).id;
+      const team = (await made(admin, "POST", "/teams", { name: "asset team", users: [ref(some.id)] })).id;
+      const asset = async (more: object = {}) =>
+        (await made(admin, "POST", "/assets", { name: "listed", location: ref(location), parts: [ref(part)], ...more })).id as number;
+      const hidden = await asset();
+      const visible = [await asset({ assignedTo: [ref(some.id)] }), await asset({ primaryUser: ref(some.id) }), await asset({ teams: [ref(team)] })];
+
+      for (const path of [`/assets/location/${location}`, `/assets/part/${part}`]) {
+        expect(await status(blind.client, "GET", path), path).toBe(403);
+        expect(idsOf(await made(some.client, "GET", path)), path).toEqual(visible);
+        expect(idsOf(await made(admin, "GET", path)), path).toEqual([hidden, ...visible]);
+        expect(idsOf(await made(tech.client, "GET", path)), path).toEqual([hidden, ...visible]);
+        expect(await status(other, "GET", path), path).toBe(403);
+      }
+    });
   });
 });

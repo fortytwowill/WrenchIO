@@ -185,25 +185,28 @@ export async function findByCode(column: "nfcId" | "barCode", value: string): Pr
   return row;
 }
 
+/** `canViewAsset` for lists: own, primary user, assigned user, or a member of an assigned team. */
+export function visibleAssets(): SQL | undefined {
+  if (!can("view", "ASSETS")) throw forbidden();
+  if (can("viewOther", "ASSETS")) return undefined;
+  const me = actor().id;
+  return or(
+    eq(asset.createdBy, me),
+    eq(asset.primaryUserId, me),
+    inArray(asset.id, db.select({ id: tAssetUserAssociations.idAsset }).from(tAssetUserAssociations).where(eq(tAssetUserAssociations.idUser, me))),
+    inArray(
+      asset.id,
+      db
+        .select({ id: tAssetTeamAssociations.idAsset })
+        .from(tAssetTeamAssociations)
+        .where(inArray(tAssetTeamAssociations.idTeam, db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)))),
+    ),
+  );
+}
+
 /** Roots when `id` is 0, else the children of an asset the actor can reach. */
 export async function childrenScope(id: number): Promise<SQL> {
-  if (!can("view", "ASSETS")) throw forbidden();
-  // Same rule as `canViewAsset`: own, primary user, assigned user, or a member of an assigned team.
-  const me = actor().id;
-  const visible = can("viewOther", "ASSETS")
-    ? undefined
-    : or(
-        eq(asset.createdBy, me),
-        eq(asset.primaryUserId, me),
-        inArray(asset.id, db.select({ id: tAssetUserAssociations.idAsset }).from(tAssetUserAssociations).where(eq(tAssetUserAssociations.idUser, me))),
-        inArray(
-          asset.id,
-          db
-            .select({ id: tAssetTeamAssociations.idAsset })
-            .from(tAssetTeamAssociations)
-            .where(inArray(tAssetTeamAssociations.idTeam, db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)))),
-        ),
-      );
+  const visible = visibleAssets();
   if (id === 0) return and(inCompany(asset), isNull(asset.parentAssetId), visible)!;
   const parent = await findOwned(asset, id);
   return and(eq(asset.parentAssetId, id), eq(asset.companyId, parent.companyId), visible)!;

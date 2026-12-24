@@ -36,8 +36,9 @@ export default function LocationDetail() {
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const allowed = canView(P);
+  const seesAssets = canView(PermissionEntity.ASSETS);
   const location = useGet<LocationShowDTO>(`locations/${locationId}`, allowed);
-  const assets = useGet<AssetRow[]>(`assets/location/${locationId}`, allowed);
+  const assets = useGet<AssetRow[]>(`assets/location/${locationId}`, allowed && seesAssets);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/location/${locationId}`, allowed);
   const children = useGet<LocationShowDTO[]>(`locations/children/${locationId}`, allowed);
   const remove = useRemove("locations");
@@ -78,7 +79,7 @@ export default function LocationDetail() {
       <Tabs defaultValue="details" keepMounted={false}>
         <Tabs.List style={{ flexWrap: "wrap" }}>
           <Tabs.Tab value="details">{t("tabs.details")}</Tabs.Tab>
-          <Tabs.Tab value="assets">{t("tabs.assets")}</Tabs.Tab>
+          {seesAssets && <Tabs.Tab value="assets">{t("tabs.assets")}</Tabs.Tab>}
           <Tabs.Tab value="workOrders">{t("tabs.workOrders")}</Tabs.Tab>
           <Tabs.Tab value="children">{t("tabs.children")}</Tabs.Tab>
           <Tabs.Tab value="floorPlans">{t("tabs.floorPlans")}</Tabs.Tab>
