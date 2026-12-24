@@ -200,6 +200,64 @@ test("a server that cannot be reached is named in plain words", async ({ page },
   await looksRight(page, testInfo, "unreachable");
 });
 
+test("a meter with readings says why it is not deleted", async ({ page }) => {
+  await enter(page);
+  const make = async (path: string, data: unknown): Promise<number> => {
+    const made = await page.request.post(`/api${path}`, { headers: { origin: ORIGIN }, data });
+    expect(made.status(), await made.text()).toBe(200);
+    return ((await made.json()) as { id: number }).id;
+  };
+  const asset = await make("/assets", { name: "Press" });
+  const meter = await make("/meters", { name: "Run hours", updateFrequency: 7, asset: { id: asset } });
+  await make("/readings", { value: 12, meter: { id: meter } });
+
+  await page.goto(`/meters/${meter}`);
+  await page.locator("main").getByRole("button", { name: "Delete", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("This meter has readings, so it cannot be deleted.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/meters/${meter}$`));
+});
+
+test("an asset with history is refused deletion, then archived and brought back", async ({ page }) => {
+  await enter(page);
+  const post = async (path: string, data: unknown): Promise<{ id: number }> => {
+    const made = await page.request.post(`/api${path}`, { headers: { origin: ORIGIN }, data });
+    expect(made.status(), await made.text()).toBe(200);
+    return (await made.json()) as { id: number };
+  };
+  await post("/assets", { name: "Press" });
+  const asset = await post("/assets", { name: "Old lathe", model: "L-20", serialNumber: "SN-4411" });
+  const meter = await post("/meters", { name: "Spindle hours", updateFrequency: 7, asset: { id: asset.id } });
+  await post("/readings", { value: 12, meter: { id: meter.id } });
+
+  await page.goto(`/assets/${asset.id}`);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText(/cannot be deleted\. Archive it instead\./)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await main.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Unarchive" })).toBeVisible();
+  await expect(main.getByText("Archived", { exact: true })).toBeVisible();
+  // Everything else on the asset is kept.
+  await expect(main.getByText("SN-4411")).toBeVisible();
+
+  // Moving inside the app, as people do: a full load right after a change can start from the saved copy.
+  const assets = page.getByRole("navigation").getByRole("link", { name: "Assets", exact: true }).first();
+  await assets.click();
+  await expect(main.getByText("Press", { exact: true })).toBeVisible();
+  await expect(main.getByText("Old lathe")).toHaveCount(0);
+  await page.getByLabel("Show archived").click();
+  await main.getByText("Old lathe").first().click();
+
+  await main.getByRole("button", { name: "Unarchive" }).click();
+  await expect(main.getByRole("button", { name: "Archive", exact: true })).toBeVisible();
+  await assets.click();
+  await expect(main.getByText("Old lathe").first()).toBeVisible();
+});
+
 test("a page the role may not open shows the no-access page, and Home leaves it", async ({ page }, testInfo) => {
   await page.route("**/api/auth/me", async (route) => {
     const response = await route.fetch();

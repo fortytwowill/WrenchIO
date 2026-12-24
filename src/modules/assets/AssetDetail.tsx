@@ -1,6 +1,6 @@
 import { Anchor, Button, Group, Image, Select, Stack, Tabs, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { Copy, Pencil, QrCode } from "lucide-react";
+import { Archive, ArchiveRestore, Copy, Pencil, QrCode } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
@@ -68,6 +68,14 @@ export default function AssetDetail() {
     }
   };
 
+  const toggleArchive = async () => {
+    try {
+      await save.mutateAsync({ id: a.id, values: { ...assetBody(toAssetForm(a), a), archived: !a.archived } });
+    } catch (e) {
+      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("archiveFailed") });
+    }
+  };
+
   return (
     <Stack>
       <PageHeader
@@ -81,6 +89,16 @@ export default function AssetDetail() {
             {canEdit(P, a) && (
               <Button variant="default" leftSection={<Pencil aria-hidden size={16} />} onClick={() => setEditing(true)}>
                 {t("common:actions.edit")}
+              </Button>
+            )}
+            {canEdit(P, a) && (
+              <Button
+                variant="default"
+                leftSection={a.archived ? <ArchiveRestore aria-hidden size={16} /> : <Archive aria-hidden size={16} />}
+                disabled={save.isPending}
+                onClick={() => void toggleArchive()}
+              >
+                {t(a.archived ? "unarchive" : "archive")}
               </Button>
             )}
             {canCreate(P) && (
@@ -105,7 +123,10 @@ export default function AssetDetail() {
           <Text size="sm" c="dimmed">
             {t("fields.status")}
           </Text>
-          <StatusBadge status={a.status} />
+          <Group gap="xs">
+            <StatusBadge status={a.status} />
+            {a.archived && <Text size="sm" c="dimmed">{t("archived")}</Text>}
+          </Group>
         </Stack>
         {canEdit(P, a) && (
           <Select

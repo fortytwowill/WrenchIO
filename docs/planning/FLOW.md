@@ -52,7 +52,7 @@ for that record type.
 | `/preventive-maintenances` | Preventive maintenance | List and create | View preventive maintenance |
 | `/preventive-maintenances/:id` | One preventive maintenance | Schedule, tasks, recent work orders, run now | View preventive maintenance |
 | `/assets` | Assets | List and tree | View assets |
-| `/assets/:id` | Asset | Tabs: details, work orders, sub-assets, downtime, meters, parts, analytics; QR label | View assets |
+| `/assets/:id` | Asset | Tabs: details, work orders, sub-assets, downtime, meters, parts, analytics; QR label; archive or unarchive with edit rights | View assets |
 | `/locations` | Locations | List and map | View locations |
 | `/locations/:id` | Location | Tabs: details, assets, work orders, sub-locations, floor plans, files, people | View locations |
 | `/meters` | Meters | List | View meters |
@@ -140,7 +140,7 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail (also when the address already has an account) | Alert in the form | Home |
 | Ask for a reset link | E-mail format | Button spinner | Message that a link was sent, whether or not the account exists | Alert | Same |
 | Save a dialog | Required fields; server checks the rest | Button spinner | Green "Saved" notice, dialog closes, lists refresh | Alert in the dialog, which stays open | Same |
-| Delete | Asks to confirm | Button spinner | Record removed | Red notice | The list |
+| Delete | Asks to confirm; server refuses a part, part category, meter, asset or work order [with history](BACKEND-SCHEMA.md#when-things-are-deleted) | Button spinner | Record removed | Red notice with the reason | The list; the same page after an error |
 | Start, hold, resume or reopen | Edit rights | No spinner | Status changes | Red notice with the reason | Same |
 | Complete | Rules above | Button spinner | Dialog closes, completed details show | Alert in the dialog | Same |
 | Start or stop a timer | Edit rights, timer version | No spinner | Time card refreshes | Red notice | Same |

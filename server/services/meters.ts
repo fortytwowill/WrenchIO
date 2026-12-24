@@ -22,6 +22,7 @@ import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { zCustomValues, zRef, zRefs, zShort } from "./asset-schemas.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
 import { dayOf, startOfDay } from "./days.ts";
+import { lockUnreadMeter } from "./history.ts";
 import { linked, pick, setLinks, userMinis, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
 
@@ -175,5 +176,8 @@ export async function patchMeter(id: number, input: MeterInput) {
 export async function deleteMeter(id: number): Promise<void> {
   const row = await findOwned(meter, id);
   if (!can("deleteOther", "METERS") && row.createdBy !== actor().id) throw forbidden();
-  await db.delete(meter).where(eq(meter.id, id));
+  await db.transaction(async (tx) => {
+    await lockUnreadMeter(tx, id);
+    await tx.delete(meter).where(eq(meter.id, id));
+  });
 }

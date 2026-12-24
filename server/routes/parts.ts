@@ -20,7 +20,7 @@ import {
 } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { badRequest, conflict, HttpError, notFound } from "../lib/errors.ts";
+import { badRequest, conflict, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
@@ -30,6 +30,7 @@ import { linked } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
+import { lockUnusedPart } from "../services/history.ts";
 import { canDelete, canEdit, customFields, must, mustViewList, number, ref, refs, requireClient, text } from "../services/inventory.ts";
 import {
   afterCommit,
@@ -308,8 +309,10 @@ router.delete("/parts/:id", requireClient, async (req, res) => {
   const row = await findOwned(part, id);
   must(canDelete(ENTITY, row.createdBy));
   const shown = await partShow(row);
-  const [deleted] = await db.delete(part).where(eq(part.id, id)).returning({ id: part.id });
-  if (!deleted) throw notFound();
+  await db.transaction(async (tx) => {
+    await lockUnusedPart(tx, id);
+    await tx.delete(part).where(eq(part.id, id));
+  });
   await afterCommit([() => emitWebhook(row.companyId, "PART_DELETE", { partId: id }, { serialize: shown })]);
   res.json(ok("Deleted successfully"));
 });

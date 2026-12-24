@@ -98,6 +98,8 @@ Every path below is under `/api` unless noted. Send either the session cookie se
 | GET | `/api/assets/public/mini/{portalUUID}` | public | locationId? |  |
 | DELETE | `/api/assets/{id}` | signed in (client) |  |  |
 
+Deleting an asset answers 409 when it, or an asset below it, [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted). Archive it with `PATCH`.
+
 ## Checklists
 
 | Method | Path | Access | Query | Body |
@@ -293,6 +295,8 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 | GET | `/api/meters/asset/{id}` | signed in |  |  |
 | DELETE | `/api/meters/{id}` | signed in (client) |  |  |
 
+Deleting a meter that has readings answers 409.
+
 ## Multi Parts
 
 | Method | Path | Access | Query | Body |
@@ -335,6 +339,8 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 | PATCH | `/api/part-categories/{id}` | signed in (client) |  | `CategoryPatchDTO` |
 | DELETE | `/api/part-categories/{id}` | signed in (client) |  |  |
 
+Deleting a category deletes its parts, so it answers 409 when one of them [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted).
+
 ## Part Quantities
 
 | Method | Path | Access | Query | Body |
@@ -363,6 +369,8 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 `PATCH /parts/{id}` leaves the stock as it is when `quantity` is left out. Send `expectedQuantity`, the
 stock you read, along with a new `quantity`: the reply is 409 when it has moved since. A `quantity`
 without it is stored as given.
+
+Deleting a part that [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted) answers 409.
 
 ## Preventive Maintenances
 
@@ -652,6 +660,8 @@ Deleting a role that people still have answers 409. Give them another role first
 | GET | `/api/work-orders/urgent` | signed in |  |  |
 | PATCH | `/api/work-orders/files/{id}/add` | signed in (client) |  | `List<File>` |
 | DELETE | `/api/work-orders/files/{id}/{fileId}/remove` | signed in (client) |  |  |
+
+Deleting a work order that [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted) answers 409. Archive it with `PATCH`.
 
 ## Workflows
 

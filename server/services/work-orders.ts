@@ -30,6 +30,7 @@ import { runWorkflows } from "../lib/workflows.ts";
 import { changeStatusIn, type Effect } from "./asset-status.ts";
 import { assertCanEditAsset, runEffects } from "./assets.ts";
 import { setCustomFieldValues } from "./custom-fields.ts";
+import { assertUnusedWorkOrder } from "./history.ts";
 import { assertViewPm } from "./preventive-maintenances.ts";
 import { cleanText } from "./sanitize.ts";
 import {
@@ -409,6 +410,14 @@ export async function deleteWorkOrder(id: number): Promise<void> {
   const me = actor();
   const row = await findWorkOrder(id);
   if (!canDeleteWorkOrder(row)) throw forbidden();
+  const serialize = await workOrderShow(id);
+  await db.transaction(async (tx) => {
+    const locked = await lockWorkOrder(id, tx);
+    await assertUnusedWorkOrder(tx, id);
+    await recordWorkOrderRevision(locked, null, tx);
+    await tx.update(request).set({ workOrderId: null }).where(eq(request.workOrderId, id));
+    await tx.delete(workOrder).where(eq(workOrder.id, id));
+  });
   // Company people who can see settings and accept e-mail.
   const admins = await db.query.ownUser.findMany({
     where: and(eq(ownUser.companyId, me.companyId), eq(ownUser.enabled, true)),
@@ -427,12 +436,6 @@ export async function deleteWorkOrder(id: number): Promise<void> {
       },
       locale: me.locale,
     });
-  const serialize = await workOrderShow(id);
-  await db.transaction(async (tx) => {
-    await recordWorkOrderRevision(row, null, tx);
-    await tx.update(request).set({ workOrderId: null }).where(eq(request.workOrderId, id));
-    await tx.delete(workOrder).where(eq(workOrder.id, id));
-  });
   await emitWebhook(
     row.companyId,
     "WORK_ORDER_DELETE",

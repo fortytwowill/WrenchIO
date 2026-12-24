@@ -24,6 +24,8 @@ public issue.
   as one), and more loosely per account. Someone with a handful of addresses (one IPv6 connection often
   has 256 /64 blocks) can still block either for as long as they keep at it;
   `DELETE FROM rate_limit_bucket;` clears it.
+- The public request form is limited per address, and has a CAPTCHA only when `RECAPTCHA_SECRET_KEY` is
+  set.
 - Company isolation is enforced by the application, not by the database (ADR 0005).
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
   is per process and they answer without the database. It remembers the 50,000 addresses seen last.

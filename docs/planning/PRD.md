@@ -78,6 +78,8 @@ the navigation order. The owner has not ranked the features.
   (`server/services/schedules.ts`).
 - Stock cannot be double-spent by concurrent use; approving a purchase order twice adds stock once
   (`server/services/parts.ts`, `server/routes/purchase-orders.ts`).
+- Deleting a part, part category, meter, asset or work order never removes stock movements, readings, downtime,
+  time or costs: the delete is refused ([rules](BACKEND-SCHEMA.md#when-things-are-deleted)).
 
 ## Out of scope
 

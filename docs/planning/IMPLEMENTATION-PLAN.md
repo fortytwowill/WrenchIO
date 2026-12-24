@@ -90,6 +90,7 @@ the last Java version. The repository does not say whether a production installa
   bun run test tests/integration/planning.test.ts tests/integration/scheduler.test.ts
   bun run test tests/integration/assets.test.ts tests/integration/inventory.test.ts
   bun run test tests/integration/data.test.ts tests/integration/files.test.ts
+  bun run test tests/integration/history.test.ts
   bun run test tests/integration/notifications.test.ts tests/integration/bug-reports.test.ts
   ```
 

@@ -646,8 +646,8 @@ describe.skipIf(!TEST_DATABASE_URL)("another company", () => {
       const reply = await b.client.request(method, path(b.ids), sent);
       // Saving a workflow replaces it.
       if (method === "PATCH" && path(b.ids).startsWith("/workflows/")) b.ids.workflow = (reply.body as Ids).id;
-      // An asset or location other records point at is kept: the owner got past every access check.
-      if (reply.status === 409 && method === "DELETE" && /^\/(assets|locations)\//.test(path(b.ids))) continue;
+      // A record with history, or one other records point at, is kept: the owner got past every access check.
+      if (reply.status === 409 && method === "DELETE" && /^\/(assets|locations|parts|part-categories|work-orders)\/\d+$/.test(path(b.ids))) continue;
       // So are the lines of the purchase order approved above.
       if (reply.status === 406 && method === "DELETE" && path(b.ids) === `/part-quantities/${b.ids.poLine}`) continue;
       if (reply.status >= 300) refused.push(`${line(method, path(b.ids), sent)} -> ${reply.status} ${JSON.stringify(reply.body).slice(0, 200)}`);
