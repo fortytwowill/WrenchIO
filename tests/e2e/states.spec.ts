@@ -200,6 +200,24 @@ test("a server that cannot be reached is named in plain words", async ({ page },
   await looksRight(page, testInfo, "unreachable");
 });
 
+test("a meter with readings says why it is not deleted", async ({ page }) => {
+  await enter(page);
+  const make = async (path: string, data: unknown): Promise<number> => {
+    const made = await page.request.post(`/api${path}`, { headers: { origin: ORIGIN }, data });
+    expect(made.status(), await made.text()).toBe(200);
+    return ((await made.json()) as { id: number }).id;
+  };
+  const asset = await make("/assets", { name: "Press" });
+  const meter = await make("/meters", { name: "Run hours", updateFrequency: 7, asset: { id: asset } });
+  await make("/readings", { value: 12, meter: { id: meter } });
+
+  await page.goto(`/meters/${meter}`);
+  await page.locator("main").getByRole("button", { name: "Delete", exact: true }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("This meter has readings, so it cannot be deleted.")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/meters/${meter}$`));
+});
+
 test("a page the role may not open shows the no-access page, and Home leaves it", async ({ page }, testInfo) => {
   await page.route("**/api/auth/me", async (route) => {
     const response = await route.fetch();
