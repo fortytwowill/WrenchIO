@@ -218,6 +218,43 @@ test("a meter with readings says why it is not deleted", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/meters/${meter}$`));
 });
 
+test("an asset with history is refused deletion, then archived and brought back", async ({ page }) => {
+  await enter(page);
+  const post = async (path: string, data: unknown): Promise<{ id: number }> => {
+    const made = await page.request.post(`/api${path}`, { headers: { origin: ORIGIN }, data });
+    expect(made.status(), await made.text()).toBe(200);
+    return (await made.json()) as { id: number };
+  };
+  const asset = await post("/assets", { name: "Old lathe", model: "L-20", serialNumber: "SN-4411" });
+  const meter = await post("/meters", { name: "Spindle hours", updateFrequency: 7, asset: { id: asset.id } });
+  await post("/readings", { value: 12, meter: { id: meter.id } });
+
+  await page.goto(`/assets/${asset.id}`);
+  const main = page.locator("main");
+  await main.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText(/cannot be deleted\. Archive it instead\./)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await main.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Unarchive" })).toBeVisible();
+  await expect(main.getByText("Archived", { exact: true })).toBeVisible();
+  // Everything else on the asset is kept.
+  await expect(main.getByText("SN-4411")).toBeVisible();
+
+  await page.goto("/assets?q=Old%20lathe");
+  await expect(page.getByLabel("Show archived")).toBeVisible();
+  await expect(main.getByText("Old lathe")).toHaveCount(0);
+  await page.goto("/assets?q=Old%20lathe&archived=1");
+  await main.getByText("Old lathe").first().click();
+
+  await main.getByRole("button", { name: "Unarchive" }).click();
+  await expect(main.getByRole("button", { name: "Archive", exact: true })).toBeVisible();
+  await page.goto("/assets?q=Old%20lathe");
+  await expect(main.getByText("Old lathe").first()).toBeVisible();
+});
+
 test("a page the role may not open shows the no-access page, and Home leaves it", async ({ page }, testInfo) => {
   await page.route("**/api/auth/me", async (route) => {
     const response = await route.fetch();

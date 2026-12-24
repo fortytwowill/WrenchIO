@@ -52,7 +52,7 @@ for that record type.
 | `/preventive-maintenances` | Preventive maintenance | List and create | View preventive maintenance |
 | `/preventive-maintenances/:id` | One preventive maintenance | Schedule, tasks, recent work orders, run now | View preventive maintenance |
 | `/assets` | Assets | List and tree | View assets |
-| `/assets/:id` | Asset | Tabs: details, work orders, sub-assets, downtime, meters, parts, analytics; QR label | View assets |
+| `/assets/:id` | Asset | Tabs: details, work orders, sub-assets, downtime, meters, parts, analytics; QR label; archive or unarchive with edit rights | View assets |
 | `/locations` | Locations | List and map | View locations |
 | `/locations/:id` | Location | Tabs: details, assets, work orders, sub-locations, floor plans, files, people | View locations |
 | `/meters` | Meters | List | View meters |

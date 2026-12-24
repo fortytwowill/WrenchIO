@@ -1,5 +1,5 @@
 // The asset hierarchy, loading each branch when it is opened.
-import { ActionIcon, Anchor, Box, Group, Stack } from "@mantine/core";
+import { ActionIcon, Anchor, Box, Group, Stack, Text } from "@mantine/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -50,6 +50,7 @@ function Node({ asset }: { asset: AssetShowDTO }) {
           {asset.name}
         </Anchor>
         <StatusBadge status={asset.status} />
+        {asset.archived && <Text size="sm" c="dimmed">{t("archived")}</Text>}
       </Group>
       {open && (
         <Box pl="md">
