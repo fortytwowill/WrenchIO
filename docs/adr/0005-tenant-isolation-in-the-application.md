@@ -1,6 +1,6 @@
 # 0005. Company isolation in the application layer
 
-Status: accepted, 2026-12-22.
+Status: superseded by [0010](0010-row-level-security.md), 2026-12-24.
 
 Waycheck and SafeOps add PostgreSQL row-level security; iCTRL scopes queries in the application. The
 Java app scoped in the application, and many child and join tables have no `company_id`, so row-level

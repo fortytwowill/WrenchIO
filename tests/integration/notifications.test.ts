@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type * as Webhooks from "../../server/lib/webhooks.ts";
 import { type Mailbox, pdfText, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 // Delivery connects to the checked address itself; a test points that at its own receiver.
 const reroute = vi.hoisted(() => ({ port: 0 }));
@@ -70,7 +71,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     const client = server.client();
     const made = await ok(client.post("/auth/signup", { email, password: PASSWORD, firstName: "Boss", lastName: "Admin", phone: "5550100", companyName: `${language} Inc`, employeesCount: 3, language }));
     const boss: Person = { client, id: made.user.id, email };
-    const preferences = async () => (await data.db.select().from(data.companySettings).where(eq(data.companySettings.id, made.user.companySettingsId)))[0]!.generalPreferencesId!;
+    const preferences = async () => (await data.systemDb.select().from(data.companySettings).where(eq(data.companySettings.id, made.user.companySettingsId)))[0]!.generalPreferencesId!;
     return { boss, preferences, join: (as: string, code = "LIMITED_ADMIN") => invite(boss, as, code) };
   }
 
@@ -92,7 +93,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     for (const mail of box.mails) expect({ subject: mail.subject, left: untranslated(`${mail.subject}\n${mail.html.replace(/https?:[^"<\s]+/g, "")}`) }).toEqual({ subject: mail.subject, left: [] });
   }
   const langOf = (mail: { html: string }) => /<html lang="([^"]+)"/.exec(mail.html)![1];
-  const notices = async (person: Person) => (await data.db.select().from(data.notification).where(eq(data.notification.userId, person.id))).map((n) => n.message);
+  const notices = async (person: Person) => (await data.systemDb.select().from(data.notification).where(eq(data.notification.userId, person.id))).map((n) => n.message);
 
   for (const spec of LANGUAGES) {
     test(`${spec.locale}: every mail of a work order's and a request's life arrives translated`, async () => {
@@ -112,7 +113,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
       await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: "COMPLETE", feedback: "ok" }));
       await ok(boss.client.del(`/work-orders/${order.id}`));
 
-      await data.db.update(data.generalPreferences).set({ woUpdateForRequesters: true }).where(eq(data.generalPreferences.id, await preferences()));
+      await data.systemDb.update(data.generalPreferences).set({ woUpdateForRequesters: true }).where(eq(data.generalPreferences.id, await preferences()));
       const tenant = await join(spec.language, "REQUESTER");
       const wanted = await ok(tenant.client.post("/requests", { title: "Door" }));
       const unwanted = await ok(tenant.client.post("/requests", { title: "Window" }));
@@ -220,11 +221,11 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
 
   test("reminds of a coming maintenance in the company's language", async () => {
     const { boss, preferences } = await team("FR");
-    await data.db.update(data.generalPreferences).set({ daysBeforePrevMaintNotification: 5 }).where(eq(data.generalPreferences.id, await preferences()));
+    await data.systemDb.update(data.generalPreferences).set({ daysBeforePrevMaintNotification: 5 }).where(eq(data.generalPreferences.id, await preferences()));
     box.clear();
     const pm = await ok(boss.client.post("/preventive-maintenances", { title: "Filtre", name: "Filtre", frequency: 1, recurrenceType: "MONTHLY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + 2 * DAY) }));
     const { runSchedules } = await import("../../server/services/schedules.ts");
-    await runSchedules([pm.schedule.id]);
+    await asSystem(() => runSchedules([pm.schedule.id]));
     expect(box.to(boss.email)).toHaveLength(1);
     expect(box.to(boss.email)[0]!.html).toContain(`/preventive-maintenances/${pm.id}`);
     expect(langOf(box.to(boss.email)[0]!)).toBe("fr-CA");
@@ -237,7 +238,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     const url = "http://93.184.216.34/hook";
     const created = await ok(boss.client.post("/webhook-endpoints", { url, event: "NEW_WORK_ORDER", serialize: true }));
     await ok(boss.client.post("/webhook-endpoints", { url, event: "WORK_ORDER_STATUS_CHANGE", workOrderStatuses: ["COMPLETE"] }));
-    const [endpoint] = await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, created.id));
+    const [endpoint] = await data.systemDb.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, created.id));
 
     const { boss: queue } = await import("../../server/jobs/queue.ts");
     const { default: job } = await import("../../server/jobs/webhook-delivery.job.ts");
@@ -257,9 +258,9 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     const receiver = Bun.serve({ port: 0, fetch: async (r) => (got.push({ headers: r.headers, body: await r.text() }), new Response(null, { status: answer })) });
     reroute.port = receiver.port!;
     try {
-      await expect(job.handler(first[0])).rejects.toThrow("500");
+      await expect(asSystem(() => job.handler(first[0]))).rejects.toThrow("500");
       answer = 200;
-      await job.handler(first[0]);
+      await asSystem(() => job.handler(first[0]));
     } finally {
       reroute.port = 0;
       await receiver.stop(true);

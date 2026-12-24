@@ -4,6 +4,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { config } from "../config.ts";
+import { asSystem } from "../db/scope.ts";
 import { reportError, withoutQueryValues } from "../lib/sentry.ts";
 
 export interface Job<T extends object = object> {
@@ -13,7 +14,8 @@ export interface Job<T extends object = object> {
   handler: (data: T) => Promise<void>;
 }
 
-export const boss = new PgBoss({ connectionString: config.DATABASE_URL });
+// The migrate command installs the queue's schema as the owner; the app login cannot create it.
+export const boss = new PgBoss({ connectionString: config.DATABASE_URL, migrate: false, createSchema: false });
 boss.on("error", (error) => {
   console.error(withoutQueryValues(error));
   reportError(error);
@@ -27,7 +29,8 @@ export async function startJobs(): Promise<void> {
     const job = ((await import(/* @vite-ignore */ `./${file}`)) as { default: Job }).default;
     await boss.createQueue(job.name);
     await boss.work(job.name, async (batch) => {
-      for (const item of batch) await job.handler(item.data as object);
+      // A job belongs to no signed-in person.
+      for (const item of batch) await asSystem(() => job.handler(item.data as object));
     });
     if (job.cron) await boss.schedule(job.name, job.cron);
   }

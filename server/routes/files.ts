@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
 import {
-  db,
+  db, systemDb,
   file,
   requestPortal,
   tAssetFileAssociations,
@@ -28,6 +28,7 @@ import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts"
 import { objectKey, putObject, safeContentType } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { accessibleTask } from "../services/task-access.ts";
+import { asCompanies } from "../db/scope.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -127,23 +128,26 @@ router.post("/files/upload", async (req, res) => {
 
 publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
   if (!(await tryConsume("portalUpload", addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
-  const [portal] = await db
+  const [portal] = await systemDb
     .select({ uuid: requestPortal.uuid, companyId: requestPortal.companyId })
     .from(requestPortal)
     .where(eq(requestPortal.uuid, req.params.uuid));
   if (!portal) throw notFound("files.portalNotFound");
-  const files = await receiveFiles(req, res);
-  const { type } = uploadParams.pick({ type: true }).parse({ ...req.query, ...req.body });
-  res.json(
-    await storeFiles(files, {
-      folder: `company ${portal.companyId}/request-portal/${portal.uuid}`,
-      companyId: portal.companyId,
-      createdBy: null,
-      type,
-      hidden: true,
-      taskId: null,
-    }),
-  );
+  // Anonymous: from here on, the portal company's rows only.
+  await asCompanies([portal.companyId], async () => {
+    const files = await receiveFiles(req, res);
+    const { type } = uploadParams.pick({ type: true }).parse({ ...req.query, ...req.body });
+    res.json(
+      await storeFiles(files, {
+        folder: `company ${portal.companyId}/request-portal/${portal.uuid}`,
+        companyId: portal.companyId,
+        createdBy: null,
+        type,
+        hidden: true,
+        taskId: null,
+      }),
+    );
+  });
 });
 
 const fields: SearchFields = {

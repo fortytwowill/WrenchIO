@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { fromNodeHeaders } from "better-auth/node";
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { config } from "../config.ts";
 import { apiKey, db, ownUser } from "../db/index.ts";
+import { asSystem, systemScope, withScope } from "../db/scope.ts";
 import { type Actor, loadActor, runAs } from "../lib/context.ts";
 import { forbidden, HttpError } from "../lib/errors.ts";
 import { addressKey } from "../lib/client-ip.ts";
@@ -75,11 +76,15 @@ export const limitPublicRead = limitBy("publicRead");
 
 /** Signed-in people and API keys only. The rest of the request runs as that person. */
 export async function requireActor(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  const who = await resolve(req);
+  // Finding out who is asking happens before there is a company to scope to.
+  const who = await asSystem(() => resolve(req));
   if (!who) throw new HttpError(401, "errors.unauthorized");
   req.actor = who;
   runAs(who, () => next());
 }
+
+/** For public routes that sign people in or look across companies. Put it just before the handler. */
+export const inSystem: RequestHandler = (_req, _res, next) => withScope(systemScope, () => next());
 
 /** Java's `hasRole('ROLE_CLIENT')`: everyone except the platform super admin. */
 export function requireClient(req: Request, _res: Response, next: NextFunction): void {

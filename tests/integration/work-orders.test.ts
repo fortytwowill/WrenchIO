@@ -111,7 +111,7 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
 
   test("demands what the company requires before completion", async () => {
     const own = await server.signUp("closure");
-    const { db, companySettings, fieldConfiguration, generalPreferences } = data;
+    const { systemDb: db, companySettings, fieldConfiguration, generalPreferences } = data;
     const [settings] = await db.select().from(companySettings).where(eq(companySettings.id, own.user.companySettingsId));
     const rows = await db.select().from(fieldConfiguration).where(eq(fieldConfiguration.workOrderConfigurationId, settings!.workOrderConfigurationId!));
     const require = async (name: string) => {
@@ -181,7 +181,7 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
     await ok(admin.del(`/work-orders/${id}`));
     expect((await admin.get(`/work-orders/${id}`)).status).toBe(404);
     expect(await ok<Row[]>(admin.get(`/relations/work-order/${other.id}`))).toEqual([]);
-    const { db, workOrderAud } = data;
+    const { systemDb: db, workOrderAud } = data;
     if (workOrderAud) expect((await db.select().from(workOrderAud).where(eq(workOrderAud.id, id))).length).toBeGreaterThanOrEqual(2);
   });
 });

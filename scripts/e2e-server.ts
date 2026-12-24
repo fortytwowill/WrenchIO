@@ -1,4 +1,5 @@
 /** Starts the production server on a fresh database, for the browser tests. Run by Playwright. */
+import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 
 const base = process.env.TEST_DATABASE_URL;
@@ -9,12 +10,16 @@ await admin.unsafe("CREATE DATABASE wrenchio_e2e");
 await admin.end();
 const url = new URL(base);
 url.pathname = "/wrenchio_e2e";
+const loginUrl = new URL(url);
+loginUrl.username = "wrenchio_e2e_app";
+loginUrl.password = randomBytes(16).toString("hex");
 
 Object.assign(process.env, {
   NODE_ENV: "production",
   PORT: "3299",
   APP_URL: "http://localhost:3299",
-  DATABASE_URL: url.href,
+  DATABASE_URL: loginUrl.href,
+  MIGRATION_DATABASE_URL: url.href,
   BETTER_AUTH_SECRET: "browser-test-secret-not-used-anywhere-else",
   S3_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? "http://localhost:9010",
   S3_BUCKET: process.env.TEST_S3_BUCKET ?? "wrenchio",
@@ -26,5 +31,5 @@ Object.assign(process.env, {
 
 // Dynamic imports: the server reads the environment set above when it loads.
 const { runMigrations } = await import("../server/db/migrate.ts");
-await runMigrations(url.href);
+await runMigrations(url.href, { loginUrl: loginUrl.href, provision: true });
 await import("../server/index.ts");

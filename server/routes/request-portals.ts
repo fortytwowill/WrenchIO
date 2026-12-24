@@ -3,7 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { limitAnonymous, requireClient } from "../auth/require-actor.ts";
-import { asset, company, companySettings, db, file, generalPreferences, location, requestPortal, requestPortalField, type Tx } from "../db/index.ts";
+import { asset, company, companySettings, db, systemDb, file, generalPreferences, location, requestPortal, requestPortalField, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { assetMini, auditFields, byIds, locationMini } from "../lib/dto.ts";
@@ -16,6 +16,7 @@ import { signedUrl } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany, refId } from "../lib/tenant.ts";
 import { ref } from "../services/planning-base.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { asCompanies } from "../db/scope.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -146,20 +147,23 @@ router.delete("/request-portals/:id", requireClient, async (req, res) => {
 });
 
 publicRouter.get("/request-portals/public/:uuid", limitAnonymous, async (req, res) => {
-  const [portal] = await db.select().from(requestPortal).where(eq(requestPortal.uuid, String(req.params.uuid)));
+  const [portal] = await systemDb.select().from(requestPortal).where(eq(requestPortal.uuid, String(req.params.uuid)));
   if (!portal) throw notFound("planning.portalNotFound");
-  const [owner] = await db
-    .select({ name: company.name, logoId: company.logoId, language: generalPreferences.language })
-    .from(company)
-    .innerJoin(companySettings, eq(companySettings.id, company.companySettingsId))
-    .innerJoin(generalPreferences, eq(generalPreferences.id, companySettings.generalPreferencesId))
-    .where(eq(company.id, portal.companyId));
-  const [logo] = owner!.logoId ? await db.select().from(file).where(eq(file.id, owner!.logoId)) : [];
-  res.json({
-    ...(await shows([portal]))[0],
-    companyId: portal.companyId,
-    companyName: owner!.name,
-    companyLogo: logo ? signedUrl(logo.path) : null,
-    companyLanguage: enumName(Language, owner!.language),
+  // Anonymous: from here on, the portal company's rows only.
+  await asCompanies([portal.companyId], async () => {
+    const [owner] = await db
+      .select({ name: company.name, logoId: company.logoId, language: generalPreferences.language })
+      .from(company)
+      .innerJoin(companySettings, eq(companySettings.id, company.companySettingsId))
+      .innerJoin(generalPreferences, eq(generalPreferences.id, companySettings.generalPreferencesId))
+      .where(eq(company.id, portal.companyId));
+    const [logo] = owner!.logoId ? await db.select().from(file).where(eq(file.id, owner!.logoId)) : [];
+    res.json({
+      ...(await shows([portal]))[0],
+      companyId: portal.companyId,
+      companyName: owner!.name,
+      companyLogo: logo ? signedUrl(logo.path) : null,
+      companyLanguage: enumName(Language, owner!.language),
+    });
   });
 });

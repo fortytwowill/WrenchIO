@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ref = (id: number) => ({ id });
@@ -170,14 +171,15 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(idsOf(await listed(colleague.client))).toEqual([own.id]);
       expect(idsOf(await listed(admin))).toContain(key.id);
       expect(idsOf(await listed(admin))).not.toContain(own.id);
+      // A colleague is refused; another company is not told the key exists.
       for (const client of [colleague.client, other]) {
-        expect(await status(client, "GET", `/api-keys/${key.id}`)).toBe(403);
-        expect(await status(client, "POST", `/api-keys/${key.id}/rotate`)).toBe(403);
-        expect(await status(client, "DELETE", `/api-keys/${key.id}`)).toBe(403);
+        expect(await status(client, "GET", `/api-keys/${key.id}`)).toBe(client === other ? 404 : 403);
+        expect(await status(client, "POST", `/api-keys/${key.id}/rotate`)).toBe(client === other ? 404 : 403);
+        expect(await status(client, "DELETE", `/api-keys/${key.id}`)).toBe(client === other ? 404 : 403);
       }
       expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(200);
 
-      const [row] = await data.db.select().from(data.apiKey).where(eq(data.apiKey.id, key.id));
+      const [row] = await data.systemDb.select().from(data.apiKey).where(eq(data.apiKey.id, key.id));
       for (const reply of [await made(admin, "GET", `/api-keys/${key.id}`), ...(await listed(admin))]) {
         expect(reply).not.toHaveProperty("code");
         expect(JSON.stringify(reply)).not.toContain(row!.code);
@@ -192,7 +194,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       const body = { url: "http://93.184.216.34/hook", event: "NEW_WORK_ORDER" };
       const { isSealed, open } = await import("../../server/lib/secret-seal.ts");
       const stored = async (id: number) => {
-        const [row] = await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id));
+        const [row] = await data.systemDb.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id));
         expect(isSealed(row!.secret)).toBe(true);
         return open(row!.secret);
       };
@@ -205,7 +207,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect((await made(admin, "PATCH", `/webhook-endpoints/${hook.id}`, body)).secret).toBe(`••••${hook.secret.slice(-4)}`);
       expect(await stored(hook.id)).toBe(hook.secret);
 
-      expect(await status(other, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`)).toBe(403);
+      expect(await status(other, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`)).toBe(404);
       const { message: next } = await made(admin, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`);
       expect(next).not.toBe(hook.secret);
       expect(next).toBe(await stored(hook.id));
@@ -225,7 +227,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
 
       expect((await made(manager.client, "PATCH", `/roles/${weak}`, { name: "renamed", viewPermissions: ["ASSETS"] })).name).toBe("renamed");
       expect(await status(manager.client, "DELETE", `/roles/${weak}`)).toBe(200);
-      expect(await status(other, "DELETE", `/roles/${strong}`)).toBe(403);
+      expect(await status(other, "DELETE", `/roles/${strong}`)).toBe(404);
       expect(await status(admin, "DELETE", `/roles/${strong}`)).toBe(200);
     });
   });
@@ -274,7 +276,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(idsOf(await made(tech.client, "GET", `/meters/asset/${asset}`))).toEqual([assigned]);
       expect(idsOf(await made(admin, "GET", `/meters/asset/${asset}`))).toEqual([hidden, assigned]);
       expect(await status(blind.client, "GET", `/meters/asset/${asset}`)).toBe(403);
-      expect(await status(other, "GET", `/meters/asset/${asset}`)).toBe(403);
+      expect(await status(other, "GET", `/meters/asset/${asset}`)).toBe(404);
     });
 
     it("show the assets of a location or a part only to those who may view them", async () => {
@@ -294,7 +296,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         expect(idsOf(await made(some.client, "GET", path)), path).toEqual(visible);
         expect(idsOf(await made(admin, "GET", path)), path).toEqual([hidden, ...visible]);
         expect(idsOf(await made(tech.client, "GET", path)), path).toEqual([hidden, ...visible]);
-        expect(await status(other, "GET", path), path).toBe(403);
+        expect(await status(other, "GET", path), path).toBe(404);
       }
     });
 
@@ -318,7 +320,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         const roots = await list(some.client, 0);
         expect(roots).toContain(shownRoot);
         expect(roots).not.toContain(root);
-        expect(await status(other, "GET", `/locations/children/${root}${at}`)).toBe(403);
+        expect(await status(other, "GET", `/locations/children/${root}${at}`)).toBe(404);
       }
     });
   });
@@ -344,13 +346,13 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       const agreed = await made(admin, "POST", "/labors", entry(adminId, { hourlyRate: 9900 }));
       expect(await made(tech.client, "PATCH", `/labors/${agreed.id}`, entry(adminId, { duration: 7200 }))).toMatchObject({ duration: 7200, hourlyRate: null });
       expect(await made(admin, "GET", `/labors/${agreed.id}`)).toMatchObject({ hourlyRate: 9900, cost: 19_800 });
-      expect(await status(other, "GET", `/labors/${agreed.id}`)).toBe(403);
+      expect(await status(other, "GET", `/labors/${agreed.id}`)).toBe(404);
 
       const { reportDefinition } = await import("../../server/services/work-order-report.ts");
       const { viewableWorkOrder } = await import("../../server/services/work-order-access.ts");
       const { loadActor, runAs } = await import("../../server/lib/context.ts");
       const report = async (userId: number) =>
-        JSON.stringify(await runAs((await loadActor(userId))!, async () => reportDefinition(await viewableWorkOrder(order), { cost: true } as any)));
+        JSON.stringify(await runAs((await asSystem(() => loadActor(userId)))!, async () => reportDefinition(await viewableWorkOrder(order), { cost: true } as any)));
       expect(await report(adminId)).toContain("19800 ");
       expect(await report(tech.id)).not.toContain("19800 ");
       expect(await report(tech.id)).toContain("3200 ");
@@ -399,7 +401,7 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
 
       // Whoever may approve an order may still correct its details.
       expect(await made(admin, "PATCH", `/purchase-orders/${id}`, { name: "corrected" })).toMatchObject({ name: "corrected", status: "APPROVED" });
-      expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(403);
+      expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(404);
     });
 
     it("stay open to their creator until they are approved", async () => {

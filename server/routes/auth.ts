@@ -7,7 +7,7 @@ import { config, ssoProviderId } from "../config.ts";
 import { auth } from "../auth/auth.ts";
 import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
-import { limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
+import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
 import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
@@ -23,11 +23,12 @@ import { ldapAuthenticate } from "../services/ldap.ts";
 import { appUrl, confirmLink, saveMailToken, signUp } from "../services/signup.ts";
 import { userDtoById } from "../services/users.ts";
 import { withoutQueryValues } from "../lib/sentry.ts";
+import { asSystem } from "../db/scope.ts";
 
 export const publicRouter = Router();
 export const router = Router();
 
-publicRouter.get("/auth/providers", limitPublicRead, (_req, res) => {
+publicRouter.get("/auth/providers", limitPublicRead, inSystem, (_req, res) => {
   res.json({ sso: ssoProviderId() ?? null, ldap: Boolean(config.LDAP_URL) });
 });
 
@@ -62,7 +63,7 @@ const signupBody = z.object({
     .nullish(),
 });
 
-publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
+publicRouter.post("/auth/signup", limitAnonymous, inSystem, async (req, res) => {
   const made = await signUp(body(req, signupBody), localeOf(req));
   if (!made.enabled) {
     res.json({ success: true, message: t(localeOf(req), "accounts.checkMailbox"), user: null, refreshToken: null });
@@ -72,7 +73,7 @@ publicRouter.post("/auth/signup", limitAnonymous, async (req, res) => {
   res.json({ success: true, message: "OK", user: await userDtoById(made.userId), refreshToken: null });
 });
 
-publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
+publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   // Before any account is looked up, so the answer is the same for all of them.
   if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
@@ -110,8 +111,8 @@ async function linkOwner(req: Request, kind: MailLinkKind) {
   return person;
 }
 
-publicRouter.get("/auth/activate-account", limitAnonymous, askFirst("activate"));
-publicRouter.post("/auth/activate-account", limitAnonymous, async (req, res) => {
+publicRouter.get("/auth/activate-account", limitAnonymous, inSystem, askFirst("activate"));
+publicRouter.post("/auth/activate-account", limitAnonymous, inSystem, async (req, res) => {
   const person = await linkOwner(req, "activate");
   await db.transaction(async (tx) => {
     // Using the link does not prove the address: its owner may confirm a sign-up they never made, while
@@ -122,8 +123,8 @@ publicRouter.post("/auth/activate-account", limitAnonymous, async (req, res) => 
   res.json({ ...ok(), email: person.email });
 });
 
-publicRouter.get("/auth/delete-account-confirm", limitAnonymous, askFirst("delete"));
-publicRouter.post("/auth/delete-account-confirm", limitAnonymous, async (req, res) => {
+publicRouter.get("/auth/delete-account-confirm", limitAnonymous, inSystem, askFirst("delete"));
+publicRouter.post("/auth/delete-account-confirm", limitAnonymous, inSystem, async (req, res) => {
   const person = await linkOwner(req, "delete");
   await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   await deleteAccount(person);
@@ -157,11 +158,11 @@ async function requestReset(req: Request, res: Response): Promise<void> {
     });
   res.json(ok(t(localeOf(req), "accounts.resetSent")));
 }
-publicRouter.get("/auth/resetpwd", limitAnonymous, (req, res) => {
+publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
   const email = typeof req.query.email === "string" ? `?email=${encodeURIComponent(req.query.email)}` : "";
   res.redirect(302, `${appUrl}/recover-password${email}`);
 });
-publicRouter.post("/auth/resetpwd", limitAnonymous, requestReset);
+publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
 
 router.get("/auth/me", async (_req, res) => {
   res.json(await userDtoById(actor().id));
@@ -188,20 +189,23 @@ router.post("/auth/logout-all", async (_req, res) => {
 });
 
 router.post("/auth/switch-account", requireClient, async (req, res) => {
-  const targetId = intParam(req);
-  const me = actor().id;
-  const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
-  // A super account switches to its children; a child switches back to its parent.
-  const [superId, childId] = supervises.length ? [me, targetId] : [targetId, me];
-  const [relation] = await db
-    .select({ id: superAccountRelation.id })
-    .from(superAccountRelation)
-    .where(and(eq(superAccountRelation.superUserId, superId), eq(superAccountRelation.childUserId, childId)));
-  if (!relation) throw forbidden();
-  const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
-  if (!target?.enabled) throw forbidden();
-  await startSession(req, res, target.authUserId);
-  res.json(ok());
+  // The other account is in another company.
+  await asSystem(async () => {
+    const targetId = intParam(req);
+    const me = actor().id;
+    const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
+    // A super account switches to its children; a child switches back to its parent.
+    const [superId, childId] = supervises.length ? [me, targetId] : [targetId, me];
+    const [relation] = await db
+      .select({ id: superAccountRelation.id })
+      .from(superAccountRelation)
+      .where(and(eq(superAccountRelation.superUserId, superId), eq(superAccountRelation.childUserId, childId)));
+    if (!relation) throw forbidden();
+    const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
+    if (!target?.enabled) throw forbidden();
+    await startSession(req, res, target.authUserId);
+    res.json(ok());
+  });
 });
 
 router.post("/auth/delete-account-request", async (_req, res) => {

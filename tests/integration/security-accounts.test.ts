@@ -6,6 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ref = (id: number) => ({ id });
@@ -19,7 +20,7 @@ let adminId: number;
 
 /** Dynamic: these server modules read the environment that startServer() sets, so they load after it. */
 async function database() {
-  const { db, ownUser, user, account } = await import("../../server/db/index.ts");
+  const { systemDb: db, ownUser, user, account } = await import("../../server/db/index.ts");
   const { eq, and } = await import("drizzle-orm");
   return { db, ownUser, user, account, eq, and };
 }
@@ -68,7 +69,7 @@ async function linkSso(authUserId: string) {
   // Dynamic: loaded after startServer() sets the environment (see database()).
   const { auth } = await import("../../server/auth/auth.ts");
   const context = await auth.$context;
-  return context.internalAdapter.linkAccount({ userId: authUserId, providerId: "mock-sso", accountId: randomUUID() });
+  return asSystem(() => context.internalAdapter.linkAccount({ userId: authUserId, providerId: "mock-sso", accountId: randomUUID() }));
 }
 
 async function ssoAccountsOf(authUserId: string): Promise<number> {
@@ -265,10 +266,10 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       const authUserId = await authUserIdOf(member.id);
       await expect(linkSso(authUserId)).rejects.toThrow();
       const { auth } = await import("../../server/auth/auth.ts");
-      const { db, verification } = await import("../../server/db/index.ts");
+      const { systemDb: db, verification } = await import("../../server/db/index.ts");
       const token = randomUUID();
       await db.insert(verification).values({ id: randomUUID(), identifier: `reset-password:${token}`, value: authUserId, expiresAt: new Date(Date.now() + 60_000) });
-      await auth.api.resetPassword({ body: { token, newPassword: `${PASSWORD}-reset` } });
+      await asSystem(() => auth.api.resetPassword({ body: { token, newPassword: `${PASSWORD}-reset` } }));
       expect(await linkSso(authUserId)).toBeTruthy();
     });
 
@@ -277,7 +278,7 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       const email = mail("proven-invite");
       const { roleId, token } = await invite(admin, "TECHNICIAN", email);
       // Dynamic: server modules load after startServer() sets the environment.
-      const { db, userInvitation } = await import("../../server/db/index.ts");
+      const { systemDb: db, userInvitation } = await import("../../server/db/index.ts");
       const { eq } = await import("drizzle-orm");
       await db.update(userInvitation).set({ mailed: true }).where(eq(userInvitation.email, email));
       const signed = await signUpInvited(server.client(), email, roleId, token);

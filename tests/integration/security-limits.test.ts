@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { beforeSso, type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { asSystem } from "../../server/db/scope.ts";
 
 const run = randomUUID().slice(0, 8);
 const listed = `listed-${run}@example.test`;
@@ -27,7 +28,11 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
   });
 
   /** Dynamic: server modules read the environment that startServer() sets. */
-  const database = async () => ({ ...(await import("../../server/db/index.ts")), ...(await import("drizzle-orm")) });
+  const database = async () => {
+    const module = await import("../../server/db/index.ts");
+    // Tests look across companies: the system handle.
+    return { ...module, db: module.systemDb, ...(await import("drizzle-orm")) };
+  };
 
   it("beside single sign-on, no password opens a company, not even for a listed address", async () => {
     const company = { password: PASSWORD, firstName: "Some", lastName: "One", companyName: "Co" };
@@ -55,7 +60,7 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     const { auth } = await import("../../server/auth/auth.ts");
     const { db, ownUser, eq } = await database();
     const before = auth.options.databaseHooks!.user!.create!.before!;
-    const attempt = (email: string) => before({ email } as never);
+    const attempt = (email: string) => asSystem(() => before({ email } as never));
     await db.update(ownUser).set({ createdViaSso: true }).where(eq(ownUser.email, listed));
     await expect(attempt(`other-${run}@example.test`)).rejects.toThrow();
     const { config } = await import("../../server/config.ts");
@@ -148,15 +153,15 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     await db.insert(account).values({ id: `${id}-google`, accountId: "subject", providerId: "google", userId: id });
     expect((await boss.post("/api-keys", { label: "kept" })).status).toBe(200);
 
-    expect(await resetDeletesKeys(id)).toBe(false);
-    await claimAccount(id, { deleteKeys: true });
+    expect(await asSystem(() => resetDeletesKeys(id))).toBe(false);
+    await asSystem(() => claimAccount(id, { deleteKeys: true }));
     expect(await db.select().from(apiKey).where(eq(apiKey.userId, person!.id))).toHaveLength(1);
     expect(await db.select().from(account).where(eq(account.userId, id))).toHaveLength(2);
     expect((await db.select().from(user).where(eq(user.id, id)))[0]!.emailVerified).toBe(true);
     await db.delete(account).where(eq(account.id, `${id}-google`));
 
     // And a company opened through Google starts proven.
-    const made = await auth.options.databaseHooks!.user!.create!.before!({ email: listed, emailVerified: false } as never);
+    const made = await asSystem(() => auth.options.databaseHooks!.user!.create!.before!({ email: listed, emailVerified: false } as never));
     expect(made).toMatchObject({ data: { emailVerified: true } });
   });
 
@@ -165,9 +170,9 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     const { db, user, eq } = await database();
     const email = `vouched-${run}@example.test`;
     await db.insert(user).values({ id: `vouched-${run}`, name: "v", email, emailVerified: false });
-    expect(await proveAddress(` ${email.toUpperCase()} `)).toBe("proven");
+    expect(await asSystem(() => proveAddress(` ${email.toUpperCase()} `))).toBe("proven");
     expect((await db.select().from(user).where(eq(user.email, email)))[0]!.emailVerified).toBe(true);
-    expect(await proveAddress(`nobody-${run}@example.test`)).toBe("unknown");
+    expect(await asSystem(() => proveAddress(`nobody-${run}@example.test`))).toBe("unknown");
   });
 
   it("the upgrade marks password-only accounts unproven, and leaves directory and provider accounts", async () => {
@@ -214,10 +219,10 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect((await take(6)).filter(Boolean)).toHaveLength(5);
 
     const { default: prune } = await import("../../server/jobs/rate-limit-prune.job.ts");
-    await prune.handler();
+    await asSystem(() => prune.handler());
     expect(await db.select().from(rateLimitBucket)).toHaveLength(1);
     await age("2 days");
-    await prune.handler();
+    await asSystem(() => prune.handler());
     expect(await db.select().from(rateLimitBucket)).toHaveLength(0);
 
     // Health and images answer without the database.

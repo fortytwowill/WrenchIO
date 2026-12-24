@@ -10,7 +10,7 @@ import { type Request, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { auth } from "../auth/auth.ts";
-import { limitPublicRead, requireSuperAdmin } from "../auth/require-actor.ts";
+import { inSystem, limitPublicRead, requireSuperAdmin } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
 import { bugReport, db, ownUser } from "../db/index.ts";
 import { sendMail } from "../lib/emails.ts";
@@ -84,11 +84,11 @@ async function sender(req: Request): Promise<{ userId: number; companyId: number
 
 export const publicRouter = Router();
 
-publicRouter.get("/bug-reports/limits", limitPublicRead, (_req, res) => {
+publicRouter.get("/bug-reports/limits", limitPublicRead, inSystem, (_req, res) => {
   res.json({ maxAttachments: maxFiles, maxAttachmentBytes: maxBytes, appVersion: config.APP_VERSION });
 });
 
-publicRouter.post("/bug-reports", async (req, res, next) => {
+publicRouter.post("/bug-reports", inSystem, async (req, res, next) => {
   if (!(await tryConsume("publicMini", `bug:${addressKey(req.ip)}`))) throw new HttpError(429, "errors.tooManyRequests");
   upload(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {

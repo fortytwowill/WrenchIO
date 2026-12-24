@@ -26,6 +26,8 @@ public issue.
   `DELETE FROM rate_limit_bucket;` clears it.
 - The public request form is limited per address, and has a CAPTCHA only when `RECAPTCHA_SECRET_KEY` is
   set.
-- Company isolation is enforced by the application, not by the database (ADR 0005).
+- Company isolation is checked by the application and by PostgreSQL row-level security (ADR 0010). The
+  database part stops a query that forgot its company filter, not SQL injection: injected SQL can change
+  the setting that selects the company. Jobs, sign-in and platform administrators work across companies.
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
   is per process and they answer without the database. It remembers the 50,000 addresses seen last.

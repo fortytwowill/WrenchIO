@@ -20,4 +20,4 @@ COPY --from=builder /app/src/i18n/locales.ts ./src/i18n/locales.ts
 USER bun
 EXPOSE 3201
 # Migrations run first; they are a no-op when the database is current.
-CMD ["sh", "-c", "bun server/db/migrate.ts && exec bun server/index.ts"]
+CMD ["sh", "-c", "bun server/db/migrate.ts && exec env -u MIGRATION_DATABASE_URL -u POSTGRES_PASSWORD bun server/index.ts"]

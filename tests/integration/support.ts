@@ -8,6 +8,7 @@
 import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
+import { inject } from "vitest";
 
 export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 export const ORIGIN = "http://localhost:5190";
@@ -33,6 +34,8 @@ export interface TestServer {
   client: (headers?: Record<string, string>) => Client;
   /** Signs a new company up and returns its administrator, signed in. */
   signUp: (label: string) => Promise<{ client: Client; email: string; user: { id: number; companyId: number; companySettingsId: number } }>;
+  /** How many statements in this database are waiting for a lock. Only the owner can see that. */
+  lockWaits: () => Promise<number>;
   stop: () => Promise<void>;
 }
 
@@ -60,8 +63,14 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   const url = new URL(TEST_DATABASE_URL!);
   url.pathname = `/${name}`;
 
+  // The server runs as it does in production: a login that row-level security applies to.
+  const loginUrl = new URL(url);
+  loginUrl.username = "wrenchio_test_app";
+  loginUrl.password = inject("appDbPassword");
+
   Object.assign(process.env, {
-    DATABASE_URL: url.href,
+    DATABASE_URL: loginUrl.href,
+    MIGRATION_DATABASE_URL: url.href,
     BETTER_AUTH_SECRET: "integration-test-secret-not-used-anywhere-else",
     APP_URL: ORIGIN,
     S3_ENDPOINT: process.env.TEST_S3_ENDPOINT ?? "http://localhost:9010",
@@ -75,7 +84,7 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
 
   // Dynamic imports: these modules read the environment set above when they load.
   const { runMigrations } = await import("../../server/db/migrate.ts");
-  await runMigrations(url.href);
+  await runMigrations(url.href, { loginUrl: loginUrl.href, provision: false });
   const [{ initialize }, { createApp }, { sql }, { boss }] = await Promise.all([
     import("../../server/startup.ts"),
     import("../../server/app.ts"),
@@ -139,6 +148,7 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   return {
     url: base,
     client,
+    lockWaits: async () => (await admin`select 1 from pg_stat_activity where datname = ${name} and wait_event_type = 'Lock'`).length,
     signUp: async (label) => {
       const email = `${label}-${randomUUID().slice(0, 8)}@example.test`;
       const signedIn = client();

@@ -1,0 +1,321 @@
+/**
+ * Row-level security as code, applied after every migration run. Every table has one rule.
+ *
+ * "Visible" below means: passes the other table's own policy, which PostgreSQL applies
+ * inside the subquery. A table without a rule keeps row-level security on with no policy
+ * and no grant. FORCE is not used: the owner must stay exempt, or data migrations and
+ * owner scripts would silently change no rows. Foreign-key checks run outside row-level
+ * security, so direct references are still checked by assertRefs.
+ */
+import type postgres from "postgres";
+import { GROUP_ROLES, ensureGroupRoles } from "./roles.ts";
+
+type Command = "ALL" | "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+
+interface Policy {
+  name: string;
+  command: Command;
+  using?: string;
+  check?: string;
+}
+
+export interface Rule {
+  /** For wrenchio_tenant. wrenchio_system bypasses row-level security. */
+  policies: Policy[];
+  grants: string;
+  /** Every `table.column` the policies read. */
+  columns: string[];
+}
+
+const ALL = "SELECT, INSERT, UPDATE, DELETE";
+
+const quoted = (table: string) => `"${table}"`;
+
+const tenant = (using: string, columns: string[], grants = ALL, check = using): Rule => ({
+  policies: [{ name: "tenant", command: "ALL", using, check }],
+  grants,
+  columns,
+});
+
+const exists = (from: string, where: string) => `EXISTS (SELECT 1 FROM ${from} WHERE ${where})`;
+
+/** Rows carrying their company. */
+const byCompany = (column = "company_id", table?: string): Rule =>
+  tenant(`${column} = ANY (app.company_ids())`, table ? [`${table}.${column}`] : []);
+
+/** Rows that follow another row. */
+const byParent = (table: string, fk: string, parent: string, grants = ALL): Rule =>
+  tenant(exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`), [`${table}.${fk}`, `${parent}.id`], grants);
+
+/** Link tables: visible with the owning side; writing needs both sides. */
+function link(table: string, ownerFk: string, owner: string, otherFk: string, other: string): Rule {
+  const side = (fk: string, parent: string) => exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`);
+  return tenant(
+    side(ownerFk, owner),
+    [`${table}.${ownerFk}`, `${table}.${otherFk}`, `${owner}.id`, `${other}.id`],
+    ALL,
+    `${side(ownerFk, owner)} AND ${side(otherFk, other)}`,
+  );
+}
+
+const bySettings = (table: string): Rule =>
+  tenant(exists("company c", `c.company_settings_id = ${table}.company_settings_id`), [
+    `${table}.company_settings_id`,
+    "company.company_settings_id",
+  ]);
+
+/** Settings rows that company_settings points at, or that point back at it. */
+const byConfig = (table: string, back: string): Rule =>
+  tenant(exists("company_settings s", `s.id = ${table}.company_settings_id OR s.${back} = ${table}.id`), [
+    `${table}.id`,
+    `${table}.company_settings_id`,
+    `company_settings.${back}`,
+  ]);
+
+/** Lists every company reads and none changes. */
+const shared: Rule = { policies: [{ name: "tenant_read", command: "SELECT", using: "true" }], grants: "SELECT", columns: [] };
+
+/** Tables no company scope may touch. */
+const system: Rule = { policies: [], grants: "", columns: [] };
+
+const ownRole = exists("company c", "c.company_settings_id = role.company_settings_id");
+
+/** Default roles are readable by all and writable by none, so reading and writing differ. */
+const roleRule: Rule = {
+  policies: [
+    { name: "tenant_read", command: "SELECT", using: `company_settings_id IS NULL OR ${ownRole}` },
+    { name: "tenant_insert", command: "INSERT", check: ownRole },
+    { name: "tenant_update", command: "UPDATE", using: ownRole, check: ownRole },
+    { name: "tenant_delete", command: "DELETE", using: ownRole },
+  ],
+  grants: ALL,
+  columns: ["role.company_settings_id", "company.company_settings_id"],
+};
+
+function rolePermissions(table: string): Rule {
+  const read = exists("role r", `r.id = ${table}.role_id`);
+  const write = exists("role r", `r.id = ${table}.role_id AND r.company_settings_id IS NOT NULL`);
+  return {
+    policies: [
+      { name: "tenant_read", command: "SELECT", using: read },
+      { name: "tenant_insert", command: "INSERT", check: write },
+      { name: "tenant_update", command: "UPDATE", using: write, check: write },
+      { name: "tenant_delete", command: "DELETE", using: write },
+    ],
+    grants: ALL,
+    columns: [`${table}.role_id`, "role.id", "role.company_settings_id"],
+  };
+}
+
+const rules: Record<string, Rule> = {
+  company: byCompany("id", "company"),
+  company_settings: tenant(exists("company c", "c.company_settings_id = company_settings.id"), [
+    "company_settings.id",
+    "company.company_settings_id",
+  ]),
+  role: roleRule,
+  shift_configuration: tenant(
+    // Inserted and returned before the person is linked to it.
+    exists("own_user u", "u.shift_configuration_id = shift_configuration.id OR u.id = shift_configuration.created_by"),
+    ["shift_configuration.id", "shift_configuration.created_by", "own_user.shift_configuration_id"],
+  ),
+  user_settings: tenant(exists("own_user u", "u.user_settings_id = user_settings.id"), ["own_user.user_settings_id"], "SELECT, UPDATE"),
+  user_app_stats: tenant(exists("own_user u", "u.app_stats_id = user_app_stats.id"), ["own_user.app_stats_id"], "SELECT, UPDATE"),
+  revinfo: {
+    policies: [
+      {
+        name: "tenant_read",
+        command: "SELECT",
+        using: `user_id IS NULL OR ${exists("own_user u", "u.id = revinfo.user_id")} OR ${exists("work_order_aud a", "a.rev = revinfo.rev")}`,
+      },
+      { name: "tenant_insert", command: "INSERT", check: `user_id IS NULL OR ${exists("own_user u", "u.id = revinfo.user_id")}` },
+    ],
+    grants: "SELECT, INSERT",
+    columns: ["revinfo.user_id", "revinfo.rev", "work_order_aud.rev"],
+  },
+  user_invitation: tenant(
+    `${exists("own_user u", "u.id = user_invitation.created_by")} OR ${exists("role r", "r.id = user_invitation.role_id AND r.company_settings_id IS NOT NULL")}`,
+    ["user_invitation.created_by", "user_invitation.role_id", "role.company_settings_id"],
+  ),
+  super_account_relation: {
+    policies: [{ name: "tenant_read", command: "SELECT", using: exists("own_user u", "u.id IN (super_user_id, child_user_id)") }],
+    grants: "SELECT",
+    columns: ["super_account_relation.super_user_id", "super_account_relation.child_user_id"],
+  },
+  field_configuration: tenant(
+    `${exists("work_order_configuration c", "c.id = work_order_configuration_id")} OR ${exists("work_order_request_configuration c", "c.id = work_order_request_configuration_id")}`,
+    ["field_configuration.work_order_configuration_id", "field_configuration.work_order_request_configuration_id"],
+  ),
+  schedule: tenant(
+    exists("preventive_maintenance p", "p.id = schedule.preventive_maintenance_id OR p.schedule_id = schedule.id"),
+    ["schedule.preventive_maintenance_id", "preventive_maintenance.schedule_id"],
+  ),
+  user: tenant(exists("own_user u", 'u.auth_user_id = "user".id'), ["own_user.auth_user_id", "user.id"], "SELECT, UPDATE, DELETE"),
+  subscription: {
+    policies: [{ name: "tenant_read", command: "SELECT", using: exists("company c", "c.subscription_id = subscription.id") }],
+    grants: "SELECT",
+    columns: ["company.subscription_id", "subscription.id"],
+  },
+
+  general_preferences: byConfig("general_preferences", "general_preferences_id"),
+  work_order_configuration: byConfig("work_order_configuration", "work_order_configuration_id"),
+  work_order_request_configuration: byConfig("work_order_request_configuration", "work_order_request_configuration_id"),
+  ui_configuration: byConfig("ui_configuration", "ui_configuration_id"),
+
+  role_create_permissions: rolePermissions("role_create_permissions"),
+  role_view_permissions: rolePermissions("role_view_permissions"),
+  role_view_other_permissions: rolePermissions("role_view_other_permissions"),
+  role_edit_other_permissions: rolePermissions("role_edit_other_permissions"),
+  role_delete_other_permissions: rolePermissions("role_delete_other_permissions"),
+
+  currency: shared,
+  subscription_plan: shared,
+  subscription_plan_features: shared,
+
+  verification: system,
+  auth_rate_limit: system,
+  rate_limit_bucket: system,
+  bug_report: system,
+  keygen_request_tracker: system,
+};
+
+for (const table of [
+  "api_key", "asset", "asset_downtime", "comment", "custom_sequence", "customer", "deprecation", "file", "labor",
+  "location", "meter", "mobile_offline_device", "mobile_offline_preparation", "mobile_offline_receipt", "multi_parts",
+  "own_user", "part", "part_quantity", "part_transaction", "preventive_maintenance", "purchase_order", "relation",
+  "request", "request_portal", "request_portal_field", "subscription_change_request", "task", "task_base",
+  "task_option", "team", "vendor", "webhook_endpoint", "work_order", "work_order_meter_trigger", "workflow",
+  "workflow_action", "workflow_condition",
+]) {
+  rules[table] = byCompany("company_id", table);
+}
+
+for (const table of [
+  "asset_category", "cost_category", "work_order_category", "time_category", "purchase_order_category",
+  "part_category", "meter_category", "checklist", "custom_field",
+]) {
+  rules[table] = bySettings(table);
+}
+
+for (const [table, fk, parent, grants] of [
+  ["additional_cost", "work_order_id", "work_order"],
+  ["work_order_history", "work_order_id", "work_order"],
+  ["reading", "meter_id", "meter"],
+  ["floor_plan", "location_id", "location"],
+  ["webhook_endpoint_asset_statuses", "webhook_endpoint_id", "webhook_endpoint"],
+  ["webhook_endpoint_part_fields", "webhook_endpoint_id", "webhook_endpoint"],
+  ["webhook_endpoint_wo_fields", "webhook_endpoint_id", "webhook_endpoint"],
+  ["webhook_endpoint_work_order_statuses", "webhook_endpoint_id", "webhook_endpoint"],
+  ["company_custom_field_options", "field_id", "custom_field"],
+  ["custom_field_value", "custom_field_id", "custom_field"],
+  ["schedule_days_of_week", "schedule_id", "schedule"],
+  ["schedule_state", "schedule_id", "schedule"],
+  ["shift_configuration_days", "shift_configuration_id", "shift_configuration"],
+  ["shift_configuration_exceptions", "shift_configuration_id", "shift_configuration"],
+  ["verification_token", "user_id", "own_user"],
+  ["refresh_token", "user_id", "own_user"],
+  ["push_notification_token", "user_id", "own_user"],
+  ["notification", "user_id", "own_user"],
+  // History is written, never rewritten.
+  ["work_order_aud", "id", "work_order", "SELECT, INSERT"],
+  ["session", "user_id", "user", "SELECT, DELETE"],
+  ["account", "user_id", "user"],
+] as const) {
+  rules[table] = byParent(table, fk, parent, grants ?? ALL);
+}
+
+for (const [table, ownerFk, owner, otherFk, other] of [
+  ["t_multi_parts_part_associations", "id_multi_parts", "multi_parts", "id_part", "part"],
+  ["t_team_user_associations", "id_team", "team", "id_user", "own_user"],
+  ["t_part_customer_associations", "id_part", "part", "id_customer", "customer"],
+  ["t_part_user_associations", "id_part", "part", "id_user", "own_user"],
+  ["t_part_vendor_associations", "id_part", "part", "id_vendor", "vendor"],
+  ["t_part_team_associations", "id_part", "part", "id_team", "team"],
+  ["t_part_file_associations", "id_part", "part", "id_file", "file"],
+  ["t_asset_team_associations", "id_asset", "asset", "id_team", "team"],
+  ["t_asset_file_associations", "id_asset", "asset", "id_file", "file"],
+  ["t_asset_customer_associations", "id_asset", "asset", "id_customer", "customer"],
+  ["t_asset_user_associations", "id_asset", "asset", "id_user", "own_user"],
+  ["t_asset_part_associations", "id_asset", "asset", "id_part", "part"],
+  ["t_asset_vendor_associations", "id_asset", "asset", "id_vendor", "vendor"],
+  ["t_location_customer_associations", "id_location", "location", "id_customer", "customer"],
+  ["t_location_user_associations", "id_location", "location", "id_user", "own_user"],
+  ["t_location_vendor_associations", "id_location", "location", "id_vendor", "vendor"],
+  ["t_location_file_associations", "id_location", "location", "id_file", "file"],
+  ["t_location_team_associations", "id_location", "location", "id_team", "team"],
+  ["t_meter_user_associations", "id_meter", "meter", "id_user", "own_user"],
+  ["t_work_order_file_associations", "id_work_order", "work_order", "id_file", "file"],
+  ["t_request_file_associations", "id_request", "request", "id_file", "file"],
+  ["checklist_task_bases", "task_bases_id", "task_base", "checklist_id", "checklist"],
+  ["comment_files", "comment_id", "comment", "files_id", "file"],
+  ["own_user_preventive_maintenances", "preventive_maintenances_id", "preventive_maintenance", "own_user_id", "own_user"],
+  ["own_user_work_orders", "work_orders_id", "work_order", "own_user_id", "own_user"],
+  ["part_preventive_maintenances", "preventive_maintenances_id", "preventive_maintenance", "part_id", "part"],
+  ["preventive_maintenance_assigned_to", "preventive_maintenance_id", "preventive_maintenance", "assigned_to_id", "own_user"],
+  ["preventive_maintenance_customers", "preventive_maintenance_id", "preventive_maintenance", "customers_id", "customer"],
+  ["preventive_maintenance_files", "preventive_maintenance_id", "preventive_maintenance", "files_id", "file"],
+  ["request_assigned_to", "request_id", "request", "assigned_to_id", "own_user"],
+  ["request_customers", "request_id", "request", "customers_id", "customer"],
+  ["request_files", "request_id", "request", "files_id", "file"],
+  ["work_order_assigned_to", "work_order_id", "work_order", "assigned_to_id", "own_user"],
+  ["work_order_customers", "work_order_id", "work_order", "customers_id", "customer"],
+  ["work_order_files", "work_order_id", "work_order", "files_id", "file"],
+  ["work_order_meter_trigger_assigned_to", "work_order_meter_trigger_id", "work_order_meter_trigger", "assigned_to_id", "own_user"],
+  ["work_order_meter_trigger_customers", "work_order_meter_trigger_id", "work_order_meter_trigger", "customers_id", "customer"],
+  ["work_order_meter_trigger_files", "work_order_meter_trigger_id", "work_order_meter_trigger", "files_id", "file"],
+  ["workflow_secondary_conditions", "workflow_id", "workflow", "secondary_conditions_id", "workflow_condition"],
+  ["webhook_endpoint_work_order_categories", "webhook_endpoint_id", "webhook_endpoint", "work_order_categories_id", "work_order_category"],
+] as const) {
+  rules[table] = link(table, ownerFk, owner, otherFk, other);
+}
+
+export const RULES: Readonly<Record<string, Rule>> = rules;
+
+export function rlsStatements(): string[] {
+  return Object.entries(RULES).flatMap(([table, rule]) => [
+    ...rule.policies.map(
+      ({ name, command, using, check }) =>
+        `CREATE POLICY ${name} ON public."${table}" FOR ${command} TO wrenchio_tenant` +
+        (using ? ` USING (${using})` : "") +
+        (check ? ` WITH CHECK (${check})` : ""),
+    ),
+    ...(rule.grants ? [`GRANT ${rule.grants} ON public."${table}" TO wrenchio_tenant`] : []),
+    `GRANT ${ALL} ON public."${table}" TO wrenchio_system`,
+  ]);
+}
+
+/** Safe to run any number of times. */
+export async function applyRls(owner: postgres.Sql): Promise<void> {
+  const roles = GROUP_ROLES.join(", ");
+  await owner.begin(async (tx) => {
+    await ensureGroupRoles(tx);
+    for (const statement of [
+      "CREATE SCHEMA IF NOT EXISTS app",
+      `CREATE OR REPLACE FUNCTION app.company_ids() RETURNS bigint[] LANGUAGE sql STABLE PARALLEL SAFE
+         AS $fn$ SELECT string_to_array(nullif(current_setting('app.company_ids', true), ''), ',')::bigint[] $fn$`,
+      "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+      `GRANT USAGE ON SCHEMA app TO ${roles}`,
+      `GRANT USAGE ON SCHEMA public TO ${roles}`,
+      `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roles}`,
+      `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roles}`,
+    ]) {
+      await tx.unsafe(statement);
+    }
+
+    const tables = (await tx<{ tablename: string }[]>`select tablename from pg_tables where schemaname = 'public'`).map((row) => row.tablename);
+    const missing = Object.keys(RULES).filter((table) => !tables.includes(table));
+    if (missing.length) throw new Error(`Policy rules name missing tables: ${missing.join(", ")}`);
+
+    for (const table of tables) await tx`alter table public.${tx(table)} enable row level security`;
+    const policies = await tx<{ tablename: string; policyname: string }[]>`
+      select tablename, policyname from pg_policies where schemaname = 'public'`;
+    for (const { tablename, policyname } of policies) await tx`drop policy ${tx(policyname)} on public.${tx(tablename)}`;
+
+    for (const statement of rlsStatements()) await tx.unsafe(statement);
+    await tx.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roles}`);
+
+    // An adopted Java database keeps Liquibase's tables: nobody but the owner reads them.
+    const unlisted = tables.filter((table) => !(table in RULES));
+    if (unlisted.length) console.warn(`No row-level security rule, so no access: ${unlisted.join(", ")}`);
+  });
+}

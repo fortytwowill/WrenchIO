@@ -25,6 +25,7 @@ import {
 } from "../services/locations.ts";
 import { pageable } from "../services/pageable.ts";
 import { portalCompany } from "../services/public-mini.ts";
+import { asCompanies } from "../db/scope.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -97,7 +98,9 @@ router.get("/locations/mini", requireClient, async (_req, res) => {
 
 publicRouter.get("/locations/public/mini/:portalUUID", async (req, res) => {
   const companyId = await portalCompany(req.params.portalUUID, req.ip ?? "", "LOCATION", "assets.portalHidesLocations");
-  res.json((await listLocations(eq(location.companyId, companyId))).map(locationMini));
+  await asCompanies([companyId], async () => {
+    res.json((await listLocations(eq(location.companyId, companyId))).map(locationMini));
+  });
 });
 
 router.get("/locations/:id", async (req, res) => {

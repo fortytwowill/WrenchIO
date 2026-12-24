@@ -10,7 +10,9 @@ All settings are environment variables. Put them in `.env` at the repository roo
 |---|---|
 | `APP_URL` | The address people open. Used for links in e-mails and for the cross-site request check. `http://localhost:3201` for the container, `http://localhost:5190` with `bun run dev`. |
 | `BETTER_AUTH_SECRET` | Signs sessions. At least 32 characters (`openssl rand -base64 32`). Changing it signs everyone out. |
-| `DATABASE_URL` | PostgreSQL address. Compose builds it from the `POSTGRES_*` values. |
+| `DATABASE_URL` | The server's login, which row-level security applies to. The server refuses to start as a superuser. Compose builds it from `APP_DB_PASSWORD`. |
+| `MIGRATION_DATABASE_URL` | The database owner, for the migrate step only. Compose builds it from the `POSTGRES_*` values. |
+| `APP_DB_PASSWORD` | Compose only: the password of the server's login, `wrenchio_app`. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose only: account of the bundled database. |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage keys, also the root account of the bundled MinIO (secret of 8 characters or more). |
 
