@@ -25,7 +25,7 @@ import { localeFromTag } from "../../src/i18n/locales.ts";
 import { config } from "../config.ts";
 import { sendMail } from "../lib/emails.ts";
 import { Language, PermissionEntity, RoleCode } from "../lib/enums.ts";
-import { reportError } from "../lib/sentry.ts";
+import { reportError, withoutQueryValues } from "../lib/sentry.ts";
 import { workers } from "./planning-base.ts";
 import { assignedByPm, completionDue, createWorkOrderFromPm, type LatestWorkOrder, latestWorkOrders, type PmRow, ruleOf, type ScheduleWithDays, withDays } from "./preventive-maintenances.ts";
 import { addDays, latestOccurrence } from "./recurrence.ts";
@@ -197,7 +197,7 @@ export async function runSchedules(only?: number[], now = new Date()): Promise<v
       if (reminder && (!item.notifiedUpTo || reminder > item.notifiedUpTo)) await remind(item, reminder);
     } catch (error) {
       // One broken schedule must not hold back the others; the next run tries it again.
-      console.error(`schedule ${item.plan.id}`, error);
+      console.error(`schedule ${item.plan.id}`, withoutQueryValues(error));
       reportError(error);
     }
   }

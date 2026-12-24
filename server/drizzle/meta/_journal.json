@@ -36,6 +36,13 @@
       "when": 1797978568742,
       "tag": "0004_deep_jackal",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798142647526,
+      "tag": "0005_clear_plain_oauth_tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -241,6 +241,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
 
     const { boss: queue } = await import("../../server/jobs/queue.ts");
     const { default: job } = await import("../../server/jobs/webhook-delivery.job.ts");
+    const { open } = await import("../../server/lib/secret-seal.ts");
     const queued = async () => (await queue.fetch<any>("webhook-delivery", { batchSize: 50 })).map((j) => j.data);
     await queued();
     const order = await ok(boss.client.post("/work-orders", { title: "Hooked" }));
@@ -264,7 +265,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
       await receiver.stop(true);
     }
     const sent = got[1]!;
-    expect(sent.headers.get("x-webhook-signature")).toBe(createHmac("sha256", endpoint!.secret).update(sent.body).digest("hex"));
+    expect(sent.headers.get("x-webhook-signature")).toBe(createHmac("sha256", open(endpoint!.secret)).update(sent.body).digest("hex"));
     expect(sent.headers.get("x-webhook-event")).toBe("NEW_WORK_ORDER");
     expect(sent.headers.get("x-webhook-id")).toBe(first[0].deliveryId);
     expect(JSON.parse(sent.body)).toMatchObject({ workOrderId: order.id, newWorkOrder: { title: "Hooked" } });

@@ -112,7 +112,7 @@ export const auth = betterAuth({
       verify: ({ hash, password }) => Bun.password.verify(password, hash),
     },
   },
-  account: { accountLinking: { enabled: true, trustedProviders } },
+  account: { accountLinking: { enabled: true, trustedProviders }, encryptOAuthTokens: true },
   plugins: [
     serverSessions,
     genericOAuth({

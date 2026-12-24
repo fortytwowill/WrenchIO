@@ -22,6 +22,7 @@ import { AssetStatus, PartField, StatusStatus, WebhookEvent, WOField } from "../
 import { badRequest } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
+import { open, seal } from "../lib/secret-seal.ts";
 import { findOwned, inCompany, refId } from "../lib/tenant.ts";
 import { assertWebhookUrl, endpointFilters } from "../lib/webhooks.ts";
 
@@ -40,7 +41,7 @@ async function show(rows: Endpoint[]) {
     return {
       ...auditFields(row),
       url: row.url,
-      secret: masked(row.secret),
+      secret: masked(open(row.secret)),
       code: null,
       enabled: row.enabled,
       event: row.event,
@@ -134,13 +135,14 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
   assertSettings();
   await assertWebhookUrl(data.url);
   const categories = await categoryIds(data);
+  const secret = newSecret();
   const saved = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(webhookEndpoint)
       .values({
         url: data.url,
         event: data.event,
-        secret: newSecret(),
+        secret: seal(secret),
         // Change events always carry the record.
         serialize: data.event.includes("_CHANGE") || (data.serialize ?? false),
         approved: data.approved ?? null,
@@ -151,7 +153,7 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
     await saveFilters(tx, row!.id, data, categories);
     return row!;
   });
-  res.json({ ...(await showSaved(saved, data)), secret: saved.secret });
+  res.json({ ...(await showSaved(saved, data)), secret });
 });
 
 router.get("/webhook-endpoints", requireClient, async (_req, res) => {
@@ -168,7 +170,7 @@ router.patch("/webhook-endpoints/:id/rotate-secret", requireClient, async (req, 
   assertSettings();
   const row = await findOwned(webhookEndpoint, intParam(req));
   const secret = newSecret();
-  await db.update(webhookEndpoint).set({ secret, ...updatedByActor() }).where(eq(webhookEndpoint.id, row.id));
+  await db.update(webhookEndpoint).set({ secret: seal(secret), ...updatedByActor() }).where(eq(webhookEndpoint.id, row.id));
   res.json(ok(secret));
 });
 

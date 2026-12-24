@@ -11,6 +11,7 @@ import { resetLogin, tryLogin } from "../lib/rate-limit.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 import { insertPerson } from "./signup.ts";
+import { withoutQueryValues } from "../lib/sentry.ts";
 
 const USERNAME = config.LDAP_ATTR_USERNAME;
 const OBJECT_CLASS = config.LDAP_OBJECT_CLASS;
@@ -228,7 +229,7 @@ export async function syncLdapUsers(): Promise<void> {
     for (const [name, entry] of directory) {
       if (known.has(name)) continue;
       // One clash (an address already in use) must not stop the rest.
-      await createLdapPerson(name, entry, companyId).catch((error: unknown) => console.error(`LDAP sync: could not add ${name}`, error));
+      await createLdapPerson(name, entry, companyId).catch((error: unknown) => console.error(`LDAP sync: could not add ${name}`, withoutQueryValues(error)));
     }
   }
 }

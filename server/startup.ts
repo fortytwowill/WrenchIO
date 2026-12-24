@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
-import { db, ownUser, role } from "./db/index.ts";
+import { db, ownUser, role, webhookEndpoint } from "./db/index.ts";
 import { setPassword } from "./auth/credentials.ts";
 import { hashPassword, verifyPassword } from "./auth/password.ts";
 import { config } from "./config.ts";
 import { RoleCode, RoleType } from "./lib/enums.ts";
+import { isSealed, seal } from "./lib/secret-seal.ts";
 import { createCompany } from "./services/company.ts";
 import { syncDefaultRoles } from "./services/roles.ts";
 import { issueInvitation, signUp } from "./services/signup.ts";
@@ -91,8 +92,22 @@ async function initializeSuperAdmin(): Promise<void> {
   }
 }
 
+/** Webhook secrets saved before they were sealed. */
+async function sealWebhookSecrets(): Promise<void> {
+  const rows = await db.select({ id: webhookEndpoint.id, secret: webhookEndpoint.secret }).from(webhookEndpoint);
+  for (const { id, secret } of rows) {
+    if (isSealed(secret)) continue;
+    // Matching the old value leaves a secret rotated in the meantime alone.
+    await db
+      .update(webhookEndpoint)
+      .set({ secret: seal(secret) })
+      .where(and(eq(webhookEndpoint.id, id), eq(webhookEndpoint.secret, secret)));
+  }
+}
+
 /** Data the application needs before it serves requests (Java's ApplicationInitializer). */
 export async function initialize(): Promise<void> {
   await initializeSuperAdmin();
   await syncDefaultRoles();
+  await sealWebhookSecrets();
 }

@@ -11,5 +11,5 @@ export const withoutQueryValues = (error: unknown): unknown =>
   error instanceof DrizzleQueryError ? (error.cause ?? new Error("Database query failed")) : error;
 
 export function reportError(error: unknown): void {
-  if (config.SENTRY_DSN) Sentry.captureException(error);
+  if (config.SENTRY_DSN) Sentry.captureException(withoutQueryValues(error));
 }
