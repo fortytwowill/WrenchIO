@@ -17,6 +17,7 @@ import {
   laborShows,
   laborsOfWorkOrder,
   rateFor,
+  rateVisibility,
 } from "../services/labors.ts";
 import { canEditWorkOrder, lockWorkOrder, viewableWorkOrder } from "../services/work-order-access.ts";
 import { idRef } from "../services/work-order-input.ts";
@@ -123,12 +124,15 @@ router.patch("/labors/:id", requireClient, async (req, res) => {
     if (!(await canEditWorkOrder(wo))) throw forbidden();
     const [current] = await tx.select().from(labor).where(eq(labor.id, found.id));
     if (input.version != null) checkVersion(current!, input.version);
+    const assignedToId = input.assignedTo?.id ?? null;
+    // Someone who was not shown the rate cannot send it back: it stays while the assignee does.
+    const keepsRate = !input.hourlyRate && assignedToId === current!.assignedToId && !(await rateVisibility([current!]))(current!);
     const [updated] = await tx
       .update(labor)
       .set({
-        assignedToId: input.assignedTo?.id ?? null,
+        assignedToId,
         includeToTotalTime: input.includeToTotalTime,
-        hourlyRate: await rateFor(input.hourlyRate, input.assignedTo?.id ?? null, tx),
+        hourlyRate: keepsRate ? current!.hourlyRate : await rateFor(input.hourlyRate, assignedToId, tx),
         duration: input.duration,
         startedAt: input.startedAt ?? null,
         timeCategoryId: input.timeCategory?.id ?? null,

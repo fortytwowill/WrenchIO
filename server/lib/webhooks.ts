@@ -27,23 +27,34 @@ for (const [address, prefix] of [
   ["169.254.0.0", 16],
   ["172.16.0.0", 12],
   ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
   ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
   ["198.51.100.0", 24],
   ["203.0.113.0", 24],
   ["224.0.0.0", 4],
   ["240.0.0.0", 4],
 ] as const)
   blocked.addSubnet(address, prefix, "ipv4");
+// An IPv4 address written as ::ffff:a.b.c.d is held to the IPv4 rules above. The other ways to carry one
+// inside IPv6 (compatible, translated, NAT64, Teredo, 6to4) are closed whole: no public receiver needs them.
 for (const [address, prefix] of [
-  ["::", 128],
-  ["::1", 128],
+  ["::", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
+  ["2001::", 32],
+  ["2001:db8::", 32],
+  ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
   ["fec0::", 10],
   ["ff00::", 8],
 ] as const)
   blocked.addSubnet(address, prefix, "ipv6");
+
+/** Whether a webhook may connect here. */
+export const isPublicAddress = (address: string): boolean => !blocked.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
 
 /** A URL that passed the check, with the address the check approved. */
 export interface WebhookTarget {
@@ -70,7 +81,7 @@ export async function resolveWebhookTarget(url: string | null | undefined): Prom
         throw badRequest("notifications.webhookUrlUnresolved");
       });
   if (!addresses.length) throw badRequest("notifications.webhookUrlUnresolved");
-  if (addresses.some((a) => blocked.check(a.address, a.family === 6 ? "ipv6" : "ipv4")))
+  if (!addresses.every((a) => isPublicAddress(a.address)))
     throw badRequest("notifications.webhookUrlBlocked");
   const [first] = addresses;
   return { url: parsed, address: first!.address, family: first!.family === 6 ? 6 : 4 };

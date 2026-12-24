@@ -9,6 +9,7 @@ import { useAuth } from "../../app/auth";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
+import { useCopiedFiles } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
@@ -33,16 +34,18 @@ export default function AssetDetail() {
   const { t } = useTranslation(["assets", "common"]);
   const { canView, canCreate, canEdit, canDelete } = useAuth();
   const navigate = useNavigate();
+  const copied = useCopiedFiles();
   const [editing, setEditing] = useState(false);
   const [subAdding, setSubAdding] = useState(false);
   const [labelOpen, setLabelOpen] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
 
   const allowed = canView(P);
+  const seesMeters = canView(PermissionEntity.METERS);
   const asset = useGet<AssetShowDTO>(`assets/${assetId}`, allowed);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/asset/${assetId}`, allowed);
   const subAssets = useGet<AssetShowDTO[]>(`assets/children/${assetId}`, allowed);
-  const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed);
+  const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed && seesMeters);
   const save = useSave<AssetBody, AssetShowDTO>("assets");
   const remove = useRemove("assets");
 
@@ -50,6 +53,11 @@ export default function AssetDetail() {
   if (asset.isPending) return <Loading />;
   if (asset.isError || !asset.data) return <Failed error={asset.error} onRetry={() => void asset.refetch()} />;
   const a = asset.data;
+
+  const copyOf = (source: AssetShowDTO) => {
+    const form = toAssetForm(source);
+    return { ...form, image: copied(form.image), files: copied(form.files), name: t("copyName", { name: source.name }), barCode: "" };
+  };
 
   const changeStatus = async (status: AssetStatus) => {
     try {
@@ -118,7 +126,7 @@ export default function AssetDetail() {
           <Tabs.Tab value="workOrders">{t("tabs.workOrders")}</Tabs.Tab>
           <Tabs.Tab value="subAssets">{t("tabs.subAssets")}</Tabs.Tab>
           <Tabs.Tab value="downtime">{t("tabs.downtime")}</Tabs.Tab>
-          <Tabs.Tab value="meters">{t("tabs.meters")}</Tabs.Tab>
+          {seesMeters && <Tabs.Tab value="meters">{t("tabs.meters")}</Tabs.Tab>}
           <Tabs.Tab value="parts">{t("tabs.parts")}</Tabs.Tab>
           <Tabs.Tab value="analytics">{t("tabs.analytics")}</Tabs.Tab>
         </Tabs.List>
@@ -247,7 +255,7 @@ export default function AssetDetail() {
           title={t("duplicateAsset")}
           // Barcodes are unique, so the copy starts without one.
           source={a}
-          defaults={{ ...toAssetForm(a), name: t("copyName", { name: a.name }), barCode: "" }}
+          defaults={copyOf(a)}
           onClose={() => setDuplicating(false)}
         />
       )}

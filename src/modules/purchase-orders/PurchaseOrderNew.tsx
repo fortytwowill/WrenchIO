@@ -1,5 +1,5 @@
-// Create or edit a purchase order: header, then its part lines, then optional approval (new only).
-// Separate requests, in that order. Lines can only change while the order is pending.
+// Create or edit a purchase order. A new one is sent with its part lines, then optionally approved;
+// an edit sends the header, then the lines. Lines can only change while the order is pending.
 import { ActionIcon, Alert, Button, Group, NumberInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Plus, Trash2 } from "lucide-react";
@@ -34,10 +34,10 @@ function OrderForm({ order }: { order?: PORow }) {
   const { t: tc } = useTranslation("common");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canCreate, canEdit, user } = useAuth();
+  const { canCreate, canEdit, canEditOther } = useAuth();
   const linesEditable = !order || order.status === "PENDING";
   const back = order ? `/purchase-orders/${order.id}` : "/purchase-orders";
-  const canApprove = !!user?.role.editOtherPermissions.includes(PermissionEntity.PURCHASE_ORDERS);
+  const canApprove = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
   const [d, setD] = useState<PODraft>(() => (order ? draftOf(order) : emptyPO));
   const [lines, setLines] = useState<LineDraft[]>(() =>
@@ -59,13 +59,13 @@ function OrderForm({ order }: { order?: PORow }) {
     // A line without a part or a positive quantity is dropped by flatMap, so any
     // mismatch in count means at least one line is invalid.
     const valid = lines.flatMap((l) => (l.part === null || !(l.quantity > 0) ? [] : [{ part: l.part, quantity: l.quantity }]));
-    const saveLines = linesEditable && (!order || linesChanged(order.partQuantities, valid));
+    const saveLines = linesEditable && !!order && linesChanged(order.partQuantities, valid);
     if (linesEditable && (valid.length === 0 || valid.length !== lines.length)) {
       setError(t("linesInvalid"));
       return;
     }
     // The server keys lines by part, so a repeated part would lose a quantity.
-    if (saveLines && new Set(valid.map((l) => l.part)).size !== valid.length) {
+    if (linesEditable && new Set(valid.map((l) => l.part)).size !== valid.length) {
       setError(t("linesDuplicate"));
       return;
     }
@@ -74,16 +74,17 @@ function OrderForm({ order }: { order?: PORow }) {
     try {
       const po = order
         ? await api.patch<PORow>(`purchase-orders/${order.id}`, poBody(d))
-        : await api.post<PORow>("purchase-orders", poBody(d));
+        : await api.post<PORow>("purchase-orders", { ...poBody(d), partQuantities: lineBody(valid) });
       try {
         if (saveLines) await api.patch(`part-quantities/purchase-order/${po.id}`, lineBody(valid));
       } catch (e) {
-        notifications.show({ color: "red", autoClose: false, message: t(order ? "linesUpdateFailed" : "linesFailed", { message: errorText(e) }) });
+        notifications.show({ color: "red", autoClose: false, message: t("linesUpdateFailed", { message: errorText(e) }) });
         await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
         navigate(`/purchase-orders/${po.id}`);
         return;
       }
-      if (approve && !order) {
+      // A workflow may have approved it already.
+      if (approve && !order && po.status === "PENDING") {
         try {
           await api.patch(`purchase-orders/${po.id}/respond?approved=true`);
         } catch (e) {
@@ -104,7 +105,7 @@ function OrderForm({ order }: { order?: PORow }) {
   };
 
   const allowed = order
-    ? canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: order.createdBy })
+    ? canApprove || (order.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: order.createdBy }))
     : canCreate(PermissionEntity.PURCHASE_ORDERS);
   if (!allowed) {
     return (

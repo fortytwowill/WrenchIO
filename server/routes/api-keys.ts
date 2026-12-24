@@ -11,13 +11,14 @@ import { forbidden, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
 import { assertCan } from "../lib/permissions.ts";
-import { findOwned, inCompany } from "../lib/tenant.ts";
+import { findOwned } from "../lib/tenant.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
 
 type KeyRow = typeof apiKey.$inferSelect;
 
+/** Without the stored hash: only `issue` returns a key, once. */
 async function showDtos(rows: KeyRow[]) {
   const owners = await byIds(ownUser, rows.map((k) => k.userId));
   const images = await byIds(file, [...owners.values()].map((u) => u.imageId));
@@ -26,13 +27,19 @@ async function showDtos(rows: KeyRow[]) {
     return {
       ...auditFields(k),
       label: k.label,
-      code: k.code,
       user: userMini(owner, owner?.imageId == null ? null : images.get(owner.imageId)),
       lastUsed: k.lastUsed,
       expiresAt: k.expiresAt,
       revokedAt: k.revokedAt,
     };
   });
+}
+
+/** A key acts as its owner, so nobody else reads, replaces or deletes it. */
+async function ownKey(id: number): Promise<KeyRow> {
+  const found = await findOwned(apiKey, id);
+  if (found.userId !== actor().id) throw forbidden();
+  return found;
 }
 
 /** Makes a key and returns it with its one-time plain value. */
@@ -82,7 +89,7 @@ router.post("/api-keys/search", requireClient, async (req, res) => {
   const { page: pageNum, size: pageSize, sort } = paging.parse(req.query);
   const [field, direction] = sort.split(",");
   const column = sortable[field as keyof typeof sortable] ?? apiKey.id;
-  const where = and(inCompany(apiKey), active == null ? undefined : (active ? isNull : isNotNull)(apiKey.revokedAt));
+  const where = and(eq(apiKey.userId, actor().id), active == null ? undefined : (active ? isNull : isNotNull)(apiKey.revokedAt));
   const [rows, [total]] = await Promise.all([
     db
       .select()
@@ -105,13 +112,12 @@ router.post("/api-keys", requireClient, async (req, res) => {
 
 router.get("/api-keys/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
-  res.json((await showDtos([await findOwned(apiKey, intParam(req))]))[0]);
+  res.json((await showDtos([await ownKey(intParam(req))]))[0]);
 });
 
 router.post("/api-keys/:id/rotate", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
-  const old = await findOwned(apiKey, intParam(req));
-  if (old.userId !== actor().id) throw forbidden();
+  const old = await ownKey(intParam(req));
   if (old.revokedAt) throw new HttpError(400, "accounts.keyRevoked");
   // The new key gets what was left of the old one's life.
   res.json(await issue(req.credential!, old.label, old.expiresAt && new Date(Math.max(old.expiresAt.getTime(), Date.now())), old.id));
@@ -119,7 +125,7 @@ router.post("/api-keys/:id/rotate", requireClient, async (req, res) => {
 
 router.delete("/api-keys/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
-  const found = await findOwned(apiKey, intParam(req));
+  const found = await ownKey(intParam(req));
   await db.delete(apiKey).where(eq(apiKey.id, found.id));
   res.json(ok("Deleted successfully"));
 });

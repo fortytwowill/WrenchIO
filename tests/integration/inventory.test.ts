@@ -64,6 +64,48 @@ describe.skipIf(!TEST_DATABASE_URL)("inventory", () => {
     expect(await stock(part)).toBe(31);
   });
 
+  describe("editing a part whose stock moved meanwhile", () => {
+    /** A part with 10 in stock, of which 4 were used after someone opened it. */
+    async function moved(name: string) {
+      const id = await makePart(name, 10);
+      const order = await make("/work-orders", { title: `Uses ${name}` });
+      await client.patch(`/part-quantities/work-order/${order}`, [id]);
+      const [line] = await lines(order);
+      expect((await client.patch(`/part-quantities/${line!.id}`, { quantity: 4 })).status).toBe(200);
+      expect(await stock(id)).toBe(6);
+      const edit = (body: Record<string, unknown>) =>
+        client.patch<Part & { description: string; message: string }>(`/parts/${id}`, { name, cost: 2, ...body });
+      return { id, edit };
+    }
+
+    test("leaves the stock alone when the edit does not name it", async () => {
+      const { id, edit } = await moved("Untouched");
+      for (const body of [{ description: "new text" }, { description: "newer", quantity: null }]) {
+        const saved = await edit(body);
+        expect(saved.status).toBe(200);
+        expect(saved.body).toMatchObject({ description: body.description, quantity: 6 });
+      }
+      expect(await stock(id)).toBe(6);
+    });
+
+    test("refuses a count made from an older one, and saves nothing of the edit", async () => {
+      const { id, edit } = await moved("Outdated");
+      const refused = await edit({ description: "lost", quantity: 9, expectedQuantity: 10 });
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toContain("stock");
+      expect((await client.get<{ description: string | null }>(`/parts/${id}`)).body).toMatchObject({ quantity: 6, description: null });
+    });
+
+    test("takes a count made from the current one, or one given without condition", async () => {
+      const { id, edit } = await moved("Counted");
+      expect((await edit({ quantity: 5, expectedQuantity: 6 })).status).toBe(200);
+      expect(await stock(id)).toBe(5);
+      expect((await edit({ quantity: 0 })).status).toBe(200);
+      expect(await stock(id)).toBe(0);
+      expect((await edit({ quantity: -1 })).status).toBe(406);
+    });
+  });
+
   test("concurrent edits of one line move the stock once", async () => {
     const part = await makePart("Seal", 10);
     const order = await make("/work-orders", { title: "Edit race" });

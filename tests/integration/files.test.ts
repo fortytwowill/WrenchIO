@@ -52,6 +52,15 @@ describe.skipIf(!TEST_DATABASE_URL)("files", () => {
     expect((await fetch(here(made.body[0]!.url), { method: "DELETE" })).status).not.toBe(200);
   });
 
+  test("passes the forced download of an active file through /storage", async () => {
+    const made = await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["page.html", "<script>1</script>", "text/html"], ["note.txt", "hi"]));
+    const [page, note] = await Promise.all(made.body.map((f) => fetch(here(f.url))));
+    expect(page!.headers.get("content-disposition")).toBe("attachment");
+    expect(page!.headers.get("content-type")).toBe("application/octet-stream");
+    expect(note!.status).toBe(200);
+    expect(note!.headers.get("content-disposition")).toBeNull();
+  });
+
   test("never lets /storage reach another host", async () => {
     let reached = 0;
     const other = createServer((socket) => {

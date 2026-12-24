@@ -1,5 +1,5 @@
 /** Locations: show DTOs, access rule and writes (Java LocationService + LocationMapper). */
-import { asc, eq, inArray, type SQL } from "drizzle-orm";
+import { asc, eq, inArray, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   customer,
@@ -13,6 +13,7 @@ import {
   tLocationUserAssociations,
   tLocationVendorAssociations,
   team,
+  tTeamUserAssociations,
   vendor,
   type Tx,
 } from "../db/index.ts";
@@ -23,7 +24,7 @@ import { forbidden, HttpError } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { zCustomValues, zNumber, zRef, zRefs, zShort } from "./asset-schemas.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
@@ -104,6 +105,21 @@ export async function locationViewable(row: LocationRow): Promise<boolean> {
   return (await locationUserIds(row.id)).includes(actor().id);
 }
 
+/** `locationViewable` for lists: own, worker, or a member of a team on it. */
+export function visibleLocations(): SQL | undefined {
+  if (!can("view", "LOCATIONS")) throw forbidden();
+  if (can("viewOther", "LOCATIONS")) return undefined;
+  const me = actor().id;
+  const { idLocation: worked, idUser } = tLocationUserAssociations;
+  const { idLocation: teamed, idTeam } = tLocationTeamAssociations;
+  const myTeams = db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me));
+  return or(
+    eq(location.createdBy, me),
+    inArray(location.id, db.select({ id: worked }).from(tLocationUserAssociations).where(eq(idUser, me))),
+    inArray(location.id, db.select({ id: teamed }).from(tLocationTeamAssociations).where(inArray(idTeam, myTeams))),
+  );
+}
+
 export async function locationEditable(row: LocationRow): Promise<boolean> {
   if (can("editOther", "LOCATIONS") || row.createdBy === actor().id) return true;
   return (await locationUserIds(row.id)).includes(actor().id);
@@ -125,7 +141,7 @@ export const locationInput = z.object({
 });
 export type LocationInput = z.infer<typeof locationInput>;
 
-async function checkRefs(input: LocationInput, locationId?: number): Promise<void> {
+async function checkRefs(input: LocationInput, current?: LocationRow): Promise<void> {
   await assertRefs(location, "parentLocation", input.parentLocation);
   await assertRefs(file, "image", input.image);
   await assertRefs(file, "files", input.files);
@@ -133,7 +149,8 @@ async function checkRefs(input: LocationInput, locationId?: number): Promise<voi
   await assertRefs(team, "teams", input.teams);
   await assertRefs(vendor, "vendors", input.vendors);
   await assertRefs(customer, "customers", input.customers);
-  const held = async (link: Link) => (locationId ? (await linked(link, [locationId])).get(locationId) : undefined);
+  const held = async (link: Link) => (current ? (await linked(link, [current.id])).get(current.id) : undefined);
+  await assertAttachable([input.image, ...input.files], [current?.imageId, ...((await held(locationLinks.files)) ?? [])]);
   await assertPickable(vendor, input.vendors, await held(locationLinks.vendors));
   await assertPickable(customer, input.customers, await held(locationLinks.customers));
 }
@@ -195,7 +212,7 @@ export async function patchLocation(id: number, input: LocationInput) {
   const before = await findOwned(location, id);
   if (!(await locationEditable(before))) throw forbidden();
   if (input.parentLocation === id) throw new HttpError(406, "assets.parentSameLocation");
-  await checkRefs(input, id);
+  await checkRefs(input, before);
   const usersBefore = await locationUserIds(id);
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx

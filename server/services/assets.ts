@@ -30,10 +30,10 @@ import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { zBool, zCustomValues, zDate, zLong, zNumber, zRef, zRefs, zShort } from "./asset-schemas.ts";
-import { statusOf, stopDownTimeIn, triggerDownTimeIn, type Effect } from "./asset-status.ts";
+import { isReallyDown, statusOf, stopDownTimeIn, triggerDownTimeIn, type Effect } from "./asset-status.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
 import { linked, pick, setLinks, teamMinis, teamUsers, userMinis, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
@@ -171,6 +171,11 @@ export async function canEditAsset(row: AssetRow): Promise<boolean> {
   return can("editOther", "ASSETS") || row.createdBy === actor().id || isAssigned(row);
 }
 
+/** For a status given along with another record, such as a new work order. */
+export async function assertCanEditAsset(id: number): Promise<void> {
+  if (!(await canEditAsset(await findOwned(asset, id)))) throw forbidden();
+}
+
 export async function viewableAsset(id: number): Promise<AssetRow> {
   const row = await findOwned(asset, id);
   if (!(await canViewAsset(row))) throw forbidden();
@@ -185,25 +190,28 @@ export async function findByCode(column: "nfcId" | "barCode", value: string): Pr
   return row;
 }
 
+/** `canViewAsset` for lists: own, primary user, assigned user, or a member of an assigned team. */
+export function visibleAssets(): SQL | undefined {
+  if (!can("view", "ASSETS")) throw forbidden();
+  if (can("viewOther", "ASSETS")) return undefined;
+  const me = actor().id;
+  return or(
+    eq(asset.createdBy, me),
+    eq(asset.primaryUserId, me),
+    inArray(asset.id, db.select({ id: tAssetUserAssociations.idAsset }).from(tAssetUserAssociations).where(eq(tAssetUserAssociations.idUser, me))),
+    inArray(
+      asset.id,
+      db
+        .select({ id: tAssetTeamAssociations.idAsset })
+        .from(tAssetTeamAssociations)
+        .where(inArray(tAssetTeamAssociations.idTeam, db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)))),
+    ),
+  );
+}
+
 /** Roots when `id` is 0, else the children of an asset the actor can reach. */
 export async function childrenScope(id: number): Promise<SQL> {
-  if (!can("view", "ASSETS")) throw forbidden();
-  // Same rule as `canViewAsset`: own, primary user, assigned user, or a member of an assigned team.
-  const me = actor().id;
-  const visible = can("viewOther", "ASSETS")
-    ? undefined
-    : or(
-        eq(asset.createdBy, me),
-        eq(asset.primaryUserId, me),
-        inArray(asset.id, db.select({ id: tAssetUserAssociations.idAsset }).from(tAssetUserAssociations).where(eq(tAssetUserAssociations.idUser, me))),
-        inArray(
-          asset.id,
-          db
-            .select({ id: tAssetTeamAssociations.idAsset })
-            .from(tAssetTeamAssociations)
-            .where(inArray(tAssetTeamAssociations.idTeam, db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)))),
-        ),
-      );
+  const visible = visibleAssets();
   if (id === 0) return and(inCompany(asset), isNull(asset.parentAssetId), visible)!;
   const parent = await findOwned(asset, id);
   return and(eq(asset.parentAssetId, id), eq(asset.companyId, parent.companyId), visible)!;
@@ -246,7 +254,7 @@ const assetBody = z.object({
 export const assetInput = assetBody;
 export type AssetInput = z.infer<typeof assetBody>;
 
-async function checkRefs(input: AssetInput, assetId?: number): Promise<void> {
+async function checkRefs(input: AssetInput, current?: AssetRow): Promise<void> {
   await assertRefs(file, "image", input.image);
   await assertRefs(file, "files", input.files);
   await assertRefs(location, "location", input.location);
@@ -256,7 +264,8 @@ async function checkRefs(input: AssetInput, assetId?: number): Promise<void> {
   await assertRefs(team, "teams", input.teams);
   await assertRefs(vendor, "vendors", input.vendors);
   await assertRefs(customer, "customers", input.customers);
-  const held = async (link: Link) => (assetId ? (await linked(link, [assetId])).get(assetId) : undefined);
+  const held = async (link: Link) => (current ? (await linked(link, [current.id])).get(current.id) : undefined);
+  await assertAttachable([input.image, ...input.files], [current?.imageId, ...((await held(assetLinks.files)) ?? [])]);
   await assertPickable(vendor, input.vendors, await held(assetLinks.vendors));
   await assertPickable(customer, input.customers, await held(assetLinks.customers));
   await assertRefs(part, "parts", input.parts);
@@ -366,7 +375,7 @@ export async function patchAsset(id: number, input: AssetInput) {
   if (sameBarcode && sameBarcode.id !== id) throw new HttpError(406, "assets.sameBarcode");
   const sameNfc = input.nfcId == null ? undefined : await findByCode("nfcId", input.nfcId);
   if (sameNfc && sameNfc.id !== id) throw new HttpError(406, "assets.sameNfc");
-  await checkRefs(input, id);
+  await checkRefs(input, before);
 
   const wasDown = isReallyDown(statusOf(before.status));
   const effects: Effect[] = [];
@@ -392,8 +401,6 @@ export async function patchAsset(id: number, input: AssetInput) {
   await notifyAssigned(usersAfter.filter((u) => !usersBefore.includes(u)), row);
   return assetShow(row);
 }
-
-export const isReallyDown = (status: AssetStatus): boolean => status === "DOWN" || status === "EMERGENCY_SHUTDOWN";
 
 /** Webhooks and notices collected during a downtime change; run after the commit. */
 export async function runEffects(effects: Effect[]): Promise<void> {

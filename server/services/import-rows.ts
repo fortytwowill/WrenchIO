@@ -5,6 +5,7 @@ import { z } from "zod";
 import { companyCustomFieldOptions, customField, db } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
+import { unescapeCell } from "../lib/csv.ts";
 import type { CustomFieldType, ImportEntity } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { IMPORT_COLUMNS, matchHeader, normalizeHeader, type ImportColumn } from "./import-columns.ts";
@@ -67,9 +68,6 @@ export async function customFieldDefinitions(entity: ImportEntity): Promise<Cust
 }
 
 const customHeader = /^Custom field #(\d+):/i;
-
-/** A spreadsheet export guards formulas with a leading quote; take it off again. */
-const unescapeCell = (cell: string): string => (/^'[=+\-@\t\r]/.test(cell) ? cell.slice(1) : cell);
 
 export function csvRows(
   entity: ImportEntity,

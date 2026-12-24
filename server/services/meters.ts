@@ -18,7 +18,7 @@ import { actor } from "../lib/context.ts";
 import { assetMini, auditFields, byIds, fileThumbnail, locationMini, named } from "../lib/dto.ts";
 import { badRequest, forbidden, HttpError } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
-import { assertRefs, findOwned } from "../lib/tenant.ts";
+import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { zCustomValues, zRef, zRefs, zShort } from "./asset-schemas.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
 import { dayOf, startOfDay } from "./days.ts";
@@ -113,9 +113,10 @@ export const meterPatch = z.object({
 export const meterPost = meterPatch.extend({ asset: zRef });
 type MeterInput = z.infer<typeof meterPatch>;
 
-async function checkRefs(input: MeterInput): Promise<void> {
+async function checkRefs(input: MeterInput, currentImage: number | null = null): Promise<void> {
   if (input.updateFrequency < 1) throw new HttpError(406, "assets.frequencyTooLow");
   await assertRefs(file, "image", input.image);
+  await assertAttachable([input.image], [currentImage]);
   await assertRefs(location, "location", input.location);
   await assertRefs(ownUser, "users", input.users);
   if (input.meterCategory == null) return;
@@ -157,8 +158,8 @@ export async function createMeter(input: z.infer<typeof meterPost>) {
 }
 
 export async function patchMeter(id: number, input: MeterInput) {
-  await accessibleMeter(id, "edit");
-  await checkRefs(input);
+  const before = await accessibleMeter(id, "edit");
+  await checkRefs(input, before.imageId);
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(meter)

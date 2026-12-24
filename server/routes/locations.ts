@@ -7,7 +7,7 @@ import { locationMini } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
-import { can } from "../lib/permissions.ts";
+import { assertCanPick, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import { joined } from "../services/links.ts";
@@ -21,6 +21,7 @@ import {
   locationShows,
   locationViewable,
   patchLocation,
+  visibleLocations,
 } from "../services/locations.ts";
 import { pageable } from "../services/pageable.ts";
 import { portalCompany } from "../services/public-mini.ts";
@@ -63,10 +64,10 @@ router.post("/locations/search", async (req, res) => {
 
 /** Roots when `id` is 0, else the children of a location the actor can reach. */
 async function childrenScope(id: number): Promise<SQL> {
-  if (!can("view", "LOCATIONS")) throw forbidden();
-  if (id === 0) return and(inCompany(location), isNull(location.parentLocationId))!;
+  const visible = visibleLocations();
+  if (id === 0) return and(inCompany(location), isNull(location.parentLocationId), visible)!;
   const parent = await findOwned(location, id);
-  return and(eq(location.parentLocationId, id), eq(location.companyId, parent.companyId))!;
+  return and(eq(location.parentLocationId, id), eq(location.companyId, parent.companyId), visible)!;
 }
 
 router.get("/locations/children/:id/paginated", async (req, res) => {
@@ -90,6 +91,7 @@ router.get("/locations/children/:id", async (req, res) => {
 });
 
 router.get("/locations/mini", requireClient, async (_req, res) => {
+  assertCanPick("LOCATIONS");
   res.json((await listLocations(inCompany(location))).map(locationMini));
 });
 

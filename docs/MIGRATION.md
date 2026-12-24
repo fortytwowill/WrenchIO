@@ -49,17 +49,27 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Import and export answer when finished instead of reporting progress over a websocket.
 - CSV import only; `.xlsx` files are not accepted.
 - A password reset e-mail holds a link to choose a password.
-- A new purchase order always starts as pending.
+- Links in account e-mails open a page that asks before it activates or deletes the account.
+- Switching to a linked account is a `POST`.
+- A new purchase order always starts as pending. `POST /purchase-orders` also takes its part lines, as
+  `partQuantities`.
+- The part lines of an approved purchase order cannot change, and only people who may approve orders can
+  edit its other details. A workflow that approves an order adds its stock, cannot undo an approval, and
+  leaves an order that has no part lines yet pending.
 - The public portal accepts only title, description, contact, priority, due date, asset, location and
   files.
 - A workflow that fails is logged and does not fail the request.
 - A webhook address on a private network is refused.
+- Files other than pictures, PDF, text, sound and video always download instead of opening in the browser.
 - An upload that does not declare its size is refused, as is one with more than 50 files.
 - Microsoft single sign-on needs a tenant of your own; the shared `common` endpoint is refused.
 - Your own password changes only with the current one; `PATCH /users/{id}` no longer sets it.
 - `ALLOWED_ORGANIZATION_ADMINS` also applies to single sign-on.
-- Nobody can invite into, change, disable or set the password of a role that can do more than theirs.
-- Attaching an existing file needs the right to see it, unless you uploaded it.
+- Nobody can invite into, change, disable or set the password of a role that can do more than theirs, nor
+  edit or delete such a custom role.
+- Attaching an existing file, to any record or as the company logo, needs the right to see it, unless you
+  uploaded it. Files already on a record stay when someone else edits it. A duplicate made without that
+  right starts without the files.
 - An import that changes a record needs the right to edit it.
 - The public portal answers with the new request's id only.
 - Dates follow the reader's language, with month names; the company date order setting does not change
@@ -73,9 +83,23 @@ refused:
 
 - Search and record pages list only the work orders, preventive maintenances, vendors, customers, people
   and teams the person may open.
+- The meters on an asset, the assets on a location or a part, and the sub-locations of a location are only
+  those the person may view.
 - Meter readings, comments, floor plans, task files and report e-mails need the matching edit or create
   right.
-- Only people who may edit others set an hourly rate.
+- Only people who may edit others set an hourly rate. Time entries and downloaded reports show the rate, and
+  the cost made from it, only to those who may view that person; the time and cost export needs the right
+  to view everyone.
+- The pick lists of parts, sets and meters need the right to view them. Those of assets and locations, and
+  finding an asset by its barcode or NFC tag, need that right or the right to create requests or work orders.
+- A new work order names a preventive maintenance only if its author may view it.
+- Setting an asset's status with a new work order, or while approving a request, needs edit rights on the
+  asset. It now opens or ends the asset's downtime and sends the usual notices.
+- Approving or rejecting a request needs the right to edit other people's requests, and approving also the
+  right to create work orders.
+- A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
+  or removing a person still ends their keys.
+- A webhook's signing secret is shown when it is created or replaced, and masked after that.
 - A request portal lists assets or locations only when it has that field open.
 - Single sign-on joins a password account only after its address was proven by a mailed invitation or a
   password reset. Password accounts that existed before this count as unproven until their owner resets

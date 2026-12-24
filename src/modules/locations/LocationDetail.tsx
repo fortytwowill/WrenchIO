@@ -8,7 +8,7 @@ import { useAuth } from "../../app/auth";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
-import { FileList } from "../../components/Files";
+import { FileList, useCopiedFiles } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
@@ -32,11 +32,13 @@ export default function LocationDetail() {
   const { t } = useTranslation(["locations", "common"]);
   const { canView, canCreate, canEdit, canDelete } = useAuth();
   const navigate = useNavigate();
+  const copied = useCopiedFiles();
   const [editing, setEditing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const allowed = canView(P);
+  const seesAssets = canView(PermissionEntity.ASSETS);
   const location = useGet<LocationShowDTO>(`locations/${locationId}`, allowed);
-  const assets = useGet<AssetRow[]>(`assets/location/${locationId}`, allowed);
+  const assets = useGet<AssetRow[]>(`assets/location/${locationId}`, allowed && seesAssets);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/location/${locationId}`, allowed);
   const children = useGet<LocationShowDTO[]>(`locations/children/${locationId}`, allowed);
   const remove = useRemove("locations");
@@ -77,7 +79,7 @@ export default function LocationDetail() {
       <Tabs defaultValue="details" keepMounted={false}>
         <Tabs.List style={{ flexWrap: "wrap" }}>
           <Tabs.Tab value="details">{t("tabs.details")}</Tabs.Tab>
-          <Tabs.Tab value="assets">{t("tabs.assets")}</Tabs.Tab>
+          {seesAssets && <Tabs.Tab value="assets">{t("tabs.assets")}</Tabs.Tab>}
           <Tabs.Tab value="workOrders">{t("tabs.workOrders")}</Tabs.Tab>
           <Tabs.Tab value="children">{t("tabs.children")}</Tabs.Tab>
           <Tabs.Tab value="floorPlans">{t("tabs.floorPlans")}</Tabs.Tab>
@@ -178,7 +180,7 @@ export default function LocationDetail() {
         <LocationFormModal
           title={t("duplicateLocation")}
           source={l}
-          defaults={{ ...toLocationForm(l), name: t("copyName", { name: l.name }) }}
+          defaults={{ ...toLocationForm(l), image: copied(l.image ? [l.image] : []), files: copied(l.files), name: t("copyName", { name: l.name }) }}
           onClose={() => setDuplicating(false)}
         />
       )}

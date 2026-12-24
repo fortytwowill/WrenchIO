@@ -86,6 +86,11 @@ const TEMPLATES: Record<string, Layout> = {
     message: fixed("happyToWelcome"),
     button: { label: "verifyAccount", link: "verifyTokenLink" },
   },
+  "signup-taken": {
+    ...same("signupTakenHeader"),
+    message: fixed("signupTakenMessage"),
+    button: { label: "signIn", link: "signInLink" },
+  },
   "work-order-report-email": {
     ...header("workOrderReport"),
     message: given("messageBody", "email.workOrderReportMessage"),

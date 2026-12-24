@@ -12,7 +12,7 @@ import {
 } from "../db/index.ts";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
-import { assertPickable, assertRefs } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs } from "../lib/tenant.ts";
 import { assertCompanyCategory } from "./work-order-settings.ts";
 
 export const idRef = z.object({ id: z.number().int() });
@@ -100,4 +100,5 @@ export async function assertPostRefs(input: WorkOrderPost): Promise<void> {
     assertRefs(file, "files", input.files ?? []),
     assertRefs(preventiveMaintenance, "parentPreventiveMaintenance", input.parentPreventiveMaintenance),
   ]);
+  await assertAttachable([input.image, ...(input.files ?? [])]);
 }

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { apiKey, db, ownUser, type Tx, verificationToken } from "../db/index.ts";
 import { deleteSignIns } from "../auth/credentials.ts";
+import { hashToken } from "../lib/tokens.ts";
 import { deleteCompany } from "./company.ts";
 
 export async function revokeApiKeys(userId: number, tx: Tx | typeof db = db): Promise<void> {
@@ -28,7 +29,7 @@ export async function mailTokenOwner(token: string, kind: MailLinkKind) {
     .select({ person: ownUser, expiryDate: verificationToken.expiryDate })
     .from(verificationToken)
     .innerJoin(ownUser, eq(ownUser.id, verificationToken.userId))
-    .where(and(eq(verificationToken.token, token), eq(verificationToken.payload, kind)));
+    .where(and(eq(verificationToken.token, hashToken(token)), eq(verificationToken.payload, kind)));
   return found?.expiryDate && found.expiryDate > new Date() ? found.person : undefined;
 }
 

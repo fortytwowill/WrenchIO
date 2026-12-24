@@ -11,6 +11,7 @@ import { can } from "../lib/permissions.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
 import { canEdit, canView, must, ref, requireClient } from "../services/inventory.ts";
 import { type AfterCommit, afterCommit, consumePart, partQuantitiesShow, type PartQuantityRow } from "../services/parts.ts";
+import { lockUnapproved } from "../services/purchase-orders.ts";
 import { canEditWorkOrder, canViewWorkOrder } from "../services/work-order-access.ts";
 
 export const router = Router();
@@ -94,7 +95,7 @@ router.patch("/part-quantities/purchase-order/:id", requireClient, async (req, r
   const order = await editablePurchaseOrder(intParam(req));
   await assertRefs(part, "part", wanted.map((w) => w.part));
   await db.transaction(async (tx) => {
-    await tx.select({ id: purchaseOrder.id }).from(purchaseOrder).where(eq(purchaseOrder.id, order.id)).for("update");
+    await lockUnapproved(tx, order.id);
     const lines = await linesOf(partQuantity.purchaseOrderId, order.id, tx);
     for (const item of wanted) {
       const existing = lines.find((l) => l.partId === item.part.id);
@@ -130,6 +131,7 @@ router.post("/part-quantities", requireClient, async (req, res) => {
   const work = input.workOrder ? await editableWorkOrder(input.workOrder.id) : undefined;
   await assertRefs(part, "part", input.part);
   const { row, effect } = await db.transaction(async (tx) => {
+    if (order) await lockUnapproved(tx, order.id);
     const after = work ? await consumePart(tx, { partId: input.part.id, quantity: input.quantity, workOrder: work }) : async () => {};
     const [row] = await tx
       .insert(partQuantity)
@@ -150,9 +152,10 @@ router.post("/part-quantities", requireClient, async (req, res) => {
   res.json((await partQuantitiesShow([row]))[0]);
 });
 
-/** Locks the line so two edits cannot both move the same stock. */
-async function lockLine(tx: Tx, id: number): Promise<PartQuantityRow> {
-  const [row] = await tx.select().from(partQuantity).where(eq(partQuantity.id, id)).for("update");
+/** Locks the line so two edits cannot both move the same stock. Its purchase order comes first, as in the list update. */
+async function lockLine(tx: Tx, found: PartQuantityRow): Promise<PartQuantityRow> {
+  if (found.purchaseOrderId) await lockUnapproved(tx, found.purchaseOrderId);
+  const [row] = await tx.select().from(partQuantity).where(eq(partQuantity.id, found.id)).for("update");
   if (!row) throw notFound();
   return row;
 }
@@ -165,7 +168,7 @@ router.patch("/part-quantities/:id", requireClient, async (req, res) => {
   // Parts without a unit are counted in whole numbers.
   const next = unit === null ? Math.trunc(input.quantity) : input.quantity;
   const { row, effect } = await db.transaction(async (tx) => {
-    const current = await lockLine(tx, id);
+    const current = await lockLine(tx, found);
     let effect: AfterCommit = async () => {};
     if (current.workOrderId) {
       const order = await findOwned(workOrder, current.workOrderId, tx);
@@ -184,9 +187,9 @@ router.patch("/part-quantities/:id", requireClient, async (req, res) => {
 
 router.delete("/part-quantities/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  await line(id, "edit");
+  const found = await line(id, "edit");
   const effect = await db.transaction(async (tx) => {
-    const current = await lockLine(tx, id);
+    const current = await lockLine(tx, found);
     let after: AfterCommit = async () => {};
     if (current.workOrderId) {
       const order = await findOwned(workOrder, current.workOrderId, tx);

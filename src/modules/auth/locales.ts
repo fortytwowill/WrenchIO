@@ -27,12 +27,19 @@ const en = {
   resetSubmit: "Set new password",
   resetDone: "Your password is changed. Sign in with the new one.",
   linkInvalid: "This link is invalid or has expired. Ask for a new one.",
-  checkEmail: "Account created. Open the link we emailed you, then sign in.",
+  checkEmail: "Check your email: we sent you a message to continue.",
   inviteInvalid: "This invitation link is invalid or has expired. Ask for a new one.",
+  activateTitle: "Confirm your account",
+  activateText: "If you created this account, confirm it to start using it. If not, close this page.",
+  activateConfirm: "Confirm account",
+  deleteTitle: "Delete your account?",
+  deleteText: "This cannot be undone. If you own the company, the company and all its data are deleted too.",
+  deleteConfirm: "Delete account",
   deletedTitle: "Account deleted",
   deletedText: "Your account has been deleted.",
   unsentKept: "{{count}} change(s) saved on this device will be sent after you sign in with the same account.",
   sessionExpired: "Your session expired. Sign in again.",
+  signOutUnconfirmed: "You are signed out on this device, but the server could not be told. Keep this page open: it tries again until the session is closed.",
 };
 
 const fr: typeof en = {
@@ -64,12 +71,19 @@ const fr: typeof en = {
   resetSubmit: "Définir le nouveau mot de passe",
   resetDone: "Votre mot de passe est changé. Connectez-vous avec le nouveau.",
   linkInvalid: "Ce lien est invalide ou expiré. Demandez-en un nouveau.",
-  checkEmail: "Compte créé. Ouvrez le lien reçu par courriel, puis connectez-vous.",
+  checkEmail: "Consultez vos courriels : nous vous avons envoyé un message pour continuer.",
   inviteInvalid: "Ce lien d'invitation est invalide ou expiré. Demandez-en un nouveau.",
+  activateTitle: "Confirmez votre compte",
+  activateText: "Si vous avez créé ce compte, confirmez-le pour commencer à l'utiliser. Sinon, fermez cette page.",
+  activateConfirm: "Confirmer le compte",
+  deleteTitle: "Supprimer votre compte?",
+  deleteText: "Cette action est définitive. Si l'entreprise vous appartient, elle est supprimée aussi, avec toutes ses données.",
+  deleteConfirm: "Supprimer le compte",
   deletedTitle: "Compte supprimé",
   deletedText: "Votre compte a été supprimé.",
   unsentKept: "{{count}} modification(s) enregistrée(s) sur cet appareil seront envoyées après votre connexion avec le même compte.",
   sessionExpired: "Votre session a expiré. Connectez-vous de nouveau.",
+  signOutUnconfirmed: "Vous êtes déconnecté sur cet appareil, mais le serveur n'a pas pu en être avisé. Gardez cette page ouverte : elle réessaie jusqu'à ce que la session soit fermée.",
 };
 
 const es: typeof en = {
@@ -101,12 +115,19 @@ const es: typeof en = {
   resetSubmit: "Guardar nueva contraseña",
   resetDone: "Tu contraseña cambió. Inicia sesión con la nueva.",
   linkInvalid: "Este enlace no es válido o caducó. Pide uno nuevo.",
-  checkEmail: "Cuenta creada. Abre el enlace que te enviamos por correo y luego inicia sesión.",
+  checkEmail: "Revisa tu correo: te enviamos un mensaje para continuar.",
   inviteInvalid: "Este enlace de invitación no es válido o caducó. Pide uno nuevo.",
+  activateTitle: "Confirma tu cuenta",
+  activateText: "Si creaste esta cuenta, confírmala para empezar a usarla. Si no, cierra esta página.",
+  activateConfirm: "Confirmar cuenta",
+  deleteTitle: "¿Eliminar tu cuenta?",
+  deleteText: "Esta acción no se puede deshacer. Si la empresa es tuya, también se elimina con todos sus datos.",
+  deleteConfirm: "Eliminar cuenta",
   deletedTitle: "Cuenta eliminada",
   deletedText: "Tu cuenta se eliminó.",
   unsentKept: "{{count}} cambio(s) guardado(s) en este dispositivo se enviarán cuando inicies sesión con la misma cuenta.",
   sessionExpired: "Tu sesión expiró. Vuelve a iniciar sesión.",
+  signOutUnconfirmed: "Se cerró la sesión en este dispositivo, pero no se pudo avisar al servidor. Deja esta página abierta: lo intentará hasta que la sesión quede cerrada.",
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

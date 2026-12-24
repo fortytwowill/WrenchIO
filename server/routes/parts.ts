@@ -20,12 +20,12 @@ import {
 } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { badRequest, HttpError, notFound } from "../lib/errors.ts";
+import { badRequest, conflict, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertPickable, assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
+import { assertAttachable, assertPickable, assertRefs, findOwned, inCompany, type Ref } from "../lib/tenant.ts";
 import { linked } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
@@ -71,6 +71,13 @@ const partBody = z.object({
 });
 type PartBody = z.infer<typeof partBody>;
 
+const partPatch = partBody.extend({
+  /** Left out, the stock stays as it is: others move it while someone edits the part. */
+  quantity: z.number().nullish(),
+  /** The stock the new quantity was based on. The edit is refused when it is no longer that. */
+  expectedQuantity: z.number().nullish(),
+});
+
 /** A many-to-many link searched by the other side's id. */
 const searched = (join: PgTable, partId: PgColumn, other: PgColumn) => ({
   column: other,
@@ -100,17 +107,18 @@ const fields: SearchFields = {
   customers: searched(tPartCustomerAssociations, tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer),
 };
 
-async function checkRefs(input: PartBody, partId?: number): Promise<void> {
+async function checkRefs(input: PartBody, current?: PartRow): Promise<void> {
   if (input.quantity < 0 || input.minQuantity < 0) throw new HttpError(406, "inventory.negativeQuantity");
   await assertRefs(ownUser, "assignedTo", input.assignedTo);
   await assertRefs(team, "teams", input.teams);
   await assertRefs(customer, "customers", input.customers);
   await assertRefs(vendor, "vendors", input.vendors);
-  const held = async (table: PgTable, ref: string) => (partId ? (await linked({ table, owner: "idPart", ref }, [partId])).get(partId) : undefined);
+  const held = async (table: PgTable, ref: string) => (current ? (await linked({ table, owner: "idPart", ref }, [current.id])).get(current.id) : undefined);
   await assertPickable(customer, input.customers, await held(tPartCustomerAssociations, "idCustomer"));
   await assertPickable(vendor, input.vendors, await held(tPartVendorAssociations, "idVendor"));
   await assertRefs(file, "files", input.files);
   await assertRefs(file, "image", input.image as Ref);
+  await assertAttachable([input.image, ...input.files], [current?.imageId, ...((await held(tPartFileAssociations, "idFile")) ?? [])]);
   if (input.category) {
     const [found] = await db
       .select({ id: partCategory.id })
@@ -172,6 +180,7 @@ router.post("/parts/search", async (req, res) => {
 });
 
 router.get("/parts/mini", requireClient, async (_req, res) => {
+  mustViewList(ENTITY);
   const rows = await db.select().from(part).where(inCompany(part)).orderBy(part.id);
   res.json(rows.map(partMini));
 });
@@ -262,17 +271,18 @@ function changedFields(before: Snapshot, input: PartBody): string[] {
 
 router.patch("/parts/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const input = body(req, partBody);
+  const { expectedQuantity, quantity: counted, ...rest } = body(req, partPatch);
   const existing = await findOwned(part, id);
   const usersBefore = (await partUserIds([id])).get(id) ?? [];
   must(canEdit(ENTITY, existing.createdBy) || usersBefore.includes(actor().id));
-  await checkRefs(input, id);
-  await assertFreeBarcode(input.barcode, id);
+  await checkRefs({ ...rest, quantity: counted ?? existing.quantity }, existing);
+  await assertFreeBarcode(rest.barcode, id);
   const before = await partShow(existing);
-  const changed = changedFields(before, input);
 
-  const { row, previousQuantity } = await db.transaction(async (tx) => {
+  const { row, previousQuantity, changed } = await db.transaction(async (tx) => {
     const locked = await lockPart(tx, id);
+    if (counted != null && expectedQuantity != null && expectedQuantity !== locked.quantity) throw conflict("inventory.stockChanged");
+    const input = { ...rest, quantity: counted ?? locked.quantity };
     const [updated] = await tx
       .update(part)
       .set({ ...columns(input), version: locked.version + 1, ...updatedByActor() })
@@ -280,7 +290,7 @@ router.patch("/parts/:id", requireClient, async (req, res) => {
       .returning();
     await replaceLinks(tx, id, input);
     if (input.customFields.length) await setCustomFieldValues("PART", "partId", id, input.customFields, tx);
-    return { row: updated!, previousQuantity: locked.quantity };
+    return { row: updated!, previousQuantity: locked.quantity, changed: changedFields({ ...before, quantity: locked.quantity }, input) };
   });
   const shown = await partShow(row);
   const added = ((await partUserIds([id])).get(id) ?? []).filter((user) => !usersBefore.includes(user));

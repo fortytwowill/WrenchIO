@@ -14,6 +14,7 @@ This file owns the screens and what happens in them. Routes come from the `Modul
 | The installed app | `/` |
 | An invitation link | `/account/register?…`, forwarded to `/sign-up` with e-mail, role and token |
 | A password reset e-mail | `/reset-password?token=…` |
+| An activation or account deletion e-mail | `/confirm-account?action=…&token=…`, which asks first |
 | A single sign-on provider | `/sign-in?sso=done` or `/sign-in?sso=error` |
 | An asset's QR label | `/assets/:id` |
 | A request portal link or QR code | `/request-portal/:uuid` |
@@ -32,6 +33,7 @@ for that record type.
 | `/sign-up` | Sign up | Create a company, or join one by invitation | Anyone; see [First-time setup](#first-time-setup) |
 | `/recover-password` | Forgotten password | Ask for a reset link | Anyone |
 | `/reset-password` | New password | Set a password from the link | Holder of the link |
+| `/confirm-account` | Confirm account, or delete it | Asks before an e-mailed link takes effect | Holder of the link |
 | `/account/deleted` | Account deleted | Confirms a deletion | Anyone |
 | `/request-portal/:uuid` | Request portal | File a request | Anyone with the link |
 | `/app/*`, `/account/*` | None | Forward old addresses | Anyone |
@@ -110,18 +112,22 @@ What completing can require (`server/services/work-order-status.ts`):
 ## Other paths
 
 - **Request to work order.** Someone files a request. An administrator or limited administrator approves
-  it, choosing an asset status if it names an asset, and lands on the new work order. Rejecting needs a reason.
+  it, choosing an asset status if it names an asset they may edit, and lands on the new work order. Rejecting needs a reason.
 - **Request portal.** The visitor fills in the fields the portal shows and sends. They see a thank-you message
   and no link to the request. If the contact is an e-mail address, status changes are mailed to it.
 - **Preventive maintenance.** A job runs every minute and creates each due work order once. A reminder goes
   out the number of days before that the company set (one by default).
 - **Meter trigger.** A reading past the threshold creates a work order.
 - **Purchase order.** A new one starts as pending. Approving adds the quantities to stock; it cannot be
-  approved twice.
+  approved twice. After that its part lines are fixed, and only someone who may approve orders edits its details. A
+  workflow that approves or rejects follows the same rules, and leaves an order without parts pending.
+- **Edit a part.** The quantity is saved only when it was changed in the form. If the stock moved since the
+  form was opened, a changed quantity is refused and the form says to open it again.
 - **Import.** Choose a CSV file, match columns, review, import; row errors are listed.
 - **Invitation.** Choose a role and addresses. The links are mailed, or shown to copy when mail is off.
 - **Switch company.** A super account switches from My account, Sessions. Saved offline data is cleared first.
-- **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, confirms it. For a
+- **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, opens a page
+  that asks once more. For a
   company owner it deletes the whole company.
 
 ## What each click does
@@ -131,7 +137,7 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Action | Checked | While loading | Success | Error | Next screen |
 | --- | --- | --- | --- | --- | --- |
 | Sign in | Fields filled; server checks password and limits | Button spinner | Session starts | Alert in the form; a separate message for too many attempts | Page first asked for, or home |
-| Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail | Alert in the form | Home |
+| Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail (also when the address already has an account) | Alert in the form | Home |
 | Ask for a reset link | E-mail format | Button spinner | Message that a link was sent, whether or not the account exists | Alert | Same |
 | Save a dialog | Required fields; server checks the rest | Button spinner | Green "Saved" notice, dialog closes, lists refresh | Alert in the dialog, which stays open | Same |
 | Delete | Asks to confirm | Button spinner | Record removed | Red notice | The list |
@@ -141,11 +147,11 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Send a comment | Not empty | Button spinner | Comment appears, box clears | Red notice, text kept | Same |
 | Add or remove a file | Size, count, rights | Button spinner while uploading | File list refreshes | Red notice | Same |
 | Scan or type a code | Code found in the company | "Starting" or "Scanning" text; spinner when typed | Asset found | Alert under the field | `/assets/:id` |
-| Approve a request | Settings view or limited administrator | Button spinner | Work order created | Alert in the dialog | The new work order |
-| Reject a request | Same, plus a reason | Button spinner | Status shows rejected, with the reason | Alert in the dialog | Same |
+| Approve a request | Settings view or limited administrator; edit others' on requests; create work orders | Button spinner | Work order created | Alert in the dialog | The new work order |
+| Reject a request | Same, without the work order right, plus a reason | Button spinner | Status shows rejected, with the reason | Alert in the dialog | Same |
 | Send a portal request | Required fields, photo or file if required, challenge if set | Button spinner | Thank-you message | Alert in the form | Same |
 | Export CSV | View others' permission | Button spinner | File downloads | Red notice | Same |
-| Sign out | Warns if changes are unsent | None | Session and saved data removed | None shown | `/sign-in` |
+| Sign out | Warns if changes are unsent | None | Session and saved data removed | Saved data is removed; the sign-in page says the session is still open on the server and repeats the request every 30 seconds, on reconnecting and at the next start | `/sign-in` |
 
 ## Empty, offline and error screens
 

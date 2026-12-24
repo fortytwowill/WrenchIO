@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, setSignedOutHandler } from "../api/client";
 import { clearOfflineData, keepUnsent, resendKept } from "../api/offline";
+import { finishSignOut, forgetSignOut, signOutPending, startSignOut } from "./sign-out";
 import type { PermissionEntity, Role } from "../models/owns/role";
 
 export type Me = {
@@ -40,8 +41,12 @@ type Auth = {
   loading: boolean;
   failure: Error | null;
   expired: boolean;
+  /** Someone signed out here, but the server has not confirmed it: their session may still be open. */
+  signOutUnconfirmed: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  /** Marks the app signed in after a flow that already set the session cookie (sign-up, SSO, LDAP). */
+  /** Signs in through `request`, which sets the session cookie. */
+  signInWith: (request: () => Promise<unknown>) => Promise<void>;
+  /** Marks the app signed in after the provider set the session cookie. Does nothing while a sign-out is unconfirmed. */
   resume: () => void;
   signOut: () => void;
   /** Ends every session of this account, on all devices. */
@@ -49,6 +54,8 @@ type Auth = {
   /** Replaces the session with a linked account and reloads the app. */
   switchAccount: (userId: number) => Promise<void>;
   canView: (entity: PermissionEntity) => boolean;
+  /** Sees any record of the entity, not only their own; goes with `canView`. */
+  canViewOther: (entity: PermissionEntity) => boolean;
   canCreate: (entity: PermissionEntity) => boolean;
   canEdit: (entity: PermissionEntity, record?: Audited | null) => boolean;
   /** Edits any record of the entity, not only one this person created. */
@@ -60,10 +67,11 @@ const Context = createContext<Auth | null>(null);
 
 // The cookie is invisible to scripts; this remembers that there is one, so the app opens offline.
 const SIGNED_IN = "wrenchio-signed-in";
+const SIGN_OUT_RETRY_MS = 30_000;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
-  const [signedIn, setSignedIn] = useState(() => localStorage.getItem(SIGNED_IN) === "1");
+  const [signedIn, setSignedIn] = useState(() => localStorage.getItem(SIGNED_IN) === "1" && !signOutPending());
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => api.get<Me>("auth/me"), enabled: signedIn });
   const user = signedIn ? me.data : undefined;
 
@@ -98,12 +106,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (userId !== undefined) resendKept(userId);
   }, [userId]);
 
+  const [signOutUnconfirmed, setSignOutUnconfirmed] = useState(false);
+  // A repeated sign-out answered during a new sign-in would take the new cookie away.
+  const signingIn = useRef(false);
+  const settle = (ending: Promise<void>) =>
+    ending.then(
+      () => setSignOutUnconfirmed(false),
+      () => setSignOutUnconfirmed(signOutPending()),
+    );
+  useEffect(() => void settle(finishSignOut()), []);
+  useEffect(() => {
+    if (!signOutUnconfirmed) return;
+    const retry = () => {
+      if (!signingIn.current) void settle(finishSignOut());
+    };
+    const timer = setInterval(retry, SIGN_OUT_RETRY_MS);
+    window.addEventListener("online", retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [signOutUnconfirmed]);
+
   const resume = () => {
+    if (signOutPending()) return;
     live.current = true;
     setExpired(false);
     localStorage.setItem(SIGNED_IN, "1");
     client.clear();
     setSignedIn(true);
+  };
+
+  const signInWith = async (request: () => Promise<unknown>) => {
+    signingIn.current = true;
+    try {
+      // Best effort: when it fails, the new session replaces the old cookie anyway.
+      await finishSignOut().catch(() => {});
+      await request();
+      forgetSignOut();
+      setSignOutUnconfirmed(false);
+      resume();
+    } finally {
+      signingIn.current = false;
+    }
   };
 
   const role = user?.role;
@@ -113,13 +158,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: signedIn && me.isPending,
     failure: signedIn && !me.data ? me.error : null,
     expired,
-    signIn: async (email, password) => {
-      await api.post("auth/sign-in/email", { email, password });
-      resume();
-    },
+    signOutUnconfirmed,
+    signIn: (email, password) => signInWith(() => api.post("auth/sign-in/email", { email, password })),
+    signInWith,
     resume,
     signOut: () => {
-      void api.post("auth/sign-out").catch(() => {});
+      void settle(startSignOut());
       reset();
     },
     signOutEverywhere: async () => {
@@ -127,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       reset();
     },
     switchAccount: async (userId) => {
-      await api.get(`auth/switch-account?id=${userId}`);
+      await api.post(`auth/switch-account?id=${userId}`);
       // Nothing cached or queued for one account may leak into the other.
       client.clear();
       await clearOfflineData();
@@ -135,6 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     // The server enforces permissions; these only hide what would be refused.
     canView: (e) => !!role?.viewPermissions.includes(e),
+    canViewOther: (e) => !!role?.viewOtherPermissions.includes(e),
     canCreate: (e) => !!role?.createPermissions.includes(e),
     canEdit: (e, record) => !!record && (record.createdBy === user?.id || !!role?.editOtherPermissions.includes(e)),
     canEditOther: (e) => !!role?.editOtherPermissions.includes(e),

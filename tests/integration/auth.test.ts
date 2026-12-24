@@ -224,10 +224,12 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     const owner = await server.signUp("reset");
     expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
     const { db, verification, user } = await database();
-    const { and, eq, like } = await import("drizzle-orm");
+    const { eq } = await import("drizzle-orm");
     const [account] = await db.select().from(user).where(eq(user.email, owner.email));
-    const [link] = await db.select().from(verification).where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, account!.id)));
-    const token = link!.identifier.split(":")[1]!;
+    // The token is only in the mail (see account-mail.test.ts); the link it made is replaced by one known here.
+    expect(await db.delete(verification).where(eq(verification.value, account!.id)).returning()).toHaveLength(1);
+    const token = randomUUID();
+    await db.insert(verification).values({ id: randomUUID(), identifier: `reset-password:${token}`, value: account!.id, expiresAt: new Date(Date.now() + 60_000) });
     const reset = (newPassword: string) => server.client().post("/auth/reset-password", { token, newPassword });
     expect((await reset("password1234")).status).toBe(400);
     expect((await reset(NEW_PASSWORD)).status).toBe(200);
@@ -292,7 +294,9 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys", () => {
 
     const first = await issue({ label: "one" });
     expect((await me(first.code)).body.email).toBe(owner.email);
-    const stored = (await owner.client.get<{ code: string }>(`/api-keys/${first.id}`)).body.code;
+    const { db, apiKey } = await database();
+    const { eq } = await import("drizzle-orm");
+    const [{ code: stored }] = (await db.select({ code: apiKey.code }).from(apiKey).where(eq(apiKey.id, first.id))) as [{ code: string }];
     expect(stored).not.toBe(first.code);
     expect((await me(stored)).status).toBe(401);
     expect((await me("made-up")).status).toBe(401);
@@ -302,8 +306,6 @@ describe.skipIf(!TEST_DATABASE_URL)("API keys", () => {
     expect((await me(second.code)).status).toBe(200);
 
     const expiring = await issue({ label: "two", expiresAt: new Date(Date.now() + 60_000) });
-    const { db, apiKey } = await database();
-    const { eq } = await import("drizzle-orm");
     await db.update(apiKey).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(apiKey.id, expiring.id));
     expect((await me(expiring.code)).status).toBe(401);
     expect((await owner.client.post("/api-keys", { label: "past", expiresAt: "2001-01-01" })).status).toBe(406);

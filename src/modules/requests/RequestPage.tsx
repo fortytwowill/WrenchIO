@@ -24,7 +24,7 @@ export default function RequestPage() {
   const { id } = useParams();
   const requestId = Number(id);
   const { t } = useTranslation("requests");
-  const { canView, canEdit, canDelete, canCreate, user } = useAuth();
+  const { canView, canEdit, canEditOther, canDelete, canCreate, user } = useAuth();
   const navigate = useNavigate();
   const query = useGet<RequestRecord>(`requests/${requestId}`, Number.isFinite(requestId));
   const remove = useRemove("requests");
@@ -46,9 +46,10 @@ export default function RequestPage() {
   const r = query.data;
 
   // The server accepts approve and reject only from these roles.
-  const admin = canView(PermissionEntity.SETTINGS) || user?.role.code === "LIMITED_ADMIN";
+  const decides =
+    (canView(PermissionEntity.SETTINGS) || user?.role.code === "LIMITED_ADMIN") && canEditOther(PermissionEntity.REQUESTS);
   const pending = !r.cancelled && !r.workOrder;
-  const canApprove = pending && admin && canCreate(PermissionEntity.WORK_ORDERS);
+  const canApprove = pending && decides && canCreate(PermissionEntity.WORK_ORDERS);
 
   return (
     <>
@@ -63,7 +64,7 @@ export default function RequestPage() {
               </Button>
             )}
             {canApprove && <Button onClick={() => setApproving(true)}>{t("actions.approve")}</Button>}
-            {pending && admin && (
+            {pending && decides && (
               <Button variant="default" color="red" onClick={() => setRejecting(true)}>
                 {t("actions.reject")}
               </Button>
@@ -142,7 +143,7 @@ export default function RequestPage() {
       {editing && <RequestForm request={r} onClose={() => setEditing(false)} />}
       {approving && (
         <ApproveDialog
-          request={r}
+          setsStatus={!!r.asset && canEditOther(PermissionEntity.ASSETS)}
           onClose={() => setApproving(false)}
           onApprove={async (assetStatus) => {
             const workOrder = await approve.mutateAsync(assetStatus);
@@ -163,11 +164,12 @@ export default function RequestPage() {
 }
 
 function ApproveDialog({
-  request,
+  setsStatus,
   onClose,
   onApprove,
 }: {
-  request: Request;
+  /** The request names an asset this person may edit. */
+  setsStatus: boolean;
   onClose: () => void;
   onApprove: (assetStatus: AssetStatus | null) => Promise<unknown>;
 }) {
@@ -179,9 +181,9 @@ function ApproveDialog({
       onClose={onClose}
       title={t("dialogs.approveTitle")}
       submitLabel={t("actions.approve")}
-      onSubmit={() => onApprove(request.asset ? status : null)}
+      onSubmit={() => onApprove(setsStatus ? status : null)}
     >
-      {request.asset ? (
+      {setsStatus ? (
         <Select
           label={t("dialogs.assetStatus")}
           allowDeselect={false}

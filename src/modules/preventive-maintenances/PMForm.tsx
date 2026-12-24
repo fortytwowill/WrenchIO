@@ -6,7 +6,7 @@ import { api } from "../../api/client";
 import { CustomFieldInputs } from "../../components/CustomFields";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
-import { FilePicker } from "../../components/Files";
+import { FilePicker, useCopiedFiles } from "../../components/Files";
 import type { TaskBase } from "../../models/owns/tasks";
 import type { Priority } from "../../models/owns/workOrder";
 import { draftFrom, TaskEditor, type TaskDraft } from "../work-orders/TaskEditor";
@@ -18,9 +18,12 @@ export default function PMForm({ pm, template, onClose }: { pm?: PMRecord; templ
   const { t, i18n } = useTranslation("preventive-maintenances");
   const navigate = useNavigate();
   const save = usePMSave();
+  const copied = useCopiedFiles();
   const [v, setV] = useState<PMValues>(() => {
-    const source = pm ?? template;
-    return source ? pmToValues(source) : emptyPMValues();
+    if (pm) return pmToValues(pm);
+    if (!template) return emptyPMValues();
+    const copy = pmToValues(template);
+    return { ...copy, image: copied(copy.image), files: copied(copy.files) };
   });
   const [tasks, setTasks] = useState<TaskDraft[]>([]);
 

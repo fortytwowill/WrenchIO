@@ -51,7 +51,7 @@ export default function SignUp() {
         language: i18n.language.slice(0, 2).toUpperCase(),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      // With email turned on, the account stays disabled until the link in the message is opened.
+      // With email turned on, a new account waits for the link in the message; an address that had one got a notice.
       await signIn(values.email.trim(), values.password).catch(() => setActivate(true));
       setBusy(false);
     } catch (e) {

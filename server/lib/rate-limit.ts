@@ -5,13 +5,7 @@
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db, rateLimitBucket } from "../db/index.ts";
-
-interface Band {
-  capacity: number;
-  /** Tokens added per `periodMs`, continuously. */
-  refill: number;
-  periodMs: number;
-}
+import { type Band, LocalBuckets } from "./local-buckets.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -35,6 +29,8 @@ const LIMITS = {
   /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
+  /** Mail to the owner of an account whose address someone signs up with. */
+  signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
@@ -44,7 +40,7 @@ const bucketKey = (limit: Limit, key: string) => createHash("sha256").update(`${
 
 /** Takes one token. False when any of the limit's windows is used up (nothing is taken then). */
 export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
-  if (limit === "publicRead") return tryConsumeLocal(limit, key);
+  if (limit === "publicRead") return local.take(`${limit}:${key}`, LIMITS[limit]);
   const bands = LIMITS[limit];
   const { tokens, at } = rateLimitBucket;
   const elapsed = sql`greatest(0, extract(epoch from clock_timestamp() - ${at}) * 1000)::float8`;
@@ -90,23 +86,8 @@ export async function resetLimit(limit: Limit, key: string): Promise<void> {
   await db.delete(rateLimitBucket).where(eq(rateLimitBucket.key, bucketKey(limit, key)));
 }
 
-const local = new Map<string, { tokens: number[]; at: number }>();
-
 /**
  * Health, images and sign-in configuration count in this process: they must answer while the database
  * is down, and a page asks for many at once.
- * shortcut: never evicted; sweep when the number of client addresses gets large.
  */
-function tryConsumeLocal(limit: Limit, key: string): boolean {
-  const now = Date.now();
-  const bands = LIMITS[limit];
-  const id = `${limit}:${key}`;
-  const bucket = local.get(id) ?? { tokens: bands.map((b) => b.capacity), at: now };
-  local.set(id, bucket);
-  const elapsed = now - bucket.at;
-  bucket.tokens = bands.map((b, i) => Math.min(b.capacity, bucket.tokens[i]! + (elapsed * b.refill) / b.periodMs));
-  bucket.at = now;
-  if (bucket.tokens.some((t) => t < 1)) return false;
-  bucket.tokens = bucket.tokens.map((t) => t - 1);
-  return true;
-}
+const local = new LocalBuckets(50_000);

@@ -8,7 +8,7 @@ import { AssetStatus } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
-import { can } from "../lib/permissions.ts";
+import { assertCanPick, can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import {
@@ -23,6 +23,7 @@ import {
   listAssets,
   patchAsset,
   viewableAsset,
+  visibleAssets,
 } from "../services/assets.ts";
 import { joined, linked, teamUsers } from "../services/links.ts";
 import { pageable } from "../services/pageable.ts";
@@ -95,6 +96,7 @@ async function partViewable(id: number, createdBy: number | null): Promise<boole
 }
 
 async function byCode(column: "nfcId" | "barCode", value: unknown) {
+  assertCanPick("ASSETS");
   const row = typeof value === "string" ? await findByCode(column, value) : undefined;
   if (!row) throw notFound();
   return assetMini(row);
@@ -109,6 +111,7 @@ router.get("/assets/barcode", async (req, res) => {
 });
 
 router.get("/assets/mini", requireClient, async (req, res) => {
+  assertCanPick("ASSETS");
   const where = req.query.locationId
     ? and(inCompany(asset), eq(asset.locationId, intParam(req, "locationId")))!
     : inCompany(asset);
@@ -126,15 +129,16 @@ publicRouter.get("/assets/public/mini/:portalUUID", async (req, res) => {
 router.get("/assets/location/:id", async (req, res) => {
   const id = intParam(req);
   if (!(await locationViewable(await findOwned(location, id)))) throw forbidden();
-  res.json(await assetShows(await listAssets(and(inCompany(asset), eq(asset.locationId, id))!)));
+  res.json(await assetShows(await listAssets(and(inCompany(asset), eq(asset.locationId, id), visibleAssets())!)));
 });
 
 router.get("/assets/part/:id", async (req, res) => {
   const row = await findOwned(part, intParam(req));
   if (!(await partViewable(row.id, row.createdBy))) throw forbidden();
+  const visible = visibleAssets();
   const owners = await linked({ table: tAssetPartAssociations, owner: "idPart", ref: "idAsset" }, [row.id]);
   const ids = owners.get(row.id) ?? [];
-  res.json(ids.length ? await assetShows(await listAssets(and(inCompany(asset), inArray(asset.id, ids))!)) : []);
+  res.json(ids.length ? await assetShows(await listAssets(and(inCompany(asset), inArray(asset.id, ids), visible)!)) : []);
 });
 
 router.get("/assets/children/:id/paginated", async (req, res) => {

@@ -33,13 +33,14 @@ export default function PartPage() {
   const { id } = useParams();
   const partId = Number(id);
   const navigate = useNavigate();
-  const { canCreate, canEdit, canDelete } = useAuth();
+  const { canView, canCreate, canEdit, canDelete } = useAuth();
+  const seesAssets = canView(PermissionEntity.ASSETS);
   const [editing, setEditing] = useState(false);
   const [restocking, setRestocking] = useState(false);
   const [copying, setCopying] = useState(false);
 
   const part = useGet<PartRow>(`parts/${partId}`);
-  const assets = useGet<AssetMini[]>(`assets/part/${partId}`);
+  const assets = useGet<AssetMini[]>(`assets/part/${partId}`, seesAssets);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/part/${partId}`);
   // The work-order list has no quantities, so read each order's part lines.
   const usage = useQueries({
@@ -136,18 +137,20 @@ export default function PartPage() {
         </Stack>
       )}
 
-      <Stack gap={4}>
-        <Text fw={600}>{t("assets")}</Text>
-        {assets.data?.length ? (
-          assets.data.map((a) => (
-            <Anchor key={a.id} component={Link} to={`/assets/${a.id}`}>
-              {a.name}
-            </Anchor>
-          ))
-        ) : (
-          <Text c="dimmed">{t("noAssets")}</Text>
-        )}
-      </Stack>
+      {seesAssets && (
+        <Stack gap={4}>
+          <Text fw={600}>{t("assets")}</Text>
+          {assets.data?.length ? (
+            assets.data.map((a) => (
+              <Anchor key={a.id} component={Link} to={`/assets/${a.id}`}>
+                {a.name}
+              </Anchor>
+            ))
+          ) : (
+            <Text c="dimmed">{t("noAssets")}</Text>
+          )}
+        </Stack>
+      )}
 
       <Stack gap={4}>
         <Text fw={600}>{t("usage")}</Text>

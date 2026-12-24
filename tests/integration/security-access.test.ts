@@ -1,0 +1,569 @@
+/**
+ * Who may read, attach and change what inside one company, for roles between "everything" and "nothing".
+ * Each refusal is paired with the use that must keep working, and with another company where ids cross.
+ */
+import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const ref = (id: number) => ({ id });
+const uid = () => randomUUID().slice(0, 8);
+const idsOf = (rows: { id: number }[]) => rows.map((r) => r.id);
+
+async function made<T = any>(client: Client, method: string, path: string, body?: unknown): Promise<T> {
+  const reply = await client.request<T>(method, path, body);
+  if (reply.status !== 200) throw new Error(`${method} ${path}: ${reply.status} ${JSON.stringify(reply.body)}`);
+  return reply.body;
+}
+
+const status = async (client: Client, method: string, path: string, body?: unknown) => (await client.request(method, path, body)).status;
+
+async function upload(client: Client): Promise<number> {
+  const form = new FormData();
+  form.append("files", new File(["hello"], "note.txt", { type: "text/plain" }));
+  return (await made<any[]>(client, "POST", "/files/upload?type=OTHER&hidden=false", form))[0].id;
+}
+
+describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
+  let server: TestServer;
+  let admin: Client;
+  let adminId: number;
+  let companyId: number;
+  /** Another company, for ids that must not cross. */
+  let other: Client;
+  let tech: { client: Client; id: number };
+  let requester: { client: Client; id: number };
+  let data: typeof import("../../server/db/index.ts");
+
+  /** Invites and signs up a member of the first company. */
+  async function join(roleId: number, tag: string) {
+    const email = `${tag}-${uid()}@example.test`;
+    const invited = await made(admin, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
+    const client = server.client();
+    const signed = await made(client, "POST", "/auth/signup", {
+      email,
+      password: PASSWORD,
+      firstName: tag,
+      lastName: "Member",
+      role: ref(roleId),
+      invitationToken: new URL(invited.links[0].url).searchParams.get("token"),
+    });
+    return { client, id: signed.user.id as number };
+  }
+
+  /** A member with a custom role holding exactly these permissions. */
+  const custom = async (tag: string, permissions: Record<string, string[]>) =>
+    join((await made(admin, "POST", "/roles", { name: `${tag} ${uid()}`, ...permissions })).id, tag);
+
+  beforeAll(async () => {
+    server = await startServer();
+    const signed = await server.signUp("access");
+    admin = signed.client;
+    adminId = signed.user.id;
+    companyId = signed.user.companyId;
+    other = (await server.signUp("elsewhere")).client;
+    data = await import("../../server/db/index.ts");
+    const roles = await made<any[]>(admin, "GET", "/roles");
+    const byCode = (code: string) => roles.find((r) => r.code === code).id as number;
+    tech = await join(byCode("TECHNICIAN"), "tech");
+    requester = await join(byCode("REQUESTER"), "requester");
+  }, 120_000);
+
+  afterAll(async () => {
+    await server?.stop();
+  });
+
+  describe("attached files", () => {
+    let crew: { client: Client; id: number };
+    let theirs: number;
+    let foreign: number;
+    let asset: number;
+    let meter: number;
+    let location: number;
+
+    const all = ["WORK_ORDERS", "ASSETS", "LOCATIONS", "METERS", "PARTS_AND_MULTIPARTS", "PREVENTIVE_MAINTENANCES"];
+    const pm = { frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: "2040-01-01" };
+    const trigger = { title: "trigger", triggerCondition: "MORE_THAN", value: 1_000_000 };
+    const kinds = {
+      "work-orders": { create: () => ({ title: "wo" }), files: true },
+      assets: { create: () => ({ name: "asset", status: "OPERATIONAL" }), files: true },
+      locations: { create: () => ({ name: "location" }), files: true },
+      parts: { create: () => ({ name: "part", cost: 1, quantity: 1 }), files: true },
+      meters: { create: () => ({ name: "meter", updateFrequency: 1, asset: ref(asset) }), files: false },
+      "preventive-maintenances": { create: () => ({ name: "pm", title: "pm", ...pm }), files: true },
+      "work-order-meter-triggers": { create: () => ({ name: "trigger", ...trigger, meter: ref(meter) }), files: true },
+      "floor-plans": { create: () => ({ name: "plan", location: ref(location) }), files: false },
+    } as const;
+    const names = Object.keys(kinds) as (keyof typeof kinds)[];
+
+    beforeAll(async () => {
+      // Works on everything, but may see only files of their own.
+      crew = await custom("crew", {
+        viewPermissions: [...all, "SETTINGS"],
+        viewOtherPermissions: all,
+        createPermissions: [...all, "FILES"],
+        editOtherPermissions: all,
+      });
+      theirs = await upload(admin);
+      foreign = await upload(other);
+      asset = (await made(admin, "POST", "/assets", { name: "files asset" })).id;
+      location = (await made(admin, "POST", "/locations", { name: "files location" })).id;
+      meter = (await made(admin, "POST", "/meters", { name: "files meter", updateFrequency: 1, asset: ref(asset) })).id;
+    });
+
+    it.each(names)("on new %s are one's own, unless one may see other people's", async (kind) => {
+      const { create, files } = kinds[kind];
+      expect(await status(crew.client, "GET", `/files/${theirs}`)).toBe(403);
+      expect(await status(crew.client, "POST", `/${kind}`, { ...create(), image: ref(theirs) })).toBe(403);
+      if (files) expect(await status(crew.client, "POST", `/${kind}`, { ...create(), files: [ref(theirs)] })).toBe(403);
+      expect(await status(admin, "POST", `/${kind}`, { ...create(), image: ref(foreign) })).toBe(400);
+
+      const own = await upload(crew.client);
+      const mine = await made(crew.client, "POST", `/${kind}`, { ...create(), image: ref(own), ...(files && { files: [ref(own)] }) });
+      expect(mine.image.id).toBe(own);
+      expect((await made(admin, "POST", `/${kind}`, { ...create(), image: ref(own) })).image.id).toBe(own);
+    });
+
+    it.each(names)("already on %s stay when someone else edits them, and no other can be added", async (kind) => {
+      const { create, files } = kinds[kind];
+      const kept = { ...create(), image: ref(theirs), ...(files && { files: [ref(theirs)] }) };
+      const { id } = await made(admin, "POST", `/${kind}`, kept);
+      const second = await upload(admin);
+      const own = await upload(crew.client);
+
+      expect(await status(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, image: ref(second) })).toBe(403);
+      if (files) expect(await status(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, files: [ref(theirs), ref(second)] })).toBe(403);
+      const saved = await made(crew.client, "PATCH", `/${kind}/${id}`, { ...kept, ...(files && { files: [ref(theirs), ref(own)] }) });
+      expect(saved.image.id).toBe(theirs);
+      if (files) expect(idsOf(saved.files).sort()).toEqual([theirs, own].sort());
+    });
+
+    it("follow the same rule for a technician's work order and for the company logo", async () => {
+      expect(await status(tech.client, "POST", "/work-orders", { title: "x", files: [ref(theirs)] })).toBe(403);
+      expect(await status(tech.client, "POST", "/work-orders", { title: "x", files: [ref(await upload(tech.client))] })).toBe(200);
+
+      expect(await status(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) })).toBe(403);
+      expect(await status(admin, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(foreign) })).toBe(400);
+      await made(admin, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) });
+      expect((await made(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(theirs) })).logo.id).toBe(theirs);
+      const own = await upload(crew.client);
+      expect((await made(crew.client, "PATCH", `/companies/${companyId}`, { name: "Access Inc", logo: ref(own) })).logo.id).toBe(own);
+    });
+
+    it("keeps the customers of a meter trigger when someone who may not pick them edits it", async () => {
+      const customer = (await made(admin, "POST", "/customers", { name: "kept", rate: 1, email: "kept@example.test", customFields: [] })).id;
+      const body = { ...kinds["work-order-meter-triggers"].create(), customers: [ref(customer)] };
+      const { id } = await made(admin, "POST", "/work-order-meter-triggers", body);
+      expect(idsOf((await made(crew.client, "PATCH", `/work-order-meter-triggers/${id}`, body)).customers)).toEqual([customer]);
+    });
+  });
+
+  describe("API keys", () => {
+    it("are listed, read and deleted only by the person they act for, and never show what is stored", async () => {
+      const colleague = await custom("settings", { viewPermissions: ["SETTINGS"] });
+      const key = await made(admin, "POST", "/api-keys", { label: "mine" });
+      const own = await made(colleague.client, "POST", "/api-keys", { label: "theirs" });
+
+      const listed = async (client: Client) => (await made(client, "POST", "/api-keys/search?size=100", {})).content as any[];
+      expect(idsOf(await listed(colleague.client))).toEqual([own.id]);
+      expect(idsOf(await listed(admin))).toContain(key.id);
+      expect(idsOf(await listed(admin))).not.toContain(own.id);
+      for (const client of [colleague.client, other]) {
+        expect(await status(client, "GET", `/api-keys/${key.id}`)).toBe(403);
+        expect(await status(client, "POST", `/api-keys/${key.id}/rotate`)).toBe(403);
+        expect(await status(client, "DELETE", `/api-keys/${key.id}`)).toBe(403);
+      }
+      expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(200);
+
+      const [row] = await data.db.select().from(data.apiKey).where(eq(data.apiKey.id, key.id));
+      for (const reply of [await made(admin, "GET", `/api-keys/${key.id}`), ...(await listed(admin))]) {
+        expect(reply).not.toHaveProperty("code");
+        expect(JSON.stringify(reply)).not.toContain(row!.code);
+      }
+      await made(admin, "DELETE", `/api-keys/${key.id}`);
+      expect(await status(server.client({ "x-api-key": key.code }), "GET", "/auth/me")).toBe(401);
+    });
+  });
+
+  describe("webhook secrets", () => {
+    it("are shown in full when made or replaced, and masked after that", async () => {
+      const body = { url: "http://93.184.216.34/hook", event: "NEW_WORK_ORDER" };
+      const stored = async (id: number) => (await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id)))[0]!.secret;
+      const listed = async (id: number) => (await made<any[]>(admin, "GET", "/webhook-endpoints")).find((h) => h.id === id).secret as string;
+
+      const hook = await made(admin, "POST", "/webhook-endpoints", body);
+      expect(hook.secret).toMatch(/^whsec_[0-9a-f]{64}$/);
+      expect(hook.secret).toBe(await stored(hook.id));
+      expect(await listed(hook.id)).toBe(`••••${hook.secret.slice(-4)}`);
+      expect((await made(admin, "PATCH", `/webhook-endpoints/${hook.id}`, body)).secret).toBe(`••••${hook.secret.slice(-4)}`);
+      expect(await stored(hook.id)).toBe(hook.secret);
+
+      expect(await status(other, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`)).toBe(403);
+      const { message: next } = await made(admin, "PATCH", `/webhook-endpoints/${hook.id}/rotate-secret`);
+      expect(next).not.toBe(hook.secret);
+      expect(next).toBe(await stored(hook.id));
+      expect(await listed(hook.id)).toBe(`••••${next.slice(-4)}`);
+    });
+  });
+
+  describe("custom roles", () => {
+    it("are changed and deleted only by someone who holds everything the role grants", async () => {
+      const manager = await custom("rolemanager", { viewPermissions: ["SETTINGS", "ASSETS"] });
+      const strong = (await made(admin, "POST", "/roles", { name: "strong", viewPermissions: ["ASSETS"], editOtherPermissions: ["ASSETS"] })).id;
+      const weak = (await made(admin, "POST", "/roles", { name: "weak", viewPermissions: ["ASSETS"] })).id;
+
+      expect(await status(manager.client, "PATCH", `/roles/${strong}`, { name: "emptied" })).toBe(403);
+      expect(await status(manager.client, "DELETE", `/roles/${strong}`)).toBe(403);
+      expect(await made(admin, "GET", `/roles/${strong}`)).toMatchObject({ name: "strong", editOtherPermissions: ["ASSETS"] });
+
+      expect((await made(manager.client, "PATCH", `/roles/${weak}`, { name: "renamed", viewPermissions: ["ASSETS"] })).name).toBe("renamed");
+      expect(await status(manager.client, "DELETE", `/roles/${weak}`)).toBe(200);
+      expect(await status(other, "DELETE", `/roles/${strong}`)).toBe(403);
+      expect(await status(admin, "DELETE", `/roles/${strong}`)).toBe(200);
+    });
+  });
+
+  describe("deciding on requests", () => {
+    const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
+
+    it("needs edit rights on requests, and approval also the right to create work orders", async () => {
+      const settings = await custom("settingsonly", { viewPermissions: ["SETTINGS", "REQUESTS"], viewOtherPermissions: ["REQUESTS"] });
+      const editor = await custom("editor", { viewPermissions: ["SETTINGS", "REQUESTS"], viewOtherPermissions: ["REQUESTS"], editOtherPermissions: ["REQUESTS"] });
+      const decider = await custom("decider", {
+        viewPermissions: ["SETTINGS", "REQUESTS"],
+        viewOtherPermissions: ["REQUESTS"],
+        editOtherPermissions: ["REQUESTS"],
+        createPermissions: ["WORK_ORDERS"],
+      });
+      const id = await file();
+      for (const { client } of [settings, requester, tech]) {
+        expect(await status(client, "PATCH", `/requests/${id}/approve`, {})).toBe(403);
+        expect(await status(client, "PATCH", `/requests/${id}/cancel?reason=no`)).toBe(403);
+      }
+      expect(await status(editor.client, "PATCH", `/requests/${id}/approve`, {})).toBe(403);
+      expect(await made(admin, "GET", `/requests/${id}`)).toMatchObject({ workOrder: null, cancelled: false });
+
+      expect((await made(editor.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).cancelled).toBe(true);
+      expect(await status(decider.client, "PATCH", `/requests/${id}/approve`, {})).toBe(200);
+      expect(await status(other, "PATCH", `/requests/${await file()}/approve`, {})).toBe(404);
+    });
+
+    it("stays open to a limited administrator", async () => {
+      const roles = await made<any[]>(admin, "GET", "/roles");
+      const limited = await join(roles.find((r) => r.code === "LIMITED_ADMIN").id, "limited");
+      expect(await status(limited.client, "PATCH", `/requests/${await file()}/approve`, {})).toBe(200);
+      expect(await status(limited.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).toBe(200);
+    });
+  });
+
+  describe("lists on another record's page", () => {
+    it("show an asset's meters only to those who may view them", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "metered" })).id;
+      const hidden = (await made(admin, "POST", "/meters", { name: "hidden", updateFrequency: 1, asset: ref(asset) })).id;
+      const assigned = (await made(admin, "POST", "/meters", { name: "assigned", updateFrequency: 1, asset: ref(asset), users: [ref(tech.id)] })).id;
+      const blind = await custom("nometers", { viewPermissions: ["ASSETS"], viewOtherPermissions: ["ASSETS"] });
+
+      expect(await status(tech.client, "GET", `/meters/${hidden}`)).toBe(403);
+      expect(idsOf(await made(tech.client, "GET", `/meters/asset/${asset}`))).toEqual([assigned]);
+      expect(idsOf(await made(admin, "GET", `/meters/asset/${asset}`))).toEqual([hidden, assigned]);
+      expect(await status(blind.client, "GET", `/meters/asset/${asset}`)).toBe(403);
+      expect(await status(other, "GET", `/meters/asset/${asset}`)).toBe(403);
+    });
+
+    it("show the assets of a location or a part only to those who may view them", async () => {
+      const both = ["LOCATIONS", "PARTS_AND_MULTIPARTS"];
+      const blind = await custom("noassets", { viewPermissions: both, viewOtherPermissions: both });
+      const some = await custom("ownassets", { viewPermissions: [...both, "ASSETS"], viewOtherPermissions: both });
+      const location = (await made(admin, "POST", "/locations", { name: "with assets" })).id;
+      const part = (await made(admin, "POST", "/parts", { name: "with assets", cost: 1, quantity: 1 })).id;
+      const team = (await made(admin, "POST", "/teams", { name: "asset team", users: [ref(some.id)] })).id;
+      const asset = async (more: object = {}) =>
+        (await made(admin, "POST", "/assets", { name: "listed", location: ref(location), parts: [ref(part)], ...more })).id as number;
+      const hidden = await asset();
+      const visible = [await asset({ assignedTo: [ref(some.id)] }), await asset({ primaryUser: ref(some.id) }), await asset({ teams: [ref(team)] })];
+
+      for (const path of [`/assets/location/${location}`, `/assets/part/${part}`]) {
+        expect(await status(blind.client, "GET", path), path).toBe(403);
+        expect(idsOf(await made(some.client, "GET", path)), path).toEqual(visible);
+        expect(idsOf(await made(admin, "GET", path)), path).toEqual([hidden, ...visible]);
+        expect(idsOf(await made(tech.client, "GET", path)), path).toEqual([hidden, ...visible]);
+        expect(await status(other, "GET", path), path).toBe(403);
+      }
+    });
+
+    it("show only the sub-locations the person may view", async () => {
+      const some = await custom("ownlocations", { viewPermissions: ["LOCATIONS"] });
+      const team = (await made(admin, "POST", "/teams", { name: "location team", users: [ref(some.id)] })).id;
+      const place = async (more: object = {}) => (await made(admin, "POST", "/locations", { name: "place", ...more })).id as number;
+      const root = await place();
+      const shownRoot = await place({ workers: [ref(some.id)] });
+      const hidden = await place({ parentLocation: ref(root) });
+      const visible = [await place({ parentLocation: ref(root), workers: [ref(some.id)] }), await place({ parentLocation: ref(root), teams: [ref(team)] })];
+
+      expect(await status(some.client, "GET", `/locations/${hidden}`)).toBe(403);
+      for (const at of ["", "/paginated"]) {
+        const list = async (client: Client, id: number) => {
+          const reply = await made(client, "GET", `/locations/children/${id}${at}${at && "?size=100"}`);
+          return idsOf(at ? reply.content : reply);
+        };
+        expect((await list(some.client, root)).sort()).toEqual([...visible].sort());
+        expect((await list(admin, root)).sort()).toEqual([hidden, ...visible].sort());
+        const roots = await list(some.client, 0);
+        expect(roots).toContain(shownRoot);
+        expect(roots).not.toContain(root);
+        expect(await status(other, "GET", `/locations/children/${root}${at}`)).toBe(403);
+      }
+    });
+  });
+
+  describe("hourly rates", () => {
+    it("are used for costs, and shown only to those who may view the person", async () => {
+      const person = (rate: number) => ({ firstName: "Rated", lastName: "Member", rate });
+      await made(admin, "PATCH", `/users/${adminId}`, person(7100));
+      await made(admin, "PATCH", `/users/${tech.id}`, person(3200));
+      const order = (await made(tech.client, "POST", "/work-orders", { title: "timed" })).id;
+      const entry = (assignedTo: number, more: object = {}) => ({
+        workOrder: ref(order), assignedTo: ref(assignedTo), startedAt: "2024-01-01T00:00:00Z", duration: 3600, ...more,
+      });
+
+      const theirs = await made(tech.client, "POST", "/labors", entry(adminId));
+      expect(theirs).toMatchObject({ duration: 3600, hourlyRate: null, cost: null });
+      expect(await made(tech.client, "POST", "/labors", entry(tech.id))).toMatchObject({ hourlyRate: 3200, cost: 3200 });
+      expect(await made(tech.client, "GET", `/labors/${theirs.id}`)).toMatchObject({ hourlyRate: null, cost: null });
+      expect((await made<any[]>(tech.client, "GET", `/labors/work-order/${order}`)).map((l) => l.hourlyRate)).toEqual([null, 3200]);
+      expect((await made<any[]>(admin, "GET", `/labors/work-order/${order}`)).map((l) => l.hourlyRate)).toEqual([7100, 3200]);
+
+      // A rate someone cannot see is not lost when they save the rest of the entry.
+      const agreed = await made(admin, "POST", "/labors", entry(adminId, { hourlyRate: 9900 }));
+      expect(await made(tech.client, "PATCH", `/labors/${agreed.id}`, entry(adminId, { duration: 7200 }))).toMatchObject({ duration: 7200, hourlyRate: null });
+      expect(await made(admin, "GET", `/labors/${agreed.id}`)).toMatchObject({ hourlyRate: 9900, cost: 19_800 });
+      expect(await status(other, "GET", `/labors/${agreed.id}`)).toBe(403);
+
+      const { reportDefinition } = await import("../../server/services/work-order-report.ts");
+      const { viewableWorkOrder } = await import("../../server/services/work-order-access.ts");
+      const { loadActor, runAs } = await import("../../server/lib/context.ts");
+      const report = async (userId: number) =>
+        JSON.stringify(await runAs((await loadActor(userId))!, async () => reportDefinition(await viewableWorkOrder(order), { cost: true } as any)));
+      expect(await report(adminId)).toContain("19800 ");
+      expect(await report(tech.id)).not.toContain("19800 ");
+      expect(await report(tech.id)).toContain("3200 ");
+    });
+
+    it("leave the company in the time and cost export only with someone who may view everyone", async () => {
+      expect(await status(tech.client, "GET", "/export/work-orders")).toBe(200);
+      expect(await status(tech.client, "GET", "/export/costs-times")).toBe(403);
+      expect(await status(admin, "GET", "/export/costs-times")).toBe(200);
+    });
+  });
+
+  describe("purchase orders", () => {
+    let buyer: { client: Client; id: number };
+    let part: number;
+    const stock = async (id = part) => (await made(admin, "GET", `/parts/${id}`)).quantity as number;
+    const line = (quantity: number, id = part) => ({ quantity, part: ref(id) });
+    const newPart = async () => (await made(admin, "POST", "/parts", { name: "ordered", cost: 1, quantity: 0 })).id as number;
+
+    beforeAll(async () => {
+      buyer = await custom("buyer", {
+        viewPermissions: ["PURCHASE_ORDERS", "PARTS_AND_MULTIPARTS"],
+        viewOtherPermissions: ["PARTS_AND_MULTIPARTS"],
+        createPermissions: ["PURCHASE_ORDERS"],
+      });
+      part = await newPart();
+    });
+
+    it("keep their approved lines and terms", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "approved", partQuantities: [line(2)] })).id;
+      const before = await made(buyer.client, "GET", `/purchase-orders/${id}`);
+      expect(before.partQuantities.map((l: any) => l.quantity)).toEqual([2]);
+      await made(admin, "PATCH", `/purchase-orders/${id}/respond?approved=true`);
+      const approved = await made(admin, "GET", `/purchase-orders/${id}`);
+      const lineId = approved.partQuantities[0].id;
+
+      for (const client of [buyer.client, admin]) {
+        expect(await status(client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(500)])).toBe(406);
+        expect(await status(client, "POST", "/part-quantities", { ...line(500), purchaseOrder: ref(id) })).toBe(406);
+        expect(await status(client, "PATCH", `/part-quantities/${lineId}`, { quantity: 500 })).toBe(406);
+        expect(await status(client, "DELETE", `/part-quantities/${lineId}`)).toBe(406);
+      }
+      expect(await status(buyer.client, "PATCH", `/purchase-orders/${id}`, { name: "changed" })).toBe(406);
+      expect(await made(admin, "GET", `/purchase-orders/${id}`)).toEqual(approved);
+      expect(await stock()).toBe(2);
+
+      // Whoever may approve an order may still correct its details.
+      expect(await made(admin, "PATCH", `/purchase-orders/${id}`, { name: "corrected" })).toMatchObject({ name: "corrected", status: "APPROVED" });
+      expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(403);
+    });
+
+    it("stay open to their creator until they are approved", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "open" })).id;
+      for (const decide of [false, true]) {
+        if (decide) await made(admin, "PATCH", `/purchase-orders/${id}/respond?approved=false`);
+        await made(buyer.client, "PATCH", `/purchase-orders/${id}`, { name: "still open" });
+        await made(buyer.client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(3)]);
+        const added = await made(buyer.client, "POST", "/part-quantities", { ...line(1, await newPart()), purchaseOrder: ref(id) });
+        await made(buyer.client, "PATCH", `/part-quantities/${added.id}`, { quantity: 4 });
+        await made(buyer.client, "DELETE", `/part-quantities/${added.id}`);
+      }
+    });
+
+    it("take only parts of the company, all or nothing", async () => {
+      const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
+      expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);
+      const found = await made(admin, "POST", "/purchase-orders/search", { filterFields: [{ field: "name", operation: "eq", value: "mixed up" }] });
+      expect(found.content).toEqual([]);
+    });
+
+    it("add to stock exactly the lines they were approved with, even when both happen at once", async () => {
+      for (let i = 0; i < 8; i++) {
+        const fresh = await newPart();
+        const id = (await made(buyer.client, "POST", "/purchase-orders", { name: `race ${i}`, partQuantities: [line(1, fresh)] })).id;
+        const lineId = (await made(admin, "GET", `/purchase-orders/${id}`)).partQuantities[0].id;
+        const replies = await Promise.all([
+          status(buyer.client, "PATCH", `/part-quantities/purchase-order/${id}`, [line(50, fresh)]),
+          status(admin, "PATCH", `/purchase-orders/${id}/respond?approved=true`),
+          status(buyer.client, "PATCH", `/part-quantities/${lineId}`, { quantity: 70 }),
+        ]);
+        expect(replies[1]).toBe(200);
+        for (const reply of replies) expect([200, 406]).toContain(reply);
+        const order = await made(admin, "GET", `/purchase-orders/${id}`);
+        expect(await stock(fresh)).toBe(order.partQuantities[0].quantity);
+      }
+    });
+
+    it("follow the same approval when a workflow decides", async () => {
+      const own = (await server.signUp("rules")).client;
+      const flow = (mainCondition: string, action: object, secondaryConditions: object[] = []) =>
+        made(own, "POST", "/workflows", { title: "rule", mainCondition, action, secondaryConditions });
+      const vendor = async (name: string) => (await made(own, "POST", "/vendors", { name, companyName: name, rate: 1, customFields: [] })).id as number;
+      const [good, bad] = [await vendor("good"), await vendor("bad")];
+      const item = (await made(own, "POST", "/parts", { name: "ruled", cost: 1, quantity: 0 })).id as number;
+      const count = async () => (await made(own, "GET", `/parts/${item}`)).quantity as number;
+      const order = (id: number) => made(own, "GET", `/purchase-orders/${id}`);
+      await flow("PURCHASE_ORDER_CREATED", { purchaseOrderAction: "APPROVE" }, [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(good) }]);
+      await flow("PURCHASE_ORDER_UPDATED", { purchaseOrderAction: "REJECT" }, [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(bad) }]);
+
+      // Approved by the rule: the stock goes up, once.
+      const auto = await made(own, "POST", "/purchase-orders", { name: "auto", vendor: ref(good), partQuantities: [line(5, item)] });
+      expect(auto.status).toBe("APPROVED");
+      expect(await count()).toBe(5);
+      expect(await status(own, "PATCH", `/purchase-orders/${auto.id}/respond?approved=true`)).toBe(406);
+
+      // A rule cannot take an approval back, so it cannot be given twice.
+      await made(own, "PATCH", `/purchase-orders/${auto.id}`, { name: "auto", vendor: ref(bad) });
+      expect((await order(auto.id)).status).toBe("APPROVED");
+      expect(await status(own, "PATCH", `/purchase-orders/${auto.id}/respond?approved=true`)).toBe(406);
+      expect(await count()).toBe(5);
+
+      // Without lines there is nothing to approve yet: the order waits for a person.
+      const empty = await made(own, "POST", "/purchase-orders", { name: "empty", vendor: ref(good) });
+      expect(empty.status).toBe("PENDING");
+      await made(own, "PATCH", `/part-quantities/purchase-order/${empty.id}`, [line(2, item)]);
+      await made(own, "PATCH", `/purchase-orders/${empty.id}/respond?approved=true`);
+      expect(await count()).toBe(7);
+
+      // Rejecting a pending order still works, and adds nothing.
+      const pending = await made(own, "POST", "/purchase-orders", { name: "pending", partQuantities: [line(9, item)] });
+      expect((await made(own, "PATCH", `/purchase-orders/${pending.id}`, { name: "pending", vendor: ref(bad) })).status).toBe("REJECTED");
+      expect(await count()).toBe(7);
+    });
+  });
+
+  describe("new work orders", () => {
+    it("name a preventive maintenance only if the person may view it", async () => {
+      const plan = { name: "plan", title: "plan", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "COMPLETED_DATE", startsOn: "2040-01-01" };
+      const hidden = (await made(admin, "POST", "/preventive-maintenances", plan)).id;
+      const assigned = (await made(admin, "POST", "/preventive-maintenances", { ...plan, assignedTo: [ref(tech.id)] })).id;
+      const foreign = (await made(other, "POST", "/preventive-maintenances", plan)).id;
+      const create = (client: Client, id: number) => status(client, "POST", "/work-orders", { title: "from plan", parentPreventiveMaintenance: ref(id) });
+      expect(await create(tech.client, hidden)).toBe(403);
+      expect(await create(tech.client, foreign)).toBe(400);
+      expect((await made(admin, "GET", `/preventive-maintenances/${hidden}`)).nextWorkOrderDate).not.toBeNull();
+      expect(await create(tech.client, assigned)).toBe(200);
+      expect(await create(admin, hidden)).toBe(200);
+    });
+
+    it("set an asset's status only for someone who may edit the asset, and keep its downtime in step", async () => {
+      const asset = async (more: object = {}) => (await made(admin, "POST", "/assets", { name: "status", ...more })).id as number;
+      const state = async (id: number) => ({
+        status: (await made(admin, "GET", `/assets/${id}`)).status,
+        running: (await made<any[]>(admin, "GET", `/asset-downtimes/asset/${id}`)).filter((d) => d.duration === 0).length,
+      });
+      const report = (client: Client, id: number, assetStatus?: string) =>
+        status(client, "POST", "/work-orders", { title: "status", asset: ref(id), assetStatus });
+      const hidden = await asset();
+      const assigned = await asset({ assignedTo: [ref(tech.id)] });
+      const foreign = (await made(other, "POST", "/assets", { name: "foreign" })).id;
+
+      expect(await report(tech.client, hidden, "DOWN")).toBe(403);
+      expect(await report(tech.client, foreign, "DOWN")).toBe(400);
+      expect(await state(hidden)).toEqual({ status: "OPERATIONAL", running: 0 });
+      expect(await report(tech.client, hidden)).toBe(200);
+
+      expect(await report(tech.client, assigned, "DOWN")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "DOWN", running: 1 });
+      expect(await report(tech.client, assigned, "EMERGENCY_SHUTDOWN")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "EMERGENCY_SHUTDOWN", running: 1 });
+      // A downtime of under a second would still read as running.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      expect(await report(admin, assigned, "INSPECTION_SCHEDULED")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "INSPECTION_SCHEDULED", running: 0 });
+    });
+
+    it("made by approving a request follow the same rule for the asset", async () => {
+      const decider = await custom("approver", {
+        viewPermissions: ["SETTINGS", "REQUESTS"],
+        viewOtherPermissions: ["REQUESTS"],
+        editOtherPermissions: ["REQUESTS"],
+        createPermissions: ["WORK_ORDERS"],
+      });
+      const asset = (await made(admin, "POST", "/assets", { name: "requested" })).id;
+      const request = async () => (await made(requester.client, "POST", "/requests", { title: "broken", asset: ref(asset) })).id as number;
+      const first = await request();
+      expect(await status(decider.client, "PATCH", `/requests/${first}/approve`, { assetStatus: "DOWN" })).toBe(403);
+      expect((await made(admin, "GET", `/requests/${first}`)).workOrder).toBeNull();
+      expect(await status(decider.client, "PATCH", `/requests/${first}/approve`, {})).toBe(200);
+      expect((await made(admin, "GET", `/assets/${asset}`)).status).toBe("OPERATIONAL");
+      await made(admin, "PATCH", `/requests/${await request()}/approve`, { assetStatus: "DOWN" });
+      expect((await made(admin, "GET", `/assets/${asset}`)).status).toBe("DOWN");
+      expect(await made(admin, "GET", `/asset-downtimes/asset/${asset}`)).toHaveLength(1);
+    });
+  });
+
+  describe("pick lists", () => {
+    it("of parts, sets and meters need the matching view permission", async () => {
+      await made(admin, "POST", "/parts", { name: "picked", cost: 1, quantity: 1 });
+      for (const list of ["parts", "multi-parts", "meters"]) {
+        expect(await status(requester.client, "GET", `/${list}/mini`), list).toBe(403);
+        expect(await status(tech.client, "GET", `/${list}/mini`), list).toBe(200);
+        expect(await status(admin, "GET", `/${list}/mini`), list).toBe(200);
+      }
+      expect((await made<any[]>(tech.client, "GET", "/parts/mini")).map((p) => p.name)).toContain("picked");
+      expect((await made<any[]>(other, "GET", "/parts/mini")).map((p) => p.name)).not.toContain("picked");
+    });
+
+    it("of assets and locations are also open to people who file requests or create work orders", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "pickable", barCode: "PICK-1", nfcId: "PICK-2" })).id;
+      const location = (await made(admin, "POST", "/locations", { name: "pickable" })).id;
+      const outsider = await custom("vendorsonly", { viewPermissions: ["VENDORS_AND_CUSTOMERS"] });
+      const viewer = await custom("viewer", { viewPermissions: ["ASSETS", "LOCATIONS"] });
+      const planner = await custom("planner", { createPermissions: ["WORK_ORDERS"], viewPermissions: ["WORK_ORDERS"] });
+      const codes = ["/assets/barcode?data=PICK-1", "/assets/nfc?nfcId=PICK-2"];
+
+      for (const path of ["/assets/mini", "/locations/mini", ...codes]) expect(await status(outsider.client, "GET", path), path).toBe(403);
+      for (const { client } of [viewer, planner, requester, tech]) {
+        expect(idsOf(await made(client, "GET", "/assets/mini"))).toContain(asset);
+        expect(idsOf(await made(client, "GET", "/locations/mini"))).toContain(location);
+        for (const path of codes) expect((await made(client, "GET", path)).id, path).toBe(asset);
+      }
+      expect(idsOf(await made(other, "GET", "/assets/mini"))).not.toContain(asset);
+
+      // The forms these lists fill still save.
+      const chosen = { asset: ref(asset), location: ref(location) };
+      expect((await made(requester.client, "POST", "/requests", { title: "with asset", ...chosen })).asset.id).toBe(asset);
+      expect((await made(tech.client, "POST", "/work-orders", { title: "with asset", ...chosen })).location.id).toBe(location);
+    });
+  });
+});

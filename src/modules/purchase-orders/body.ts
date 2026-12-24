@@ -67,7 +67,7 @@ export const emptyPO: PODraft = {
   additionalInfoNotes: "",
 };
 
-/** Header only: lines go in a separate request, and approval after that. */
+/** Header only: a new order adds its lines, an edit sends them in a separate request. */
 export const poBody = (d: PODraft): POBody => ({
   name: d.name,
   category: d.category === null ? null : { id: d.category },

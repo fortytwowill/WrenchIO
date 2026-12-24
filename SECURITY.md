@@ -8,9 +8,13 @@ public issue.
 
 - The pick lists used to assign work (`/users/mini`, `/teams/mini`) show the whole company's names,
   whatever "view other" says.
+- The pick lists of parts, sets and meters show the whole company's names to anyone who may view that kind
+  of record; those of assets and locations also to anyone who may create requests or work orders.
 - Signing up with a password does not prove who owns the address. (Beside single sign-on it cannot
   create a company at all.) `ALLOWED_ORGANIZATION_ADMINS` limits which addresses can, but whoever
   types a listed address first, before it has an account, gets it.
+- Without `INVITATION_VIA_EMAIL` (or with `APP_URL` on localhost) a new account is signed in at once, so
+  sign-up says when an address already has one.
 - With `ALLOWED_ORGANIZATION_ADMINS` empty, the single sign-on provider can create a company for anyone
   it signs in, one per e-mail domain (public mail domains included). A listed address is not held to
   that, so list the people who need a second one.
@@ -22,4 +26,4 @@ public issue.
   `DELETE FROM rate_limit_bucket;` clears it.
 - Company isolation is enforced by the application, not by the database (ADR 0005).
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
-  is per process and they answer without the database.
+  is per process and they answer without the database. It remembers the 50,000 addresses seen last.

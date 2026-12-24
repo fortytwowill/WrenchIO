@@ -74,6 +74,7 @@ router.patch("/floor-plans/:id", requireClient, async (req, res) => {
   const current = await load(intParam(req), "edit");
   const input = body(req, patchBody);
   await assertRefs(file, "image", input.image);
+  await assertAttachable([input.image], [current.imageId]);
   const [row] = await db
     .update(floorPlan)
     .set({ name: cleanText(input.name), imageId: input.image, area: input.area })

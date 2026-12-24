@@ -9,14 +9,27 @@ import { enumName, ordinal, StatusStatus, TimeStatus } from "../lib/enums.ts";
 import { conflict, notFound } from "../lib/errors.ts";
 import { canEditWorkOrder, lockWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
 import { recordWorkOrderRevision } from "./work-order-audit.ts";
+import { canViewPerson } from "./users.ts";
 import { userMinisById } from "./work-order-dto.ts";
 
 export type LaborRow = typeof labor.$inferSelect;
 export const RUNNING = TimeStatus.indexOf("RUNNING");
 export const STOPPED = TimeStatus.indexOf("STOPPED");
 
+/** What a person earns is for those who may view that person, and for themselves. Without an assignee it is nobody's. */
+export async function rateVisibility(rows: Pick<LaborRow, "assignedToId">[]): Promise<(row: Pick<LaborRow, "assignedToId">) => boolean> {
+  const people = await byIds(ownUser, rows.map((r) => r.assignedToId));
+  return ({ assignedToId }) => {
+    if (assignedToId === null || assignedToId === actor().id) return true;
+    const person = people.get(assignedToId);
+    return person !== undefined && canViewPerson(person);
+  };
+}
+
+/** `hourlyRate` and `cost` are null when the actor may not see the assignee's rate. */
 export async function laborShows(rows: LaborRow[]): Promise<Record<string, unknown>[]> {
-  const [users, categories] = await Promise.all([
+  const [rateShown, users, categories] = await Promise.all([
+    rateVisibility(rows),
     userMinisById(rows.map((r) => r.assignedToId)),
     byIds(timeCategory, rows.map((r) => r.timeCategoryId)),
   ]);
@@ -32,19 +45,21 @@ export async function laborShows(rows: LaborRow[]): Promise<Record<string, unkno
       assignedTo: r.assignedToId ? (users.get(r.assignedToId) ?? null) : null,
       includeToTotalTime: r.includeToTotalTime,
       logged: r.logged,
-      hourlyRate: r.hourlyRate,
+      hourlyRate: rateShown(r) ? r.hourlyRate : null,
       startedAt: r.startedAt,
       status: enumName(TimeStatus, r.status),
       timeCategory: category
         ? { ...auditFields(category), name: category.name, description: category.description, demo: category.isDemo }
         : null,
       demo: r.isDemo,
-      cost: Math.trunc((r.hourlyRate * r.duration) / 3600),
+      cost: rateShown(r) ? laborCost(r) : null,
       endedAt: r.startedAt ? new Date(r.startedAt.getTime() + r.duration * 1000) : null,
       formattedDuration: [Math.floor(r.duration / 86_400), hours % 24, minutes - hours * 60, r.duration - minutes * 60],
     };
   });
 }
+
+export const laborCost = (row: Pick<LaborRow, "hourlyRate" | "duration">): number => Math.trunc((row.hourlyRate * row.duration) / 3600);
 
 export async function laborShow(row: LaborRow): Promise<Record<string, unknown>> {
   const [shown] = await laborShows([row]);

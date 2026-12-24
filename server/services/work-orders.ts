@@ -1,7 +1,6 @@
 /** Creating, editing and deleting work orders (Java `WorkOrderService`). */
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  asset,
   company,
   db,
   ownUser,
@@ -13,20 +12,25 @@ import {
   workOrderCustomers,
   workOrderFiles,
   file,
+  preventiveMaintenance,
   type Tx,
 } from "../db/index.ts";
 import { config } from "../config.ts";
 import { updatedByActor } from "../lib/audit.ts";
 import { actor, actorOrNull } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
-import { AssetStatus, ordinal, PermissionEntity, Priority, StatusStatus } from "../lib/enums.ts";
+import { ordinal, PermissionEntity, Priority, StatusStatus } from "../lib/enums.ts";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
+import { findOwned } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "../lib/workflows.ts";
+import { changeStatusIn, type Effect } from "./asset-status.ts";
+import { assertCanEditAsset, runEffects } from "./assets.ts";
 import { setCustomFieldValues } from "./custom-fields.ts";
+import { assertViewPm } from "./preventive-maintenances.ts";
 import { cleanText } from "./sanitize.ts";
 import {
   canDeleteWorkOrder,
@@ -62,8 +66,6 @@ export interface CreateWorkOrderInput {
   teamId?: number | null;
   primaryUserId?: number | null;
   assetId?: number | null;
-  /** Also sets the asset's status, as the create form can. */
-  assetStatus?: AssetStatus | null;
   assignedToIds?: number[];
   customerIds?: number[];
   fileIds?: number[];
@@ -123,11 +125,6 @@ async function insertWorkOrder(input: CreateWorkOrderInput, tx: Tx): Promise<num
       .where(eq(company.id, input.companyId));
     await setCustomFieldValues("WORK_ORDER", "workOrderId", id, input.customFields, tx, owner!.settings!);
   }
-  if (input.assetId && input.assetStatus)
-    await tx
-      .update(asset)
-      .set({ status: ordinal(AssetStatus, input.assetStatus) })
-      .where(and(eq(asset.id, input.assetId), eq(asset.companyId, input.companyId)));
   if (input.parentRequestId)
     await tx.update(request).set({ workOrderId: id }).where(eq(request.id, input.parentRequestId));
   await recordWorkOrderRevision(null, row!, tx);
@@ -187,23 +184,34 @@ export async function afterWorkOrderCreated(id: number): Promise<void> {
 export async function createWorkOrderByUser(input: WorkOrderPost): Promise<number> {
   assertCan("create", "WORK_ORDERS");
   await assertPostRefs(input);
+  // Its next run waits for this work order, and the reply names it.
+  if (input.parentPreventiveMaintenance) await assertViewPm(await findOwned(preventiveMaintenance, input.parentPreventiveMaintenance.id));
+  const { asset, assetStatus, ...fields } = input;
+  if (asset && assetStatus) await assertCanEditAsset(asset.id);
   const me = actor();
   const autoAssign = me.preferences.autoAssignWorkOrders;
-  const id = await createWorkOrder({
-    ...input,
-    companyId: me.companyId,
-    imageId: input.image?.id,
-    categoryId: input.category?.id,
-    locationId: input.location?.id,
-    teamId: input.team?.id,
-    primaryUserId: input.primaryUser?.id ?? (autoAssign ? me.id : null),
-    assetId: input.asset?.id,
-    assignedToIds: input.assignedTo?.map((u) => u.id),
-    customerIds: input.customers?.map((c) => c.id),
-    fileIds: input.files?.map((f) => f.id),
-    customFields: input.customFields ?? [],
-    parentPreventiveMaintenanceId: input.parentPreventiveMaintenance?.id,
+  const effects: Effect[] = [];
+  const id = await db.transaction(async (tx) => {
+    if (asset && assetStatus) await changeStatusIn(tx, asset.id, assetStatus, effects);
+    return createWorkOrder({
+      ...fields,
+      companyId: me.companyId,
+      imageId: input.image?.id,
+      categoryId: input.category?.id,
+      locationId: input.location?.id,
+      teamId: input.team?.id,
+      primaryUserId: input.primaryUser?.id ?? (autoAssign ? me.id : null),
+      assetId: asset?.id,
+      assignedToIds: input.assignedTo?.map((u) => u.id),
+      customerIds: input.customers?.map((c) => c.id),
+      fileIds: input.files?.map((f) => f.id),
+      customFields: input.customFields ?? [],
+      parentPreventiveMaintenanceId: input.parentPreventiveMaintenance?.id,
+      tx,
+    });
   });
+  await runEffects(effects);
+  await afterWorkOrderCreated(id);
   if (!me.company.firstWorkOrderCreated)
     await db.update(company).set({ firstWorkOrderCreated: true }).where(eq(company.id, me.companyId));
   return id;

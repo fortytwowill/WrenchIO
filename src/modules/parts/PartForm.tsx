@@ -1,11 +1,13 @@
 // Create, edit or duplicate a part. Mounted only while open, so its state starts fresh each time.
 import { Checkbox, NumberInput, SimpleGrid, Stack, Text, Textarea, TextInput } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/client";
 import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomFields";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
-import { FilePicker } from "../../components/Files";
+import { FilePicker, useCopiedFiles } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { partBody, type PartBody, type PartDraft } from "./body";
 import { num, type PartRow } from "./types";
@@ -44,11 +46,20 @@ export default function PartForm({
   onSaved?: (saved: PartRow) => void;
 }) {
   const { t } = useTranslation("parts");
+  const copied = useCopiedFiles();
+  const copyDraft = (draft: PartDraft): PartDraft => ({
+    ...draft,
+    image: copied(draft.image ? [draft.image] : [])[0] ?? null,
+    files: copied(draft.files),
+  });
   const [d, setD] = useState<PartDraft>(() =>
     // A barcode is unique, so a copy starts without one.
-    copyOf ? { ...draftOf(copyOf), name: t("copyName", { name: copyOf.name }), barcode: "" } : draftOf(part),
+    copyOf ? { ...copyDraft(draftOf(copyOf)), name: t("copyName", { name: copyOf.name }), barcode: "" } : draftOf(part),
   );
   const set = <K extends keyof PartDraft>(key: K, value: PartDraft[K]) => setD((prev) => ({ ...prev, [key]: value }));
+  // As it was when the form opened: `part` follows the server while the form is open.
+  const [loaded] = useState(part?.quantity);
+  const client = useQueryClient();
   const save = useSave<PartBody, PartRow>("parts");
 
   return (
@@ -57,7 +68,11 @@ export default function PartForm({
       onClose={onClose}
       title={part ? t("editTitle") : copyOf ? t("duplicateTitle") : t("addTitle")}
       onSubmit={async () => {
-        const saved = await save.mutateAsync({ id: part?.id, values: partBody(d) });
+        const saved = await save.mutateAsync({ id: part?.id, values: partBody(d, loaded) }).catch((error: unknown) => {
+          // The stock moved meanwhile: opening the form again must show the new count.
+          if (error instanceof ApiError && error.status === 409) void client.invalidateQueries({ queryKey: ["parts"] });
+          throw error;
+        });
         onSaved?.(saved);
       }}
     >

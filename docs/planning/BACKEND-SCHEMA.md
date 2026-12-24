@@ -737,7 +737,7 @@ An in-app notice.
 
 #### `webhook_endpoint`
 
-Where one event is sent. `secret` signs it.
+Where one event is sent. `secret` signs it; replies mask it after it was made.
 
 | Field | Type | Required | Note |
 | --- | --- | --- | --- |
@@ -770,7 +770,7 @@ An automation.
 | --- | --- | --- | --- |
 | Sign-in and limits (4) | Provider and password credentials, one-time tokens, Better Auth's limits, rate-limit buckets | `server/db/auth-schema.ts` | `account`, `verification`, `auth_rate_limit`, `rate_limit_bucket` |
 | Bug reports (1) | Reports with metadata and screenshot keys. No foreign keys | `server/db/auth-schema.ts` | `bug_report` |
-| People (9) | Mail link tokens, notification settings, statistics, linked accounts, weekly hours, teams | `server/db/schema.ts` | `verification_token`, `user_settings`, `user_app_stats`, `super_account_relation`, `shift_configuration`, `shift_configuration_days`, `shift_configuration_exceptions`, `team`, `t_team_user_associations` |
+| People (9) | Mail link tokens (hashed), notification settings, statistics, linked accounts, weekly hours, teams | `server/db/schema.ts` | `verification_token`, `user_settings`, `user_app_stats`, `super_account_relation`, `shift_configuration`, `shift_configuration_days`, `shift_configuration_exceptions`, `team`, `t_team_user_associations` |
 | Role permissions (5) | One table per kind of permission; each row is a role and a record type | `server/db/schema.ts` | `role_create_permissions`, `role_view_permissions`, `role_view_other_permissions`, `role_edit_other_permissions`, `role_delete_other_permissions` |
 | Company configuration (7) | Currencies, id counters, required and hidden form fields, custom field choices | `server/db/schema.ts` | `currency`, `custom_sequence`, `field_configuration`, `ui_configuration`, `work_order_configuration`, `work_order_request_configuration`, `company_custom_field_options` |
 | Categories (7) | Categories by record type | `server/db/schema.ts` | `asset_category`, `cost_category`, `meter_category`, `part_category`, `purchase_order_category`, `time_category`, `work_order_category` |
@@ -898,18 +898,27 @@ whatever its other letters say.
 
 | Action | Who |
 | --- | --- |
-| Approve or reject a request | V on settings, or the Limited administrator role |
+| Approve or reject a request | V on settings or the Limited administrator role, with E on requests. Approving also needs C on work orders |
 | Approve or reject a purchase order | E on purchase orders |
-| Company settings, roles, checklists, custom fields, workflows, API keys, webhooks, portals | V on settings |
+| Change an approved purchase order | Its details: E on purchase orders. Its part lines: nobody |
+| Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
+| API keys | V on settings, and only one's own keys |
+| Change or delete a custom role | V on settings, for a role that can do no more than theirs |
+| Create a work order for a preventive maintenance | C on work orders, and may view the preventive maintenance |
+| Set an asset's status with a new work order or a request's approval | Edit rights on the asset |
 | Workload | O on work orders and E on people; scheduling also needs edit rights on the work order |
 | CSV import | C on the record type; changing an existing record needs edit rights on it |
-| CSV export | O on the record type |
+| CSV export | O on the record type; time and costs also needs V and O on people |
 | Invite a person | C on people, and only into a role that can do no more than theirs |
 | Change a role, disable, enable or remove a person | E on people, for roles within their own reach. Nobody changes their own role |
 | Set an hourly rate | E on people |
+| See an hourly rate or the labour cost made from it | Whoever may view the person, and the person. In a time entry it is empty for anyone else; a report sent to customers has every cost |
 | Comment | Edit rights on the work order, or having made the request it came from |
 | List bug reports, manage currencies | Platform administrator |
 | Request portal | Anyone with the link; file a request, and list assets or locations only if the portal leaves that field open |
+
+The pick lists of parts, sets and meters need V on them. Those of assets and locations, and finding an asset by
+its code, need V on them or C on requests or work orders. Each shows the whole company's names.
 
 The pick lists of people and teams show the whole company's names, whatever "view others'" says
 ([known limits](../../SECURITY.md#known-limits)).

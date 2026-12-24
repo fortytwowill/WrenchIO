@@ -63,6 +63,32 @@ describe.skipIf(!TEST_DATABASE_URL)("security hardening", () => {
       await expect(webhooks.resolveWebhookTarget("http://127.0.0.1:9/x")).rejects.toMatchObject({ key: "notifications.webhookUrlBlocked" });
     });
 
+    test.each([
+      ["loopback written as IPv6", "::ffff:127.0.0.1"],
+      ["a private network written as IPv6", "::ffff:a00:5"],
+      ["an IPv4-compatible address", "::7f00:1"],
+      ["a translated IPv4 address", "::ffff:0:7f00:1"],
+      ["6to4", "2002:7f00:1::1"],
+      ["Teredo", "2001:0:7f00:1::1"],
+      ["NAT64", "64:ff9b::7f00:1"],
+      ["NAT64 of the local network", "64:ff9b:1::7f00:1"],
+      ["IPv6 loopback", "::1"],
+      ["a link-local address with its zone", "fe80::1%en0"],
+      ["a unique local address", "fd00::1"],
+      ["a benchmark network", "198.18.0.1"],
+      ["a documentation network", "192.0.2.1"],
+      ["an IPv6 documentation network", "2001:db8::1"],
+    ])("%s (%s) is not a public address", (_name, address) => {
+      expect(webhooks.isPublicAddress(address)).toBe(false);
+    });
+
+    test.each(["93.184.216.34", "::ffff:93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "2001:4860:4860::8888"])(
+      "%s is a public address",
+      (address) => {
+        expect(webhooks.isPublicAddress(address)).toBe(true);
+      },
+    );
+
     test("a public address is approved and becomes the connect target", async () => {
       const target = await webhooks.resolveWebhookTarget("https://93.184.216.34/hook");
       expect(target).toMatchObject({ address: "93.184.216.34", family: 4 });
