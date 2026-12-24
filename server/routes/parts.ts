@@ -20,7 +20,7 @@ import {
 } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { badRequest, HttpError, notFound } from "../lib/errors.ts";
+import { badRequest, conflict, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
@@ -70,6 +70,13 @@ const partBody = z.object({
   customFields,
 });
 type PartBody = z.infer<typeof partBody>;
+
+const partPatch = partBody.extend({
+  /** Left out, the stock stays as it is: others move it while someone edits the part. */
+  quantity: z.number().nullish(),
+  /** The stock the new quantity was based on. The edit is refused when it is no longer that. */
+  expectedQuantity: z.number().nullish(),
+});
 
 /** A many-to-many link searched by the other side's id. */
 const searched = (join: PgTable, partId: PgColumn, other: PgColumn) => ({
@@ -262,17 +269,18 @@ function changedFields(before: Snapshot, input: PartBody): string[] {
 
 router.patch("/parts/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const input = body(req, partBody);
+  const { expectedQuantity, quantity: counted, ...rest } = body(req, partPatch);
   const existing = await findOwned(part, id);
   const usersBefore = (await partUserIds([id])).get(id) ?? [];
   must(canEdit(ENTITY, existing.createdBy) || usersBefore.includes(actor().id));
-  await checkRefs(input, id);
-  await assertFreeBarcode(input.barcode, id);
+  await checkRefs({ ...rest, quantity: counted ?? existing.quantity }, id);
+  await assertFreeBarcode(rest.barcode, id);
   const before = await partShow(existing);
-  const changed = changedFields(before, input);
 
-  const { row, previousQuantity } = await db.transaction(async (tx) => {
+  const { row, previousQuantity, changed } = await db.transaction(async (tx) => {
     const locked = await lockPart(tx, id);
+    if (counted != null && expectedQuantity != null && expectedQuantity !== locked.quantity) throw conflict("inventory.stockChanged");
+    const input = { ...rest, quantity: counted ?? locked.quantity };
     const [updated] = await tx
       .update(part)
       .set({ ...columns(input), version: locked.version + 1, ...updatedByActor() })
@@ -280,7 +288,7 @@ router.patch("/parts/:id", requireClient, async (req, res) => {
       .returning();
     await replaceLinks(tx, id, input);
     if (input.customFields.length) await setCustomFieldValues("PART", "partId", id, input.customFields, tx);
-    return { row: updated!, previousQuantity: locked.quantity };
+    return { row: updated!, previousQuantity: locked.quantity, changed: changedFields({ ...before, quantity: locked.quantity }, input) };
   });
   const shown = await partShow(row);
   const added = ((await partUserIds([id])).get(id) ?? []).filter((user) => !usersBefore.includes(user));

@@ -360,6 +360,10 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 | GET | `/api/parts/mini` | signed in (client) |  |  |
 | DELETE | `/api/parts/{id}` | signed in (client) |  |  |
 
+`PATCH /parts/{id}` leaves the stock as it is when `quantity` is left out. Send `expectedQuantity`, the
+stock you read, along with a new `quantity`: the reply is 409 when it has moved since. A `quantity`
+without it is stored as given.
+
 ## Preventive Maintenances
 
 | Method | Path | Access | Query | Body |
