@@ -4,12 +4,29 @@ Self-hosted maintenance management (CMMS). One Bun package: Vite/React web app i
 `server/`, PostgreSQL 19, object storage (S3 API). Family member of iCTRL, Waycheck and SafeOps: follow
 their conventions, iCTRL first.
 
+## Source of truth
+
+Six files in `docs/planning/` describe the app. Read the matching one before a change:
+
+- `docs/planning/PRD.md`: before adding, changing or removing a feature.
+- `docs/planning/TRD.md`: before changing the stack, architecture, hosting or an integration.
+- `docs/planning/FLOW.md`: before changing a screen, a route or what a click does.
+- `docs/planning/DESIGN-BRIEF.md`: before changing how something looks.
+- `docs/planning/BACKEND-SCHEMA.md`: before changing a table, a role or an access rule.
+- `docs/planning/IMPLEMENTATION-PLAN.md`: before choosing what to build, or saying what is built.
+
+Rules:
+
+- Update the matching file in the same pull request as the change.
+- If a file and the code disagree, the code is what runs: say so and fix the file.
+- Build status lives only in `docs/planning/IMPLEMENTATION-PLAN.md`.
+
 ## Read order
 
 1. `GLOSSARY.md`: use its words exactly.
-2. `SPEC.md`: what the product does.
+2. The matching file in `docs/planning/`: see above.
 3. `docs/adr/`: decisions already made. Do not reverse one without asking.
-4. The area document you touch: `docs/BACKEND.md`, `docs/FRONTEND.md`, `docs/DATABASE.md`, `docs/TESTING.md`.
+4. The how-to for the area you touch: `docs/BACKEND.md`, `docs/FRONTEND.md`, `docs/TESTING.md`.
 
 ## Commands
 

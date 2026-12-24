@@ -87,8 +87,8 @@ create, view, view others', edit others' and delete others'.
 
 ### Assets and inventory
 
-- **Assets and locations.** Trees of both, custom fields, barcode and NFC lookup, QR labels,
-  downtime, floor plans and a map.
+- **Assets and locations.** Trees of both, custom fields, barcode lookup, QR labels,
+  downtime, floor plans and a map. NFC lookup is in the API only.
 - **Meters.** Readings over time, and triggers that create a work order past a threshold.
 - **Parts and purchasing.** Parts, sets, categories, stock and low-stock alerts, purchase orders with
   approval, vendors and customers.
@@ -116,65 +116,17 @@ create, view, view others', edit others' and delete others'.
 
 ## Tech stack
 
-| Layer | Choice |
-|---|---|
-| Runtime, package manager, scripts | Bun 1.5 (runs the server's TypeScript directly, with no compile step) |
-| Language | TypeScript 7 (strict), zod 4 at the boundary |
-| Web app | React 19, Vite 8, React Router 8, TanStack Query 5 |
-| UI | Mantine 9, lucide-react icons, Outfit and JetBrains Mono (self-hosted) |
-| Install and offline | vite-plugin-pwa (Workbox service worker), query cache and queued changes in IndexedDB |
-| API | Express 5 |
-| Database | PostgreSQL 19, Drizzle ORM 0.45 with the postgres.js driver |
-| Sign-in | Better Auth 1.7 (cookie sessions, OpenID Connect), LDAP with ldapts, API keys |
-| Background jobs | pg-boss 12 in PostgreSQL (scheduler, webhook delivery, LDAP sync), no Redis |
-| Files | S3-compatible object storage (MinIO by default) |
-| E-mail | Nodemailer over SMTP (Mailpit in development) |
-| PDF and CSV | pdfmake (work order report), Papa Parse (import and export) |
-| Maps and scanning | Leaflet on OpenStreetMap tiles, html5-qrcode (camera), qrcode.react (labels) |
-| Languages | i18next and react-i18next: en-CA, fr-CA, es-419 |
-| Tests and checks | Vitest 5, Playwright, ESLint 10, markdownlint |
-| Error reporting | Sentry, optional (`SENTRY_DSN`) |
-| Containers | Kiri (`kiri compose`), one image built on `oven/bun` Alpine |
-
-Bun itself provides password hashing (Argon2id), the S3 client and image re-encoding, so none of
-them is a dependency. Versions are the latest stable releases that are at least one day old.
-[docs/TECH-STACK.md](docs/TECH-STACK.md) shows which choices are shared with the sibling projects
-iCTRL, Waycheck and SafeOps.
+Bun 1.5 and TypeScript 7 throughout. The web app is React 19, Vite 8 and Mantine 9; the API is Express 5 with
+zod 4, Drizzle ORM and Better Auth. PostgreSQL 19 holds the data and the pg-boss job queue, and an S3-compatible
+store holds the files. There is no Redis. [The technical requirements](docs/planning/TRD.md#stack) list every
+layer, version, integration and reason.
 
 ## Architecture
 
-One container serves the web app, the API and the file links. PostgreSQL holds the data and the job
-queue, and an S3-compatible store holds the files. Every query on company data is limited to the
-caller's company in `server/lib/tenant.ts`, and every id a request points at is checked before use.
-
-```text
-src/                 Web app (React, Mantine)
-  app/               Shell and sign-in state
-  components/        Shared pieces: lists, forms, states, files
-  modules/<feature>/ One folder per feature: routes, screens, locales
-  api/               HTTP client, query hooks, offline cache and queue
-  i18n/              en-CA, fr-CA, es-419
-server/              API (Express 5 on Bun)
-  routes/            One router per resource, mounted by itself under /api
-  services/          Behaviour shared by routes and jobs
-  lib/               Request context, permissions, company scoping, search, mail, storage
-  auth/              Better Auth, sign-in middleware, password rules
-  db/                Drizzle schema, database client, migrator
-  drizzle/           Generated migrations
-  jobs/              pg-boss jobs: scheduler, webhook delivery, LDAP sync
-  i18n/              Messages in three languages
-tests/               Integration and browser tests; unit tests sit beside their code
-scripts/             Backup, restore, upgrade from Atlas CMMS, development seed
-docs/                Conventions, API, settings, deployment, decisions
-compose.yaml         App, PostgreSQL and MinIO, plus Mailpit for development
-Dockerfile           One image: the built web app and the server source on Bun
-```
-
-A request passes security headers and compression. Under `/api` it then meets the origin check,
-Better Auth for the sign-in routes, the public routers, `requireActor` (session cookie or
-`x-api-key`), the rate limit for each person, and the resource router. One error handler answers
-`{success: false, message}` in the caller's language. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-has the diagram.
+One container serves the web app (`src/`), the API (`server/`) and the file links, and runs the background jobs.
+Every query on company data is limited to the caller's company in `server/lib/tenant.ts`, and every id a request
+points at is checked before use. [The technical requirements](docs/planning/TRD.md#where-it-runs) have the diagram,
+the folders and the path of a request.
 
 ## Quick start
 
@@ -268,14 +220,11 @@ working, several settings were renamed, and the mobile app is gone.
 
 | Document | What it covers |
 |---|---|
-| [SPEC.md](SPEC.md) | What the product does |
+| [docs/planning/](docs/planning/README.md) | Source of truth: product, technology, screens, design, data and access, build status |
 | [GLOSSARY.md](GLOSSARY.md) | Words used in code and screens |
 | [AGENTS.md](AGENTS.md) | Rules for people and coding agents working here |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Processes, folders, request flow |
-| [docs/TECH-STACK.md](docs/TECH-STACK.md) | Dependencies and why |
 | [docs/BACKEND.md](docs/BACKEND.md) | Server conventions |
-| [docs/FRONTEND.md](docs/FRONTEND.md) | Web app conventions, design, languages |
-| [docs/DATABASE.md](docs/DATABASE.md) | Schema, migrations, backups |
+| [docs/FRONTEND.md](docs/FRONTEND.md) | Web app conventions, languages |
 | [docs/API.md](docs/API.md) | HTTP API |
 | [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md) | Every setting |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Deploy, back up, upgrade, roll back |
