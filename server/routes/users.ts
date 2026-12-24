@@ -21,7 +21,7 @@ import { revokeApiKeys } from "../services/accounts.ts";
 import { assertRoleWithinReach } from "../services/roles.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { appUrl, emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
-import { userDtoById, userDtos } from "../services/users.ts";
+import { canViewPerson, userDtoById, userDtos } from "../services/users.ts";
 
 export const router = Router();
 
@@ -212,10 +212,8 @@ router.patch("/users/:id", requireClient, async (req, res) => {
 });
 
 router.get("/users/:id", async (req, res) => {
-  const me = actor();
   const target = await member(intParam(req));
-  const visible = can("view", "PEOPLE_AND_TEAMS") && (can("viewOther", "PEOPLE_AND_TEAMS") || target.createdBy === me.id || target.id === me.id);
-  if (!visible) throw forbidden();
+  if (!canViewPerson(target)) throw forbidden();
   res.json(await userDtoById(target.id, { shift: true }));
 });
 

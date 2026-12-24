@@ -80,7 +80,9 @@ refused:
   those the person may view.
 - Meter readings, comments, floor plans, task files and report e-mails need the matching edit or create
   right.
-- Only people who may edit others set an hourly rate.
+- Only people who may edit others set an hourly rate. Time entries and downloaded reports show the rate, and
+  the cost made from it, only to those who may view that person; the time and cost export needs the right
+  to view everyone.
 - Approving or rejecting a request needs the right to edit other people's requests, and approving also the
   right to create work orders.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling

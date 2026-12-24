@@ -23,6 +23,11 @@ const PERMISSION: Record<ExportEntity, PermissionEntity> = {
 for (const entity of EXPORT_ENTITIES) {
   router.get(`/export/${entity}`, requireClient, async (_req, res) => {
     assertCan("viewOther", PERMISSION[entity]);
+    // This one has a column of hourly rates.
+    if (entity === "costs-times") {
+      assertCan("view", "PEOPLE_AND_TEAMS");
+      assertCan("viewOther", "PEOPLE_AND_TEAMS");
+    }
     const { fileName, content } = await exportCsv(entity);
     const key = objectKey(fileName, `${actor().companyId}/exports/${crypto.randomUUID()}/${entity}`);
     await putObject(key, new TextEncoder().encode(content), "text/csv; charset=utf-8");

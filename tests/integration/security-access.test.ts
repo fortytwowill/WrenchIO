@@ -317,4 +317,44 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       }
     });
   });
+
+  describe("hourly rates", () => {
+    it("are used for costs, and shown only to those who may view the person", async () => {
+      const person = (rate: number) => ({ firstName: "Rated", lastName: "Member", rate });
+      await made(admin, "PATCH", `/users/${adminId}`, person(7100));
+      await made(admin, "PATCH", `/users/${tech.id}`, person(3200));
+      const order = (await made(tech.client, "POST", "/work-orders", { title: "timed" })).id;
+      const entry = (assignedTo: number, more: object = {}) => ({
+        workOrder: ref(order), assignedTo: ref(assignedTo), startedAt: "2024-01-01T00:00:00Z", duration: 3600, ...more,
+      });
+
+      const theirs = await made(tech.client, "POST", "/labors", entry(adminId));
+      expect(theirs).toMatchObject({ duration: 3600, hourlyRate: null, cost: null });
+      expect(await made(tech.client, "POST", "/labors", entry(tech.id))).toMatchObject({ hourlyRate: 3200, cost: 3200 });
+      expect(await made(tech.client, "GET", `/labors/${theirs.id}`)).toMatchObject({ hourlyRate: null, cost: null });
+      expect((await made<any[]>(tech.client, "GET", `/labors/work-order/${order}`)).map((l) => l.hourlyRate)).toEqual([null, 3200]);
+      expect((await made<any[]>(admin, "GET", `/labors/work-order/${order}`)).map((l) => l.hourlyRate)).toEqual([7100, 3200]);
+
+      // A rate someone cannot see is not lost when they save the rest of the entry.
+      const agreed = await made(admin, "POST", "/labors", entry(adminId, { hourlyRate: 9900 }));
+      expect(await made(tech.client, "PATCH", `/labors/${agreed.id}`, entry(adminId, { duration: 7200 }))).toMatchObject({ duration: 7200, hourlyRate: null });
+      expect(await made(admin, "GET", `/labors/${agreed.id}`)).toMatchObject({ hourlyRate: 9900, cost: 19_800 });
+      expect(await status(other, "GET", `/labors/${agreed.id}`)).toBe(403);
+
+      const { reportDefinition } = await import("../../server/services/work-order-report.ts");
+      const { viewableWorkOrder } = await import("../../server/services/work-order-access.ts");
+      const { loadActor, runAs } = await import("../../server/lib/context.ts");
+      const report = async (userId: number) =>
+        JSON.stringify(await runAs((await loadActor(userId))!, async () => reportDefinition(await viewableWorkOrder(order), { cost: true } as any)));
+      expect(await report(adminId)).toContain("19800 ");
+      expect(await report(tech.id)).not.toContain("19800 ");
+      expect(await report(tech.id)).toContain("3200 ");
+    });
+
+    it("leave the company in the time and cost export only with someone who may view everyone", async () => {
+      expect(await status(tech.client, "GET", "/export/work-orders")).toBe(200);
+      expect(await status(tech.client, "GET", "/export/costs-times")).toBe(403);
+      expect(await status(admin, "GET", "/export/costs-times")).toBe(200);
+    });
+  });
 });

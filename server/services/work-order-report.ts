@@ -31,7 +31,7 @@ import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
 import { assertPickable, assertRefs } from "../lib/tenant.ts";
 import { linked } from "./links.ts";
 import { customFieldValuesByOwner } from "./custom-fields.ts";
-import { laborsOfWorkOrder } from "./labors.ts";
+import { laborCost, laborsOfWorkOrder, rateVisibility } from "./labors.ts";
 import { workOrderPartQuantities } from "./parts.ts";
 import { cleanText } from "./sanitize.ts";
 import { editableWorkOrder, viewableWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
@@ -84,7 +84,8 @@ async function images(rows: (typeof file.$inferSelect | undefined)[]): Promise<C
   return out;
 }
 
-async function reportDefinition(wo: WorkOrderRow, config: ReportConfig): Promise<TDocumentDefinitions> {
+/** `forCustomers` lists every labour cost; a download leaves out those whose rate the actor may not see. */
+export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, forCustomers = false): Promise<TDocumentDefinitions> {
   const me = actor();
   const { locale, company: owner, preferences } = me;
   const label = (key: string) => t(locale, `workOrders.${key}`);
@@ -218,6 +219,7 @@ async function reportDefinition(wo: WorkOrderRow, config: ReportConfig): Promise
     ]);
     if (labors.length) {
       const workers = await byIds(ownUser, labors.map((l) => l.assignedToId));
+      const rateShown = await rateVisibility(labors);
       section(
         label("report_labors"),
         table(
@@ -232,7 +234,7 @@ async function reportDefinition(wo: WorkOrderRow, config: ReportConfig): Promise
                 hours: Math.floor(l.duration / 3600) % 24,
                 minutes: Math.floor(l.duration / 60) % 60,
               }),
-              `${Math.trunc((l.hourlyRate * l.duration) / 3600)} ${code}`,
+              forCustomers || rateShown(l) ? `${laborCost(l)} ${code}` : "",
             ];
           }),
         ),
@@ -402,7 +404,7 @@ export async function sendReport(
   await assertPickable(customer, customerIds, onOrder);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
-  const pdf = await pdfmake.createPdf(await reportDefinition(wo, config)).getBuffer();
+  const pdf = await pdfmake.createPdf(await reportDefinition(wo, config, true)).getBuffer();
   await sendMail({
     to: [...new Set([...(emails as string[]), me.email])],
     subjectKey: "email.workOrderReportSubject",

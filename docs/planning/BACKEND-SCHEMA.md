@@ -905,10 +905,11 @@ whatever its other letters say.
 | Change or delete a custom role | V on settings, for a role that can do no more than theirs |
 | Workload | O on work orders and E on people; scheduling also needs edit rights on the work order |
 | CSV import | C on the record type; changing an existing record needs edit rights on it |
-| CSV export | O on the record type |
+| CSV export | O on the record type; time and costs also needs V and O on people |
 | Invite a person | C on people, and only into a role that can do no more than theirs |
 | Change a role, disable, enable or remove a person | E on people, for roles within their own reach. Nobody changes their own role |
 | Set an hourly rate | E on people |
+| See an hourly rate or the labour cost made from it | Whoever may view the person, and the person. In a time entry it is empty for anyone else; a report sent to customers has every cost |
 | Comment | Edit rights on the work order, or having made the request it came from |
 | List bug reports, manage currencies | Platform administrator |
 | Request portal | Anyone with the link; file a request, and list assets or locations only if the portal leaves that field open |

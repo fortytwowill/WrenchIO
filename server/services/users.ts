@@ -11,11 +11,19 @@ import {
   superAccountRelation,
   uiConfiguration,
 } from "../db/index.ts";
+import { actor } from "../lib/context.ts";
 import { auditFields, byIds, fileThumbnail, type UserRow } from "../lib/dto.ts";
 import { enumName, Language } from "../lib/enums.ts";
 import { notFound } from "../lib/errors.ts";
+import { can } from "../lib/permissions.ts";
 import { uiShow } from "./company.ts";
 import { roleDtos } from "./roles.ts";
+
+/** Whose record, hourly rate included, the actor may see: with "view other" everyone's, else those they created and their own. */
+export function canViewPerson(person: Pick<UserRow, "id" | "createdBy">): boolean {
+  const me = actor().id;
+  return can("view", "PEOPLE_AND_TEAMS") && (can("viewOther", "PEOPLE_AND_TEAMS") || person.createdBy === me || person.id === me);
+}
 
 export async function shiftDtos(ids: (number | null)[]) {
   const wanted = [...new Set(ids.filter((id): id is number => id !== null))];
