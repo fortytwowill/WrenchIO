@@ -42,6 +42,10 @@ scripts/backup.sh            # writes backups/<UTC time>/database.dump and files
 
 Copy the folder off the machine and keep `.env` somewhere safe. Back up before every upgrade.
 
+A backup holds password hashes and all company data. The scripts make it readable only by the account
+that runs them; encrypt the copies you move elsewhere. Backups made by an earlier version keep their
+permissions, so close them once: `chmod -R go= backups`.
+
 ## Restore
 
 `scripts/restore.sh` only writes into an empty database, so nothing is overwritten. To restore beside

@@ -6,6 +6,7 @@ export default {
   "en-CA": {
     invitationSubject: "Invitation to use {{brand}}",
     signupSubject: "Confirmation email",
+    signupTakenSubject: "You already have a {{brand}} account",
     resetSubject: "{{brand}} password reset",
     deleteAccountSubject: "{{brand}} account deletion",
     newWorkOrderSubject: "New work order",
@@ -26,6 +27,10 @@ export default {
     signupHeader: "We are delighted to have you here! Prepare to dive into your new account.",
     happyToWelcome: "We are happy to welcome you. Please first check your account. Press the button below.",
     verifyAccount: "Verify account",
+    signupTakenHeader: "You already have an account",
+    signupTakenMessage:
+      "Someone tried to create a {{brand}} account with this address. You already have one, so nothing was changed.<br><br>If it was you, sign in. If you forgot your password, choose a new one from the sign-in page.<br><br>If it was not you, you can ignore this message.",
+    signIn: "Sign in",
     inviteTitle: "Invitation to use {{brand}}.",
     inviteHeader: "You have been invited to use {{brand}}.",
     inviteMessage: "{{inviter}} has invited you to join the {{company}} company on {{brand}}.",
@@ -96,6 +101,7 @@ export default {
   "fr-CA": {
     invitationSubject: "Invitation à utiliser {{brand}}",
     signupSubject: "Courriel de confirmation",
+    signupTakenSubject: "Vous avez déjà un compte {{brand}}",
     resetSubject: "Réinitialisation du mot de passe {{brand}}",
     deleteAccountSubject: "Suppression du compte {{brand}}",
     newWorkOrderSubject: "Nouveau bon de travail",
@@ -116,6 +122,10 @@ export default {
     signupHeader: "Nous sommes ravis de vous compter parmi nous! Préparez-vous à découvrir votre nouveau compte.",
     happyToWelcome: "Nous sommes heureux de vous accueillir. Veuillez d'abord vérifier votre compte en appuyant sur le bouton ci-dessous.",
     verifyAccount: "Vérifier le compte",
+    signupTakenHeader: "Vous avez déjà un compte",
+    signupTakenMessage:
+      "Quelqu'un a essayé de créer un compte {{brand}} avec cette adresse. Vous en avez déjà un, donc rien n'a changé.<br><br>Si c'était vous, connectez-vous. Si vous avez oublié votre mot de passe, choisissez-en un nouveau à partir de la page de connexion.<br><br>Si ce n'était pas vous, ignorez ce courriel.",
+    signIn: "Se connecter",
     inviteTitle: "Invitation à utiliser {{brand}}.",
     inviteHeader: "Vous avez été invité à utiliser {{brand}}.",
     inviteMessage: "{{inviter}} vous a invité à joindre l'entreprise {{company}} sur {{brand}}.",
@@ -186,6 +196,7 @@ export default {
   "es-419": {
     invitationSubject: "Invitación a usar {{brand}}",
     signupSubject: "Correo de confirmación",
+    signupTakenSubject: "Ya tienes una cuenta de {{brand}}",
     resetSubject: "Restablecimiento de contraseña de {{brand}}",
     deleteAccountSubject: "Eliminación de la cuenta de {{brand}}",
     newWorkOrderSubject: "Nueva orden de trabajo",
@@ -206,6 +217,10 @@ export default {
     signupHeader: "¡Nos alegra tenerte aquí! Ya puedes empezar a usar tu nueva cuenta.",
     happyToWelcome: "Nos alegra darte la bienvenida. Primero verifica tu cuenta: presiona el botón de abajo.",
     verifyAccount: "Verificar cuenta",
+    signupTakenHeader: "Ya tienes una cuenta",
+    signupTakenMessage:
+      "Alguien intentó crear una cuenta de {{brand}} con esta dirección. Ya tienes una, así que no cambió nada.<br><br>Si fuiste tú, inicia sesión. Si olvidaste tu contraseña, elige una nueva desde la página de inicio de sesión.<br><br>Si no fuiste tú, ignora este mensaje.",
+    signIn: "Iniciar sesión",
     inviteTitle: "Invitación a usar {{brand}}.",
     inviteHeader: "Te invitaron a usar {{brand}}.",
     inviteMessage: "{{inviter}} te invitó a unirte a la compañía {{company}} en {{brand}}.",

@@ -18,7 +18,7 @@ export async function storageProxy(req: Request, res: Response): Promise<void> {
     redirect: "manual",
   });
   res.status(upstream.status);
-  for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
+  for (const name of ["content-type", "content-disposition", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
     const value = upstream.headers.get(name);
     if (value) res.set(name, value);
   }

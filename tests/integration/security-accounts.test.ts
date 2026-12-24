@@ -287,15 +287,13 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect(await ssoAccountsOf(await authUserIdOf(member.id))).toBe(1);
     });
 
-    it("does not count an activation link as proof: a mail scanner can open it", async () => {
+    it("does not count an activation link as proof: the owner may confirm a sign-up they never made", async () => {
       const registered = await openSignUp("proven-mail");
       const authUserId = await authUserIdOf(registered.user.id);
       await expect(linkSso(authUserId)).rejects.toThrow();
 
       const token = await mailLink(registered.user.id, "activate");
-      const activated = await server.client().get(`/auth/activate-account?token=${token}`);
-      expect(activated.status).toBe(302);
-      expect(activated.headers.get("location")).toContain("/account/login");
+      expect((await server.client().post("/auth/activate-account", { token })).status).toBe(200);
 
       await expect(linkSso(authUserId)).rejects.toThrow();
     });
@@ -305,27 +303,23 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
     it("an activation link does not delete the account, and a deletion link does not activate it", async () => {
       const member = await joined("TECHNICIAN", mail("link-cross"));
       const activation = await mailLink(member.id, "activate");
-      const refused = await server.client().get(`/auth/delete-account-confirm?token=${activation}`);
-      expect(refused.headers.get("location")).toContain("/account/register");
+      expect((await server.client().post("/auth/delete-account-confirm", { token: activation })).status).toBe(400);
       expect(await personExists(member.id)).toBe(true);
 
       const registered = await openSignUp("link-cross");
       const deletion = await mailLink(registered.user.id, "delete");
-      const notActivated = await server.client().get(`/auth/activate-account?token=${deletion}`);
-      expect(notActivated.headers.get("location")).toContain("/account/register");
+      expect((await server.client().post("/auth/activate-account", { token: deletion })).status).toBe(400);
       await expect(linkSso(await authUserIdOf(registered.user.id))).rejects.toThrow();
     });
 
     it("each link still does its own action", async () => {
       const registered = await openSignUp("link-own");
       const activation = await mailLink(registered.user.id, "activate");
-      const activated = await server.client().get(`/auth/activate-account?token=${activation}`);
-      expect(activated.headers.get("location")).toContain("/account/login");
+      expect((await server.client().post("/auth/activate-account", { token: activation })).status).toBe(200);
 
       const member = await joined("TECHNICIAN", mail("link-own-delete"));
       const deletion = await mailLink(member.id, "delete");
-      const deleted = await server.client().get(`/auth/delete-account-confirm?token=${deletion}`);
-      expect(deleted.headers.get("location")).toContain("/account/deleted");
+      expect((await server.client().post("/auth/delete-account-confirm", { token: deletion })).status).toBe(200);
       expect(await personExists(member.id)).toBe(false);
     });
   });

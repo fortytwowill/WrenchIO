@@ -15,7 +15,7 @@ import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { claimAccount, credentialHash, mirrorPassword, resetDeletesKeys } from "./credentials.ts";
+import { awaitsConfirmation, claimAccount, credentialHash, mirrorPassword, resetDeletesKeys } from "./credentials.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
 
 const oauthProvider = ssoProviderId();
@@ -31,6 +31,8 @@ if (oauthProvider && (!discoveryUrl || (oauthProvider === "microsoft" && /\/(com
 }
 const trustedProviders = trustedSsoProviders();
 
+/** What Better Auth itself answers. */
+export const WRONG_PASSWORD = { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" };
 const accountKey = (email: unknown): string => String(email ?? "").trim().toLowerCase();
 /** The password hash of each sign-in in progress, as it was before the password was checked. */
 const hashAtStart = new WeakMap<Request, string | undefined>();
@@ -79,6 +81,8 @@ export const auth = betterAuth({
   // A failure Better Auth would show on its own page (a callback without state) goes to the sign-in page.
   onAPIError: { errorURL: new URL("/sign-in?sso=error", config.APP_URL).href },
   database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
+  // The tokens of reset links and provider round trips, readable only by whoever holds the link.
+  verification: { storeIdentifier: "hashed" },
   emailAndPassword: {
     enabled: true,
     // Sign-up goes through /api/auth/signup, which also creates the company records.
@@ -159,7 +163,7 @@ export const auth = betterAuth({
       if (ctx.path === "/sign-in/email") {
         if ((await credentialHash(made.user.id)) !== hashAtStart.get(ctx.request)) {
           await ctx.context.internalAdapter.deleteSession(made.session.token);
-          throw new APIError("UNAUTHORIZED", { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
+          throw new APIError("UNAUTHORIZED", WRONG_PASSWORD);
         }
         await resetLogin(accountKey(ctx.body?.email), clientAddress(ctx.request));
       } else if (oauthProvider && ctx.path.startsWith("/callback/")) {
@@ -217,6 +221,8 @@ export const auth = betterAuth({
             .select({ id: ownUser.id, enabled: ownUser.enabled, active: ownUser.enabledInSubscription })
             .from(ownUser)
             .where(eq(ownUser.authUserId, next.userId));
+          // As for a wrong password: whoever just signed up with an address must not learn it was free.
+          if (person && !person.enabled && (await awaitsConfirmation(person.id))) throw new APIError("UNAUTHORIZED", WRONG_PASSWORD);
           if (!person?.enabled || !person.active) {
             throw new APIError("FORBIDDEN", { code: "ACCOUNT_DISABLED", message: "This account is disabled." });
           }

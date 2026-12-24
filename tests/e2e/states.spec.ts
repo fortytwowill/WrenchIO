@@ -146,6 +146,50 @@ test("an expired session says so, a sign-out does not", async ({ page, context }
   await expect(page.getByText(/session expired/i)).toHaveCount(0);
 });
 
+test("a sign-out the server did not get is repeated, and opens nothing meanwhile", async ({ page, context }, testInfo) => {
+  await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: /menu/i }).last().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  const notice = page.getByText("the server could not be told");
+  await expect(notice).toBeVisible();
+  await looksRight(page, testInfo, "sign-out-pending");
+
+  // The connection is back but the server refuses: coming from the provider's address opens nothing.
+  const signOut = "**/api/auth/sign-out";
+  await page.route(signOut, (r) => r.fulfill({ status: 503, body: "" }));
+  await context.setOffline(false);
+  await page.goto("/sign-in?sso=done");
+  await expect(notice).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeVisible();
+  expect((await page.request.get("/api/auth/me")).status()).toBe(200);
+
+  await page.unroute(signOut);
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toBeVisible();
+  await expect(page.getByText(/session expired/i)).toHaveCount(0);
+  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+});
+
+test("signing in again while a sign-out is pending keeps the new session", async ({ page }) => {
+  const email = await enter(page);
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.route("**/api/auth/sign-out", (r) => r.fulfill({ status: 503, body: "" }));
+  await page.getByRole("button", { name: /menu/i }).last().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page.getByText("the server could not be told")).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.locator('form button[type="submit"]').click();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+  await page.unroute("**/api/auth/sign-out");
+  await page.reload();
+  await expect(page.getByRole("navigation").first()).toBeVisible();
+});
+
 test("a server that cannot be reached is named in plain words", async ({ page }, testInfo) => {
   await enter(page);
   await expect(page.getByRole("navigation").first()).toBeVisible();
@@ -190,4 +234,34 @@ test("the maintenance page stands alone, in three languages", async ({ page, req
   expect(body).not.toMatch(/<script|<link|<img|url\(|https?:\/\/(?!www\.w3\.org)/);
   await page.goto("/maintenance.html");
   await looksRight(page, testInfo, "maintenance");
+});
+
+test("a link from an account e-mail asks before it does anything", async ({ page }, testInfo) => {
+  const sent: string[] = [];
+  let status = 400;
+  await page.route(/\/api\/auth\/(activate-account|delete-account-confirm)$/, (route) => {
+    sent.push(`${route.request().method()} ${route.request().postData()}`);
+    return route.fulfill({ status, json: status === 200 ? { success: true, email: "ada@example.test" } : { message: "This link is invalid or has expired." } });
+  });
+  await page.goto("/confirm-account?action=activate&token=abc");
+  await expect(page.getByRole("heading", { name: "Confirm your account" })).toBeVisible();
+  await looksRight(page, testInfo, "confirm-activate");
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
+  status = 200;
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page).toHaveURL(/\/sign-in\?email=/);
+  await expect(page.getByLabel("Email")).toHaveValue("ada@example.test");
+  expect(sent).toEqual(Array(2).fill('POST {"token":"abc"}'));
+
+  await page.goto("/confirm-account?action=delete&token=def");
+  await expect(page.getByRole("heading", { name: "Delete your account?" })).toBeVisible();
+  await looksRight(page, testInfo, "confirm-delete");
+  expect(sent).toHaveLength(2);
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByRole("heading", { name: "Account deleted" })).toBeVisible();
+
+  await page.goto("/confirm-account?action=other&token=def");
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
 });

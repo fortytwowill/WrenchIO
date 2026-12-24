@@ -49,6 +49,8 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Import and export answer when finished instead of reporting progress over a websocket.
 - CSV import only; `.xlsx` files are not accepted.
 - A password reset e-mail holds a link to choose a password.
+- Links in account e-mails open a page that asks before it activates or deletes the account.
+- Switching to a linked account is a `POST`.
 - A new purchase order always starts as pending. `POST /purchase-orders` also takes its part lines, as
   `partQuantities`.
 - The part lines of an approved purchase order cannot change, and only people who may approve orders can
@@ -58,6 +60,7 @@ before the Java code was removed. The suites needed the Java server, so they wer
   files.
 - A workflow that fails is logged and does not fail the request.
 - A webhook address on a private network is refused.
+- Files other than pictures, PDF, text, sound and video always download instead of opening in the browser.
 - An upload that does not declare its size is refused, as is one with more than 50 files.
 - Microsoft single sign-on needs a tenant of your own; the shared `common` endpoint is refused.
 - Your own password changes only with the current one; `PATCH /users/{id}` no longer sets it.

@@ -27,7 +27,8 @@
 ## Security
 
 Session cookies are HTTP-only and checked against the `Origin` of every write. Uploaded files are
-served with a `sandbox` policy. Webhook addresses must be public. Exported CSV cells cannot start a
+served with a `sandbox` policy; `signedUrl` lets pictures, PDF, text, sound and video open in the browser
+and makes everything else download, also on links that go to storage directly. Webhook addresses must be public. Exported CSV cells cannot start a
 spreadsheet formula. Settings come only from `server/config.ts`.
 
 A route that attaches files also calls `assertAttachable` (a reply carries the file's link). A route

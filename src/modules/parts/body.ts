@@ -29,7 +29,10 @@ export type PartBody = {
   description: string;
   category: Ref | null;
   cost: number;
-  quantity: number;
+  /** Absent when an edit leaves the stock alone. */
+  quantity?: number;
+  /** The stock this edit started from; the server refuses the edit when it has moved since. */
+  expectedQuantity?: number;
   minQuantity: number;
   unit: string;
   nonStock: boolean;
@@ -52,14 +55,15 @@ const refs = (ids: number[]): Ref[] => ids.map((id) => ({ id }));
 
 /**
  * Full body for POST and PATCH. The API's PATCH mapper nulls every omitted
- * field and stores primitives as 0, so the edit form always sends everything.
+ * field and stores primitives as 0, so the edit form always sends everything
+ * but the stock: that goes along only when it was changed from `loaded`.
  */
-export const partBody = (d: PartDraft): PartBody => ({
+export const partBody = (d: PartDraft, loaded?: number): PartBody => ({
   name: d.name,
   description: d.description,
   category: d.category === null ? null : { id: d.category },
   cost: d.cost,
-  quantity: d.quantity,
+  ...(loaded === undefined ? { quantity: d.quantity } : d.quantity === loaded ? {} : { quantity: d.quantity, expectedQuantity: loaded }),
   minQuantity: d.minQuantity,
   unit: d.unit,
   nonStock: d.nonStock,
