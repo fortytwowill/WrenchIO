@@ -149,6 +149,8 @@ try {
     written(file);
   };
   await icon(192, join(publicDir, "icon-192.png"));
+  // Repo tools such as Orca only detect .png/.webp icons.
+  await icon(192, join(publicDir, "favicon.png"));
   await icon(512, join(publicDir, "icon-512.png"));
   await icon(512, join(publicDir, "maskable-512.png"), { background: NAVY, scale: 0.8 });
   await icon(180, join(publicDir, "apple-touch-icon.png"), { background: NAVY });
