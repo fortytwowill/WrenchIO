@@ -8,7 +8,7 @@ import { PermissionEntity, RoleCode, RoleType } from "../lib/enums.ts";
 import { conflict, forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
-import { findRoles, PERMISSION_KINDS, type PermissionLists, roleDtos, writePermissions } from "../services/roles.ts";
+import { assertRoleWithinReach, findRoles, PERMISSION_KINDS, type PermissionLists, roleDtos, writePermissions } from "../services/roles.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
@@ -86,11 +86,12 @@ router.post("/roles", requireClient, async (req, res) => {
   res.json((await roleDtos([made]))[0]);
 });
 
-/** A role of the actor's company; the shared ones cannot be changed. */
+/** A role of the actor's company that can do no more than theirs; the shared ones cannot be changed. */
 async function ownRole(id: number) {
   const [found] = await db.select().from(role).where(eq(role.id, id));
   if (!found) throw notFound("accounts.roleNotFound");
   if (found.companySettingsId !== actor().companySettings.id) throw forbidden();
+  await assertRoleWithinReach(found.id);
   return found;
 }
 

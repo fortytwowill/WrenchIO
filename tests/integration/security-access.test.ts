@@ -207,4 +207,21 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await listed(hook.id)).toBe(`••••${next.slice(-4)}`);
     });
   });
+
+  describe("custom roles", () => {
+    it("are changed and deleted only by someone who holds everything the role grants", async () => {
+      const manager = await custom("rolemanager", { viewPermissions: ["SETTINGS", "ASSETS"] });
+      const strong = (await made(admin, "POST", "/roles", { name: "strong", viewPermissions: ["ASSETS"], editOtherPermissions: ["ASSETS"] })).id;
+      const weak = (await made(admin, "POST", "/roles", { name: "weak", viewPermissions: ["ASSETS"] })).id;
+
+      expect(await status(manager.client, "PATCH", `/roles/${strong}`, { name: "emptied" })).toBe(403);
+      expect(await status(manager.client, "DELETE", `/roles/${strong}`)).toBe(403);
+      expect(await made(admin, "GET", `/roles/${strong}`)).toMatchObject({ name: "strong", editOtherPermissions: ["ASSETS"] });
+
+      expect((await made(manager.client, "PATCH", `/roles/${weak}`, { name: "renamed", viewPermissions: ["ASSETS"] })).name).toBe("renamed");
+      expect(await status(manager.client, "DELETE", `/roles/${weak}`)).toBe(200);
+      expect(await status(other, "DELETE", `/roles/${strong}`)).toBe(403);
+      expect(await status(admin, "DELETE", `/roles/${strong}`)).toBe(200);
+    });
+  });
 });

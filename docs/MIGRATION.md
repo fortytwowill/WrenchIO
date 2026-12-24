@@ -58,7 +58,8 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Microsoft single sign-on needs a tenant of your own; the shared `common` endpoint is refused.
 - Your own password changes only with the current one; `PATCH /users/{id}` no longer sets it.
 - `ALLOWED_ORGANIZATION_ADMINS` also applies to single sign-on.
-- Nobody can invite into, change, disable or set the password of a role that can do more than theirs.
+- Nobody can invite into, change, disable or set the password of a role that can do more than theirs, nor
+  edit or delete such a custom role.
 - Attaching an existing file, to any record or as the company logo, needs the right to see it, unless you
   uploaded it. Files already on a record stay when someone else edits it. A duplicate made without that
   right starts without the files.
