@@ -292,5 +292,29 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         expect(await status(other, "GET", path), path).toBe(403);
       }
     });
+
+    it("show only the sub-locations the person may view", async () => {
+      const some = await custom("ownlocations", { viewPermissions: ["LOCATIONS"] });
+      const team = (await made(admin, "POST", "/teams", { name: "location team", users: [ref(some.id)] })).id;
+      const place = async (more: object = {}) => (await made(admin, "POST", "/locations", { name: "place", ...more })).id as number;
+      const root = await place();
+      const shownRoot = await place({ workers: [ref(some.id)] });
+      const hidden = await place({ parentLocation: ref(root) });
+      const visible = [await place({ parentLocation: ref(root), workers: [ref(some.id)] }), await place({ parentLocation: ref(root), teams: [ref(team)] })];
+
+      expect(await status(some.client, "GET", `/locations/${hidden}`)).toBe(403);
+      for (const at of ["", "/paginated"]) {
+        const list = async (client: Client, id: number) => {
+          const reply = await made(client, "GET", `/locations/children/${id}${at}${at && "?size=100"}`);
+          return idsOf(at ? reply.content : reply);
+        };
+        expect((await list(some.client, root)).sort()).toEqual([...visible].sort());
+        expect((await list(admin, root)).sort()).toEqual([hidden, ...visible].sort());
+        const roots = await list(some.client, 0);
+        expect(roots).toContain(shownRoot);
+        expect(roots).not.toContain(root);
+        expect(await status(other, "GET", `/locations/children/${root}${at}`)).toBe(403);
+      }
+    });
   });
 });

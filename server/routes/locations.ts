@@ -21,6 +21,7 @@ import {
   locationShows,
   locationViewable,
   patchLocation,
+  visibleLocations,
 } from "../services/locations.ts";
 import { pageable } from "../services/pageable.ts";
 import { portalCompany } from "../services/public-mini.ts";
@@ -63,10 +64,10 @@ router.post("/locations/search", async (req, res) => {
 
 /** Roots when `id` is 0, else the children of a location the actor can reach. */
 async function childrenScope(id: number): Promise<SQL> {
-  if (!can("view", "LOCATIONS")) throw forbidden();
-  if (id === 0) return and(inCompany(location), isNull(location.parentLocationId))!;
+  const visible = visibleLocations();
+  if (id === 0) return and(inCompany(location), isNull(location.parentLocationId), visible)!;
   const parent = await findOwned(location, id);
-  return and(eq(location.parentLocationId, id), eq(location.companyId, parent.companyId))!;
+  return and(eq(location.parentLocationId, id), eq(location.companyId, parent.companyId), visible)!;
 }
 
 router.get("/locations/children/:id/paginated", async (req, res) => {

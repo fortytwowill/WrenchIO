@@ -1,5 +1,5 @@
 /** Locations: show DTOs, access rule and writes (Java LocationService + LocationMapper). */
-import { asc, eq, inArray, type SQL } from "drizzle-orm";
+import { asc, eq, inArray, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   customer,
@@ -13,6 +13,7 @@ import {
   tLocationUserAssociations,
   tLocationVendorAssociations,
   team,
+  tTeamUserAssociations,
   vendor,
   type Tx,
 } from "../db/index.ts";
@@ -102,6 +103,21 @@ export async function locationViewable(row: LocationRow): Promise<boolean> {
   if (!can("view", "LOCATIONS")) return false;
   if (can("viewOther", "LOCATIONS") || row.createdBy === actor().id) return true;
   return (await locationUserIds(row.id)).includes(actor().id);
+}
+
+/** `locationViewable` for lists: own, worker, or a member of a team on it. */
+export function visibleLocations(): SQL | undefined {
+  if (!can("view", "LOCATIONS")) throw forbidden();
+  if (can("viewOther", "LOCATIONS")) return undefined;
+  const me = actor().id;
+  const { idLocation: worked, idUser } = tLocationUserAssociations;
+  const { idLocation: teamed, idTeam } = tLocationTeamAssociations;
+  const myTeams = db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me));
+  return or(
+    eq(location.createdBy, me),
+    inArray(location.id, db.select({ id: worked }).from(tLocationUserAssociations).where(eq(idUser, me))),
+    inArray(location.id, db.select({ id: teamed }).from(tLocationTeamAssociations).where(inArray(idTeam, myTeams))),
+  );
 }
 
 export async function locationEditable(row: LocationRow): Promise<boolean> {
