@@ -257,4 +257,19 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(limited.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).toBe(200);
     });
   });
+
+  describe("lists on another record's page", () => {
+    it("show an asset's meters only to those who may view them", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "metered" })).id;
+      const hidden = (await made(admin, "POST", "/meters", { name: "hidden", updateFrequency: 1, asset: ref(asset) })).id;
+      const assigned = (await made(admin, "POST", "/meters", { name: "assigned", updateFrequency: 1, asset: ref(asset), users: [ref(tech.id)] })).id;
+      const blind = await custom("nometers", { viewPermissions: ["ASSETS"], viewOtherPermissions: ["ASSETS"] });
+
+      expect(await status(tech.client, "GET", `/meters/${hidden}`)).toBe(403);
+      expect(idsOf(await made(tech.client, "GET", `/meters/asset/${asset}`))).toEqual([assigned]);
+      expect(idsOf(await made(admin, "GET", `/meters/asset/${asset}`))).toEqual([hidden, assigned]);
+      expect(await status(blind.client, "GET", `/meters/asset/${asset}`)).toBe(403);
+      expect(await status(other, "GET", `/meters/asset/${asset}`)).toBe(403);
+    });
+  });
 });

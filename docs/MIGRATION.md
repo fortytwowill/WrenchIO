@@ -76,6 +76,7 @@ refused:
 
 - Search and record pages list only the work orders, preventive maintenances, vendors, customers, people
   and teams the person may open.
+- The meters on an asset are only those the person may view.
 - Meter readings, comments, floor plans, task files and report e-mails need the matching edit or create
   right.
 - Only people who may edit others set an hourly rate.

@@ -41,17 +41,18 @@ const fields: SearchFields = {
   users,
 };
 
+/** The rule of `meterViewable` for lists: a client without "view other" sees what they created or are assigned to. */
+function visibleMeters(): SQL | undefined {
+  const who = actor();
+  if (who.role.type !== "ROLE_CLIENT") return undefined;
+  if (!can("view", "METERS")) throw forbidden();
+  if (can("viewOther", "METERS")) return undefined;
+  return or(eq(meter.createdBy, who.id), users.exists(eq(users.column, who.id)));
+}
+
 router.post("/meters/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
-  const who = actor();
-  let scope: SQL = inCompany(meter);
-  if (who.role.type === "ROLE_CLIENT") {
-    if (!can("view", "METERS")) throw forbidden();
-    if (!can("viewOther", "METERS")) {
-      scope = and(scope, or(eq(meter.createdBy, who.id), users.exists(eq(users.column, who.id))))!;
-    }
-  }
-  const found = await searchPage(meter, fields, criteria, scope);
+  const found = await searchPage(meter, fields, criteria, and(inCompany(meter), visibleMeters())!);
   const rows = found.content.length ? await db.select().from(meter).where(inArray(meter.id, found.content)) : [];
   const byId = new Map(rows.map((r) => [r.id, r]));
   res.json({ ...found, content: await meterShows(found.content.map((id) => byId.get(id)!)) });
@@ -67,7 +68,7 @@ router.get("/meters/asset/:id", async (req, res) => {
   const rows = await db
     .select()
     .from(meter)
-    .where(and(eq(meter.assetId, owner.id), eq(meter.companyId, owner.companyId)))
+    .where(and(eq(meter.assetId, owner.id), eq(meter.companyId, owner.companyId), visibleMeters()))
     .orderBy(asc(meter.id));
   res.json(await meterShows(rows));
 });

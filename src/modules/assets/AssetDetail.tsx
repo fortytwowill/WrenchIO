@@ -41,10 +41,11 @@ export default function AssetDetail() {
   const [duplicating, setDuplicating] = useState(false);
 
   const allowed = canView(P);
+  const seesMeters = canView(PermissionEntity.METERS);
   const asset = useGet<AssetShowDTO>(`assets/${assetId}`, allowed);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/asset/${assetId}`, allowed);
   const subAssets = useGet<AssetShowDTO[]>(`assets/children/${assetId}`, allowed);
-  const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed);
+  const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed && seesMeters);
   const save = useSave<AssetBody, AssetShowDTO>("assets");
   const remove = useRemove("assets");
 
@@ -125,7 +126,7 @@ export default function AssetDetail() {
           <Tabs.Tab value="workOrders">{t("tabs.workOrders")}</Tabs.Tab>
           <Tabs.Tab value="subAssets">{t("tabs.subAssets")}</Tabs.Tab>
           <Tabs.Tab value="downtime">{t("tabs.downtime")}</Tabs.Tab>
-          <Tabs.Tab value="meters">{t("tabs.meters")}</Tabs.Tab>
+          {seesMeters && <Tabs.Tab value="meters">{t("tabs.meters")}</Tabs.Tab>}
           <Tabs.Tab value="parts">{t("tabs.parts")}</Tabs.Tab>
           <Tabs.Tab value="analytics">{t("tabs.analytics")}</Tabs.Tab>
         </Tabs.List>
