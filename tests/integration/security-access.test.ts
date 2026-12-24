@@ -484,5 +484,51 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await create(tech.client, assigned)).toBe(200);
       expect(await create(admin, hidden)).toBe(200);
     });
+
+    it("set an asset's status only for someone who may edit the asset, and keep its downtime in step", async () => {
+      const asset = async (more: object = {}) => (await made(admin, "POST", "/assets", { name: "status", ...more })).id as number;
+      const state = async (id: number) => ({
+        status: (await made(admin, "GET", `/assets/${id}`)).status,
+        running: (await made<any[]>(admin, "GET", `/asset-downtimes/asset/${id}`)).filter((d) => d.duration === 0).length,
+      });
+      const report = (client: Client, id: number, assetStatus?: string) =>
+        status(client, "POST", "/work-orders", { title: "status", asset: ref(id), assetStatus });
+      const hidden = await asset();
+      const assigned = await asset({ assignedTo: [ref(tech.id)] });
+      const foreign = (await made(other, "POST", "/assets", { name: "foreign" })).id;
+
+      expect(await report(tech.client, hidden, "DOWN")).toBe(403);
+      expect(await report(tech.client, foreign, "DOWN")).toBe(400);
+      expect(await state(hidden)).toEqual({ status: "OPERATIONAL", running: 0 });
+      expect(await report(tech.client, hidden)).toBe(200);
+
+      expect(await report(tech.client, assigned, "DOWN")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "DOWN", running: 1 });
+      expect(await report(tech.client, assigned, "EMERGENCY_SHUTDOWN")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "EMERGENCY_SHUTDOWN", running: 1 });
+      // A downtime of under a second would still read as running.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      expect(await report(admin, assigned, "INSPECTION_SCHEDULED")).toBe(200);
+      expect(await state(assigned)).toEqual({ status: "INSPECTION_SCHEDULED", running: 0 });
+    });
+
+    it("made by approving a request follow the same rule for the asset", async () => {
+      const decider = await custom("approver", {
+        viewPermissions: ["SETTINGS", "REQUESTS"],
+        viewOtherPermissions: ["REQUESTS"],
+        editOtherPermissions: ["REQUESTS"],
+        createPermissions: ["WORK_ORDERS"],
+      });
+      const asset = (await made(admin, "POST", "/assets", { name: "requested" })).id;
+      const request = async () => (await made(requester.client, "POST", "/requests", { title: "broken", asset: ref(asset) })).id as number;
+      const first = await request();
+      expect(await status(decider.client, "PATCH", `/requests/${first}/approve`, { assetStatus: "DOWN" })).toBe(403);
+      expect((await made(admin, "GET", `/requests/${first}`)).workOrder).toBeNull();
+      expect(await status(decider.client, "PATCH", `/requests/${first}/approve`, {})).toBe(200);
+      expect((await made(admin, "GET", `/assets/${asset}`)).status).toBe("OPERATIONAL");
+      await made(admin, "PATCH", `/requests/${await request()}/approve`, { assetStatus: "DOWN" });
+      expect((await made(admin, "GET", `/assets/${asset}`)).status).toBe("DOWN");
+      expect(await made(admin, "GET", `/asset-downtimes/asset/${asset}`)).toHaveLength(1);
+    });
   });
 });

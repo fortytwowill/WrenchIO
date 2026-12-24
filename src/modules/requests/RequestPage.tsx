@@ -143,7 +143,7 @@ export default function RequestPage() {
       {editing && <RequestForm request={r} onClose={() => setEditing(false)} />}
       {approving && (
         <ApproveDialog
-          request={r}
+          setsStatus={!!r.asset && canEditOther(PermissionEntity.ASSETS)}
           onClose={() => setApproving(false)}
           onApprove={async (assetStatus) => {
             const workOrder = await approve.mutateAsync(assetStatus);
@@ -164,11 +164,12 @@ export default function RequestPage() {
 }
 
 function ApproveDialog({
-  request,
+  setsStatus,
   onClose,
   onApprove,
 }: {
-  request: Request;
+  /** The request names an asset this person may edit. */
+  setsStatus: boolean;
   onClose: () => void;
   onApprove: (assetStatus: AssetStatus | null) => Promise<unknown>;
 }) {
@@ -180,9 +181,9 @@ function ApproveDialog({
       onClose={onClose}
       title={t("dialogs.approveTitle")}
       submitLabel={t("actions.approve")}
-      onSubmit={() => onApprove(request.asset ? status : null)}
+      onSubmit={() => onApprove(setsStatus ? status : null)}
     >
-      {request.asset ? (
+      {setsStatus ? (
         <Select
           label={t("dialogs.assetStatus")}
           allowDeselect={false}

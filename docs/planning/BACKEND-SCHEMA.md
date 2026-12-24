@@ -905,6 +905,7 @@ whatever its other letters say.
 | API keys | V on settings, and only one's own keys |
 | Change or delete a custom role | V on settings, for a role that can do no more than theirs |
 | Create a work order for a preventive maintenance | C on work orders, and may view the preventive maintenance |
+| Set an asset's status with a new work order or a request's approval | Edit rights on the asset |
 | Workload | O on work orders and E on people; scheduling also needs edit rights on the work order |
 | CSV import | C on the record type; changing an existing record needs edit rights on it |
 | CSV export | O on the record type; time and costs also needs V and O on people |

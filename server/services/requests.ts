@@ -28,6 +28,8 @@ import type { FilterField, SearchFields } from "../lib/search.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { applyRequestWorkflows, runWorkflows } from "../lib/workflows.ts";
+import { changeStatusIn, type Effect } from "./asset-status.ts";
+import { assertCanEditAsset, runEffects } from "./assets.ts";
 import { customFieldValuesByOwner, type CustomFieldValueInput, setCustomFieldValues } from "./custom-fields.ts";
 import { workers } from "./planning-base.ts";
 import { grouped, miniOf, workOrderBaseShows } from "./work-order-dto.ts";
@@ -281,6 +283,7 @@ async function lockRequest(tx: Tx, id: number): Promise<RequestRow> {
  */
 export async function approveRequest(id: number, assetStatus: AssetStatus | null, fromWorkflow: boolean): Promise<number> {
   const who = actor();
+  const effects: Effect[] = [];
   const outcome = await db.transaction(async (tx) => {
     let row = await lockRequest(tx, id);
     if (row.workOrderId !== null) {
@@ -292,6 +295,11 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
       await applyRequestWorkflows("REQUEST_APPROVED", row.companyId, id, tx);
       row = await lockRequest(tx, id);
       if (row.workOrderId !== null) return { workOrderId: row.workOrderId, created: null };
+    }
+
+    if (!fromWorkflow && row.assetId !== null && assetStatus !== null) {
+      await assertCanEditAsset(row.assetId);
+      await changeStatusIn(tx, row.assetId, assetStatus, effects);
     }
 
     const assigned = (await assignedByRequest([id], tx)).get(id) ?? [];
@@ -319,7 +327,7 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
       parentRequestId: id,
       tx,
     });
-    if (row.assetId !== null && assetStatus !== null) {
+    if (fromWorkflow && row.assetId !== null && assetStatus !== null) {
       await tx.update(asset).set({ status: AssetStatus.indexOf(assetStatus) }).where(and(eq(asset.id, row.assetId), eq(asset.companyId, row.companyId)));
     }
     return { workOrderId, created: row };
@@ -327,6 +335,7 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
   const { created: row, workOrderId } = outcome;
   if (!row) return workOrderId;
 
+  await runEffects(effects);
   await afterWorkOrderCreated(workOrderId);
   await emitWebhook(
     row.companyId,

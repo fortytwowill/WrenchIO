@@ -110,7 +110,7 @@ What completing can require (`server/services/work-order-status.ts`):
 ## Other paths
 
 - **Request to work order.** Someone files a request. An administrator or limited administrator approves
-  it, choosing an asset status if it names an asset, and lands on the new work order. Rejecting needs a reason.
+  it, choosing an asset status if it names an asset they may edit, and lands on the new work order. Rejecting needs a reason.
 - **Request portal.** The visitor fills in the fields the portal shows and sends. They see a thank-you message
   and no link to the request. If the contact is an e-mail address, status changes are mailed to it.
 - **Preventive maintenance.** A job runs every minute and creates each due work order once. A reminder goes

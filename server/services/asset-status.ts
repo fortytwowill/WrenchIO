@@ -13,6 +13,7 @@ export type Effect =
   | { kind: "notice"; asset: AssetRow; key: "asset_down" | "asset_operational" };
 
 export const statusOf = (value: number | null): AssetStatus => AssetStatus[value ?? 0]!;
+export const isReallyDown = (status: AssetStatus): boolean => status === "DOWN" || status === "EMERGENCY_SHUTDOWN";
 
 async function setStatus(tx: Tx, row: AssetRow, status: AssetStatus, effects: Effect[]): Promise<AssetRow> {
   const [updated] = await tx
@@ -43,7 +44,7 @@ export async function triggerDownTimeIn(tx: Tx, id: number, status: AssetStatus,
     const parent = await findOwned(asset, parentId, tx);
     await openDowntime(tx, parent, now);
     const current = statusOf(parent.status);
-    if (current !== "DOWN" && current !== "EMERGENCY_SHUTDOWN") await setStatus(tx, parent, status, effects);
+    if (!isReallyDown(current)) await setStatus(tx, parent, status, effects);
     parentId = parent.parentAssetId;
   }
   const updated = await setStatus(tx, row, status, effects);
@@ -77,4 +78,13 @@ export async function stopDownTimeIn(tx: Tx, id: number, effects: Effect[]): Pro
     level = children.map((c) => c.id);
   }
   effects.push({ kind: "notice", asset: row, key: "asset_operational" });
+}
+
+/** Gives an asset a status, opening or closing its downtime when that changes whether it is down. */
+export async function changeStatusIn(tx: Tx, id: number, status: AssetStatus, effects: Effect[]): Promise<void> {
+  const wasDown = isReallyDown(statusOf((await findOwned(asset, id, tx)).status));
+  if (!wasDown && isReallyDown(status)) return triggerDownTimeIn(tx, id, status, effects);
+  if (wasDown && !isReallyDown(status)) await stopDownTimeIn(tx, id, effects);
+  const current = await findOwned(asset, id, tx);
+  if (statusOf(current.status) !== status) await setStatus(tx, current, status, effects);
 }

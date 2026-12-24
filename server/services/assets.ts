@@ -33,7 +33,7 @@ import { nextCustomId } from "../lib/sequence.ts";
 import { assertAttachable, assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { zBool, zCustomValues, zDate, zLong, zNumber, zRef, zRefs, zShort } from "./asset-schemas.ts";
-import { statusOf, stopDownTimeIn, triggerDownTimeIn, type Effect } from "./asset-status.ts";
+import { isReallyDown, statusOf, stopDownTimeIn, triggerDownTimeIn, type Effect } from "./asset-status.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
 import { linked, pick, setLinks, teamMinis, teamUsers, userMinis, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
@@ -169,6 +169,11 @@ export async function canViewAsset(row: AssetRow): Promise<boolean> {
 
 export async function canEditAsset(row: AssetRow): Promise<boolean> {
   return can("editOther", "ASSETS") || row.createdBy === actor().id || isAssigned(row);
+}
+
+/** For a status given along with another record, such as a new work order. */
+export async function assertCanEditAsset(id: number): Promise<void> {
+  if (!(await canEditAsset(await findOwned(asset, id)))) throw forbidden();
 }
 
 export async function viewableAsset(id: number): Promise<AssetRow> {
@@ -396,8 +401,6 @@ export async function patchAsset(id: number, input: AssetInput) {
   await notifyAssigned(usersAfter.filter((u) => !usersBefore.includes(u)), row);
   return assetShow(row);
 }
-
-export const isReallyDown = (status: AssetStatus): boolean => status === "DOWN" || status === "EMERGENCY_SHUTDOWN";
 
 /** Webhooks and notices collected during a downtime change; run after the commit. */
 export async function runEffects(effects: Effect[]): Promise<void> {

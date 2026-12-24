@@ -88,6 +88,8 @@ refused:
   the cost made from it, only to those who may view that person; the time and cost export needs the right
   to view everyone.
 - A new work order names a preventive maintenance only if its author may view it.
+- Setting an asset's status with a new work order, or while approving a request, needs edit rights on the
+  asset. It now opens or ends the asset's downtime and sends the usual notices.
 - Approving or rejecting a request needs the right to edit other people's requests, and approving also the
   right to create work orders.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
