@@ -225,6 +225,7 @@ test("an asset with history is refused deletion, then archived and brought back"
     expect(made.status(), await made.text()).toBe(200);
     return (await made.json()) as { id: number };
   };
+  await post("/assets", { name: "Press" });
   const asset = await post("/assets", { name: "Old lathe", model: "L-20", serialNumber: "SN-4411" });
   const meter = await post("/meters", { name: "Spindle hours", updateFrequency: 7, asset: { id: asset.id } });
   await post("/readings", { value: 12, meter: { id: meter.id } });
@@ -243,15 +244,17 @@ test("an asset with history is refused deletion, then archived and brought back"
   // Everything else on the asset is kept.
   await expect(main.getByText("SN-4411")).toBeVisible();
 
-  await page.goto("/assets?q=Old%20lathe");
-  await expect(page.getByLabel("Show archived")).toBeVisible();
+  // Moving inside the app, as people do: a full load right after a change can start from the saved copy.
+  const assets = page.getByRole("navigation").getByRole("link", { name: "Assets", exact: true }).first();
+  await assets.click();
+  await expect(main.getByText("Press", { exact: true })).toBeVisible();
   await expect(main.getByText("Old lathe")).toHaveCount(0);
-  await page.goto("/assets?q=Old%20lathe&archived=1");
+  await page.getByLabel("Show archived").click();
   await main.getByText("Old lathe").first().click();
 
   await main.getByRole("button", { name: "Unarchive" }).click();
   await expect(main.getByRole("button", { name: "Archive", exact: true })).toBeVisible();
-  await page.goto("/assets?q=Old%20lathe");
+  await assets.click();
   await expect(main.getByText("Old lathe").first()).toBeVisible();
 });
 
