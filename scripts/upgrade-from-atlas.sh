@@ -5,6 +5,8 @@
 #   find them with: kiri volume ls      (usually atlas-cmms_postgres_data atlas-cmms_minio_data)
 # Settings: OLD_DB_USER (default: POSTGRES_USER), OLD_DB_NAME (default: atlas).
 set -euo pipefail
+# The copy holds password hashes and every company's records: only this account may read it.
+umask 077
 cd "$(dirname "$0")/.."
 old_db="${1:?old PostgreSQL volume}"
 old_files="${2:?old MinIO volume}"
