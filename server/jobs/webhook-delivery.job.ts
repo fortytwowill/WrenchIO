@@ -2,6 +2,7 @@
 import { createHmac } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, webhookEndpoint } from "../db/index.ts";
+import { open } from "../lib/secret-seal.ts";
 import { type Delivery, postToTarget, resolveWebhookTarget } from "../lib/webhooks.ts";
 import type { Job } from "./queue.ts";
 
@@ -14,7 +15,7 @@ async function deliver({ endpointId, event, deliveryId, body }: Delivery): Promi
     target,
     {
       "content-type": "application/json",
-      "x-webhook-signature": createHmac("sha256", endpoint.secret).update(body).digest("hex"),
+      "x-webhook-signature": createHmac("sha256", open(endpoint.secret)).update(body).digest("hex"),
       "x-webhook-timestamp": String(Date.now()),
       "x-webhook-id": deliveryId,
       "x-webhook-event": event,

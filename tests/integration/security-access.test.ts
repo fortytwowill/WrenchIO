@@ -190,7 +190,12 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   describe("webhook secrets", () => {
     it("are shown in full when made or replaced, and masked after that", async () => {
       const body = { url: "http://93.184.216.34/hook", event: "NEW_WORK_ORDER" };
-      const stored = async (id: number) => (await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id)))[0]!.secret;
+      const { isSealed, open } = await import("../../server/lib/secret-seal.ts");
+      const stored = async (id: number) => {
+        const [row] = await data.db.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, id));
+        expect(isSealed(row!.secret)).toBe(true);
+        return open(row!.secret);
+      };
       const listed = async (id: number) => (await made<any[]>(admin, "GET", "/webhook-endpoints")).find((h) => h.id === id).secret as string;
 
       const hook = await made(admin, "POST", "/webhook-endpoints", body);
