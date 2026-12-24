@@ -14,6 +14,7 @@ This file owns the screens and what happens in them. Routes come from the `Modul
 | The installed app | `/` |
 | An invitation link | `/account/register?…`, forwarded to `/sign-up` with e-mail, role and token |
 | A password reset e-mail | `/reset-password?token=…` |
+| An activation or account deletion e-mail | `/confirm-account?action=…&token=…`, which asks first |
 | A single sign-on provider | `/sign-in?sso=done` or `/sign-in?sso=error` |
 | An asset's QR label | `/assets/:id` |
 | A request portal link or QR code | `/request-portal/:uuid` |
@@ -32,6 +33,7 @@ for that record type.
 | `/sign-up` | Sign up | Create a company, or join one by invitation | Anyone; see [First-time setup](#first-time-setup) |
 | `/recover-password` | Forgotten password | Ask for a reset link | Anyone |
 | `/reset-password` | New password | Set a password from the link | Holder of the link |
+| `/confirm-account` | Confirm account, or delete it | Asks before an e-mailed link takes effect | Holder of the link |
 | `/account/deleted` | Account deleted | Confirms a deletion | Anyone |
 | `/request-portal/:uuid` | Request portal | File a request | Anyone with the link |
 | `/app/*`, `/account/*` | None | Forward old addresses | Anyone |
@@ -123,7 +125,8 @@ What completing can require (`server/services/work-order-status.ts`):
 - **Import.** Choose a CSV file, match columns, review, import; row errors are listed.
 - **Invitation.** Choose a role and addresses. The links are mailed, or shown to copy when mail is off.
 - **Switch company.** A super account switches from My account, Sessions. Saved offline data is cleared first.
-- **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, confirms it. For a
+- **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, opens a page
+  that asks once more. For a
   company owner it deletes the whole company.
 
 ## What each click does

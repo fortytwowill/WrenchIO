@@ -610,7 +610,7 @@ describe.skipIf(!TEST_DATABASE_URL)("another company", () => {
 
   it("cannot change, link or delete anything of A", async () => {
     const before = await snapshot();
-    const calls = foreignAttempts([...writes, ...removals, ["GET", (o) => `/auth/switch-account?id=${o.tech}`]]);
+    const calls = foreignAttempts([...writes, ...removals, ["POST", (o) => `/auth/switch-account?id=${o.tech}`]]);
     const { leaks, accepted, crashes } = await attack(calls);
     const changed = difference(before, await snapshot());
     expect({ leaks, crashes, accepted, changed }).toEqual({ leaks: [], crashes: [], accepted: [], changed: [] });
@@ -765,6 +765,8 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
       ["POST", "/auth/signin-ldap"],
       ["GET", "/auth/activate-account?token=x"],
       ["GET", "/auth/delete-account-confirm?token=x"],
+      ["POST", "/auth/activate-account"],
+      ["POST", "/auth/delete-account-confirm"],
       ["GET", "/auth/resetpwd?email=nobody@example.test"],
       ["POST", "/auth/resetpwd"],
       ["GET", `/request-portals/public/${a.ids.portalUuid}`],

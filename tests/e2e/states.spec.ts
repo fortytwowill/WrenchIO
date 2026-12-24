@@ -191,3 +191,33 @@ test("the maintenance page stands alone, in three languages", async ({ page, req
   await page.goto("/maintenance.html");
   await looksRight(page, testInfo, "maintenance");
 });
+
+test("a link from an account e-mail asks before it does anything", async ({ page }, testInfo) => {
+  const sent: string[] = [];
+  let status = 400;
+  await page.route(/\/api\/auth\/(activate-account|delete-account-confirm)$/, (route) => {
+    sent.push(`${route.request().method()} ${route.request().postData()}`);
+    return route.fulfill({ status, json: status === 200 ? { success: true, email: "ada@example.test" } : { message: "This link is invalid or has expired." } });
+  });
+  await page.goto("/confirm-account?action=activate&token=abc");
+  await expect(page.getByRole("heading", { name: "Confirm your account" })).toBeVisible();
+  await looksRight(page, testInfo, "confirm-activate");
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
+  status = 200;
+  await page.getByRole("button", { name: "Confirm account" }).click();
+  await expect(page).toHaveURL(/\/sign-in\?email=/);
+  await expect(page.getByLabel("Email")).toHaveValue("ada@example.test");
+  expect(sent).toEqual(Array(2).fill('POST {"token":"abc"}'));
+
+  await page.goto("/confirm-account?action=delete&token=def");
+  await expect(page.getByRole("heading", { name: "Delete your account?" })).toBeVisible();
+  await looksRight(page, testInfo, "confirm-delete");
+  expect(sent).toHaveLength(2);
+  await page.getByRole("button", { name: "Delete account" }).click();
+  await expect(page.getByRole("heading", { name: "Account deleted" })).toBeVisible();
+
+  await page.goto("/confirm-account?action=other&token=def");
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
+});

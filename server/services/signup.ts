@@ -217,12 +217,16 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       to: [email],
       subjectKey: "email.signupSubject",
       template: "signup",
-      params: { verifyTokenLink: `${appUrl}/api/auth/activate-account?token=${mailToken}` },
+      params: { verifyTokenLink: confirmLink("activate", mailToken) },
       locale,
     });
   }
   return made;
 }
+
+/** The page an account e-mail leads to. It asks before it does what the link is for. */
+export const confirmLink = (action: MailLinkKind, token: string): string =>
+  `${appUrl}/confirm-account?action=${action}&token=${encodeURIComponent(token)}`;
 
 /** Links in account e-mails work for 20 minutes, and only for the action they were sent for. Only the hash is kept. */
 export async function saveMailToken(token: string, userId: number, kind: MailLinkKind, tx: Tx | typeof db = db): Promise<void> {

@@ -18,9 +18,9 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
-import { deleteAccount, findByEmail, mailTokenOwner } from "../services/accounts.ts";
+import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
-import { appUrl, saveMailToken, signUp } from "../services/signup.ts";
+import { appUrl, confirmLink, saveMailToken, signUp } from "../services/signup.ts";
 import { userDtoById } from "../services/users.ts";
 
 export const publicRouter = Router();
@@ -95,26 +95,36 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, async (req, res) => {
   res.json(ok());
 });
 
-const linkToken = (req: Request) => (typeof req.query.token === "string" ? req.query.token : "");
+/** Opening a link changes nothing: mail scanners and browsers open them by themselves. The page asks, then POSTs. */
+const askFirst = (action: MailLinkKind) => (req: Request, res: Response) => {
+  res.redirect(302, confirmLink(action, typeof req.query.token === "string" ? req.query.token : ""));
+};
+const linkBody = z.object({ token: z.string().min(1).max(255) });
 
-publicRouter.get("/auth/activate-account", limitAnonymous, async (req, res) => {
-  const person = await mailTokenOwner(linkToken(req), "activate");
-  if (!person) return res.redirect(302, `${appUrl}/account/register`);
+async function linkOwner(req: Request, kind: MailLinkKind) {
+  const person = await mailTokenOwner(body(req, linkBody).token, kind);
+  if (!person) throw badRequest("accounts.invalidLink");
+  return person;
+}
+
+publicRouter.get("/auth/activate-account", limitAnonymous, askFirst("activate"));
+publicRouter.post("/auth/activate-account", limitAnonymous, async (req, res) => {
+  const person = await linkOwner(req, "activate");
   await db.transaction(async (tx) => {
-    // Opening the link does not prove the address: a mail scanner, or an owner who never signed up, can
-    // open it while someone else knows the password. Only a password reset proves it.
+    // Using the link does not prove the address: its owner may confirm a sign-up they never made, while
+    // someone else knows the password. Only a password reset proves it.
     await tx.update(ownUser).set({ enabled: true, enabledInSubscription: true }).where(eq(ownUser.id, person.id));
     await tx.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   });
-  res.redirect(302, `${appUrl}/account/login?email=${encodeURIComponent(person.email)}`);
+  res.json({ ...ok(), email: person.email });
 });
 
-publicRouter.get("/auth/delete-account-confirm", limitAnonymous, async (req, res) => {
-  const person = await mailTokenOwner(linkToken(req), "delete");
-  if (!person) return res.redirect(302, `${appUrl}/account/register`);
+publicRouter.get("/auth/delete-account-confirm", limitAnonymous, askFirst("delete"));
+publicRouter.post("/auth/delete-account-confirm", limitAnonymous, async (req, res) => {
+  const person = await linkOwner(req, "delete");
   await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   await deleteAccount(person);
-  res.redirect(302, `${appUrl}/account/deleted`);
+  res.json(ok());
 });
 
 /** The address comes as ?email=, JSON, or the form the old web page posted. */
@@ -144,7 +154,10 @@ async function requestReset(req: Request, res: Response): Promise<void> {
     });
   res.json(ok(t(localeOf(req), "accounts.resetSent")));
 }
-publicRouter.get("/auth/resetpwd", limitAnonymous, requestReset);
+publicRouter.get("/auth/resetpwd", limitAnonymous, (req, res) => {
+  const email = typeof req.query.email === "string" ? `?email=${encodeURIComponent(req.query.email)}` : "";
+  res.redirect(302, `${appUrl}/recover-password${email}`);
+});
 publicRouter.post("/auth/resetpwd", limitAnonymous, requestReset);
 
 router.get("/auth/me", async (_req, res) => {
@@ -171,7 +184,7 @@ router.post("/auth/logout-all", async (_req, res) => {
   res.json(ok("Logged out from all devices successfully"));
 });
 
-router.get("/auth/switch-account", requireClient, async (req, res) => {
+router.post("/auth/switch-account", requireClient, async (req, res) => {
   const targetId = intParam(req);
   const me = actor().id;
   const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
@@ -198,7 +211,7 @@ router.post("/auth/delete-account-request", async (_req, res) => {
     subjectKey: "email.deleteAccountSubject",
     template: "delete-account",
     params: {
-      deleteConfirmLink: `${appUrl}/api/auth/delete-account-confirm?token=${token}`,
+      deleteConfirmLink: confirmLink("delete", token),
       ownsCompany: me.ownsCompany,
       companyName: me.company.name ?? "",
     },

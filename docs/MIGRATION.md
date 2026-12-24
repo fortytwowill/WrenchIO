@@ -49,6 +49,8 @@ before the Java code was removed. The suites needed the Java server, so they wer
 - Import and export answer when finished instead of reporting progress over a websocket.
 - CSV import only; `.xlsx` files are not accepted.
 - A password reset e-mail holds a link to choose a password.
+- Links in account e-mails open a page that asks before it activates or deletes the account.
+- Switching to a linked account is a `POST`.
 - A new purchase order always starts as pending.
 - The public portal accepts only title, description, contact, priority, due date, asset, location and
   files.

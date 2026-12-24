@@ -127,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       reset();
     },
     switchAccount: async (userId) => {
-      await api.get(`auth/switch-account?id=${userId}`);
+      await api.post(`auth/switch-account?id=${userId}`);
       // Nothing cached or queued for one account may leak into the other.
       client.clear();
       await clearOfflineData();

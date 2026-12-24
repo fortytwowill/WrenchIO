@@ -49,7 +49,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(reply.status).toBe(200);
     return { email, client };
   }
-  const activate = (token: string) => server.client().get(`/auth/activate-account?token=${token}`);
+  const activate = (token: string) => server.client().post<{ email: string }>("/auth/activate-account", { token });
 
   it("keeps no usable token of an activation, deletion or reset link", async () => {
     const { db, verificationToken, verification, eq } = await database();
@@ -79,5 +79,58 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     const next = `${PASSWORD}-next`;
     expect((await server.client().post("/auth/reset-password", { token: reset, newPassword: next })).status).toBe(200);
     expect((await signIn(email, next)).reply.status).toBe(200);
+  });
+
+  it("changes nothing when a link is only opened, and leads to the page that asks", async () => {
+    const email = address("opened");
+    expect((await register(email)).status).toBe(200);
+    const token = tokenFor(email);
+    expect(box.to(email).at(-1)!.html).toContain(`${APP}/confirm-account?action=activate`);
+    // The address mails sent earlier hold.
+    const opened = await server.client().get(`/auth/activate-account?token=${token}`);
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get("location")).toBe(`${APP}/confirm-account?action=activate&token=${token}`);
+    expect((await person(email))!.enabled).toBe(false);
+
+    const confirmed = await activate(token);
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.email).toBe(email);
+    expect((await person(email))!.enabled).toBe(true);
+    expect((await activate(token)).status).toBe(400);
+
+    const { client } = await signIn(email);
+    expect((await client.post("/auth/delete-account-request")).status).toBe(200);
+    const deletion = tokenFor(email);
+    expect(box.to(email).at(-1)!.html).toContain(`${APP}/confirm-account?action=delete`);
+    const seen = await server.client().get(`/auth/delete-account-confirm?token=${deletion}`);
+    expect(seen.headers.get("location")).toBe(`${APP}/confirm-account?action=delete&token=${deletion}`);
+    expect(await person(email)).toBeDefined();
+    expect((await server.client().post("/auth/delete-account-confirm", { token: deletion })).status).toBe(200);
+    expect(await person(email)).toBeUndefined();
+  });
+
+  it("sends no reset mail for an opened address, and none for another site", async () => {
+    const { email } = await activated("reset-get");
+    const before = box.to(email).length;
+    const opened = await server.client().get(`/auth/resetpwd?email=${encodeURIComponent(email)}`);
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get("location")).toBe(`${APP}/recover-password?email=${encodeURIComponent(email)}`);
+    expect((await server.client({ origin: "https://elsewhere.test" }).post("/auth/resetpwd", { email })).status).toBe(403);
+    expect(box.to(email)).toHaveLength(before);
+    expect((await server.client().post("/auth/resetpwd", { email })).status).toBe(200);
+    expect(box.to(email)).toHaveLength(before + 1);
+  });
+
+  it("switches to a linked account on a write only", async () => {
+    const parent = await activated("parent");
+    const child = await activated("child");
+    const { db, superAccountRelation } = await database();
+    const [superUserId, childUserId] = [(await person(parent.email))!.id, (await person(child.email))!.id];
+    await db.insert(superAccountRelation).values({ superUserId, childUserId });
+    const me = async () => (await parent.client.get<{ id: number }>("/auth/me")).body.id;
+    expect((await parent.client.get(`/auth/switch-account?id=${childUserId}`)).status).toBe(403);
+    expect(await me()).toBe(superUserId);
+    expect((await parent.client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+    expect(await me()).toBe(childUserId);
   });
 });

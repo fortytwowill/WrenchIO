@@ -12,16 +12,16 @@ Every path below is under `/api` unless noted. Send either the session cookie se
 | GET | `/api/auth/me` | |
 | POST | `/api/auth/updatepwd` | |
 | POST | `/api/auth/logout-all` | |
-| GET | `/api/auth/switch-account` | |
+| POST | `/api/auth/switch-account` | `?id=`: the linked account |
 | POST | `/api/auth/delete-account-request` | |
 | GET | `/api/auth/:username` | |
 | DELETE | `/api/auth/:username` | |
 | GET | `/api/auth/providers` | |
 | POST | `/api/auth/signup` | |
 | POST | `/api/auth/signin-ldap` | |
-| GET | `/api/auth/activate-account` | |
-| GET | `/api/auth/delete-account-confirm` | |
-| GET | `/api/auth/resetpwd` | |
+| POST | `/api/auth/activate-account` | `{"token"}` from the e-mailed link |
+| POST | `/api/auth/delete-account-confirm` | `{"token"}` from the e-mailed link |
+| GET | `/api/auth/activate-account`, `/api/auth/delete-account-confirm`, `/api/auth/resetpwd` | change nothing; forward to the page that asks |
 | POST | `/api/auth/resetpwd` | |
 
 ## Additional Costs
