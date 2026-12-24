@@ -827,6 +827,25 @@ describe.skipIf(!TEST_DATABASE_URL)("review findings", () => {
     expect(csv).toContain(`"'=1+1`);
   });
 
+  it("neutralises a formula behind white space or in full-width signs, and leaves plain text alone", async () => {
+    const barcodes = [" =1+1", "\u00A0@SUM(1)", "\n+1", "\uFF1D1+1", " plain", "a=b"];
+    for (const [i, barcode] of barcodes.entries()) await made(a.client, "POST", "/parts", { name: `Formula ${i}`, barcode });
+    const link = new URL((await made(a.client, "GET", "/export/parts")).message);
+    const csv = await (await fetch(`${server.url}${link.pathname}${link.search}`)).text();
+    for (const barcode of barcodes.slice(0, 4)) expect(csv).toContain(`"'${barcode}`);
+    for (const barcode of barcodes.slice(4)) {
+      expect(csv).toContain(barcode);
+      expect(csv).not.toContain(`'${barcode}`);
+    }
+    // The guard comes off again when the file is imported.
+    const form = new FormData();
+    form.append("file", new File([csv], "parts.csv", { type: "text/csv" }));
+    const reply = await a.client.request("POST", "/import/parts", form);
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    const found = await made(a.client, "POST", "/parts/search", { filterFields: [{ field: "name", operation: "eq", value: "Formula 0" }], pageNum: 0, pageSize: 10 });
+    expect(found.content[0].barcode).not.toContain("'");
+  });
+
   it("does not let a dot segment reach the rest of Better Auth", async () => {
     const { connect } = await import("node:net");
     const { hostname, port } = new URL(server.url);

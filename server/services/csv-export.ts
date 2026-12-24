@@ -43,6 +43,7 @@ import {
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
+import { FORMULA_CELL } from "../lib/csv.ts";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 
 type Cell = string | number | null | undefined;
@@ -410,8 +411,7 @@ export async function exportCsv(entity: ExportEntity): Promise<{ fileName: strin
   const { fileName, headers, rows } = await SHEETS[entity](actor().companyId);
   const csv = Papa.unparse([headers.map(word), ...rows], {
     delimiter: actor().preferences.csvSeparator?.charAt(0) || ",",
-    // `true` misses a cell that holds a line break after the formula.
-    escapeFormulae: /^[=+\-@\t\r]/,
+    escapeFormulae: FORMULA_CELL,
   });
   return { fileName, content: `\uFEFF${csv}\r\n` };
 }
