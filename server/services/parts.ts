@@ -32,7 +32,7 @@ import { sendMail } from "../lib/emails.ts";
 import { PermissionEntity, RoleCode } from "../lib/enums.ts";
 import { HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
-import { reportError } from "../lib/sentry.ts";
+import { reportError, withoutQueryValues } from "../lib/sentry.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { can } from "../lib/permissions.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
@@ -53,7 +53,7 @@ export async function afterCommit(effects: AfterCommit[]): Promise<void> {
     try {
       await effect();
     } catch (error) {
-      console.error(error);
+      console.error(withoutQueryValues(error));
       reportError(error);
     }
   }

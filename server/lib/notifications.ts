@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { t } from "../i18n/index.ts";
 import { actorOrNull } from "./context.ts";
 import { Language, NotificationType } from "./enums.ts";
-import { reportError } from "./sentry.ts";
+import { reportError, withoutQueryValues } from "./sentry.ts";
 
 export interface Notice {
   userIds: number[];
@@ -56,7 +56,7 @@ export async function notify(notice: Notice): Promise<void> {
       }),
     );
   } catch (error) {
-    console.error(`[notify] ${key} failed`, error);
+    console.error(`[notify] ${key} failed`, withoutQueryValues(error));
     reportError(error);
   }
 }

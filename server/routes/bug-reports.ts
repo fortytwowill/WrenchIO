@@ -17,7 +17,7 @@ import { sendMail } from "../lib/emails.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
-import { reportError } from "../lib/sentry.ts";
+import { reportError, withoutQueryValues } from "../lib/sentry.ts";
 import { putObject, signedUrl } from "../lib/storage.ts";
 import { localeOf } from "../i18n/index.ts";
 
@@ -152,7 +152,7 @@ async function save(req: Request): Promise<string> {
         contentType: image.type,
       })),
     }).catch((error) => {
-      console.error(error);
+      console.error(withoutQueryValues(error));
       reportError(error);
     });
   }

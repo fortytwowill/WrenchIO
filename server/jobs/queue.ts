@@ -4,7 +4,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { config } from "../config.ts";
-import { reportError } from "../lib/sentry.ts";
+import { reportError, withoutQueryValues } from "../lib/sentry.ts";
 
 export interface Job<T extends object = object> {
   name: string;
@@ -15,7 +15,7 @@ export interface Job<T extends object = object> {
 
 export const boss = new PgBoss({ connectionString: config.DATABASE_URL });
 boss.on("error", (error) => {
-  console.error(error);
+  console.error(withoutQueryValues(error));
   reportError(error);
 });
 

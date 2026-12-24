@@ -35,7 +35,7 @@ import {
   WorkOrderAction,
   WorkOrderCondition,
 } from "./enums.ts";
-import { reportError } from "./sentry.ts";
+import { reportError, withoutQueryValues } from "./sentry.ts";
 
 type ConditionRow = typeof workflowCondition.$inferSelect;
 type ActionRow = typeof workflowAction.$inferSelect;
@@ -299,7 +299,7 @@ export async function runWorkflows(trigger: WFMainCondition, companyId: number, 
         break;
     }
   } catch (error) {
-    console.error(`workflows ${trigger} ${recordId}`, error);
+    console.error(`workflows ${trigger} ${recordId}`, withoutQueryValues(error));
     reportError(error);
   }
 }

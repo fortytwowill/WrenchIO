@@ -22,6 +22,7 @@ import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from ".
 import { ldapAuthenticate } from "../services/ldap.ts";
 import { appUrl, confirmLink, saveMailToken, signUp } from "../services/signup.ts";
 import { userDtoById } from "../services/users.ts";
+import { withoutQueryValues } from "../lib/sentry.ts";
 
 export const publicRouter = Router();
 export const router = Router();
@@ -152,7 +153,7 @@ async function requestReset(req: Request, res: Response): Promise<void> {
   await auth.api
     .requestPasswordReset({ body: { email, redirectTo: `${appUrl}/account/reset-password` }, headers: fromNodeHeaders(req.headers) })
     .catch((error: unknown) => {
-      if (!(error instanceof APIError)) console.error(error);
+      if (!(error instanceof APIError)) console.error(withoutQueryValues(error));
     });
   res.json(ok(t(localeOf(req), "accounts.resetSent")));
 }

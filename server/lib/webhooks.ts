@@ -16,7 +16,7 @@ import {
 import { enqueue } from "../jobs/queue.ts";
 import type { WebhookEvent } from "./enums.ts";
 import { badRequest } from "./errors.ts";
-import { reportError } from "./sentry.ts";
+import { reportError, withoutQueryValues } from "./sentry.ts";
 
 const blocked = new BlockList();
 for (const [address, prefix] of [
@@ -199,7 +199,7 @@ export async function emitWebhook(
       await enqueue("webhook-delivery", delivery);
     }
   } catch (error) {
-    console.error(`[webhook] ${event} for company ${companyId} was not queued`, error);
+    console.error(`[webhook] ${event} for company ${companyId} was not queued`, withoutQueryValues(error));
     reportError(error);
   }
 }
