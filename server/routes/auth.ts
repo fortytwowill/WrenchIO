@@ -236,6 +236,8 @@ router.get("/auth/:username", requireSuperAdmin, async (req, res) => {
 
 router.delete("/auth/:username", requireSuperAdmin, async (req, res) => {
   const [found] = await db.select().from(ownUser).where(eq(ownUser.username, String(req.params.username)));
+  // Without its owner a company cannot be deleted by anyone, and directory sign-in loses its company.
+  if (found?.ownsCompany) throw new HttpError(406, "errors.forbidden");
   if (found) {
     await db.transaction(async (tx) => {
       await tx.delete(ownUser).where(eq(ownUser.id, found.id));

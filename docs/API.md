@@ -15,7 +15,7 @@ Every path below is under `/api` unless noted. Send either the session cookie se
 | POST | `/api/auth/switch-account` | `?id=`: the linked account |
 | POST | `/api/auth/delete-account-request` | |
 | GET | `/api/auth/:username` | |
-| DELETE | `/api/auth/:username` | |
+| DELETE | `/api/auth/:username` | platform operator; refused with 406 for a company's owner |
 | GET | `/api/auth/providers` | |
 | POST | `/api/auth/signup` | |
 | POST | `/api/auth/signin-ldap` | |

@@ -376,6 +376,12 @@ describe.skipIf(!TEST_DATABASE_URL)("super admin password", () => {
       config.SUPER_ADMIN_PASSWORD = "Operator-rotated-secret-9";
       await initialize();
       expect((await admin.client.get("/auth/me")).status).toBe(401);
+      const platform = (await signIn(EMAIL, "Operator-rotated-secret-9")).client;
+      const owner = await server.signUp("platform-delete");
+      const { db, ownUser } = await database();
+      const [{ username }] = (await db.select({ username: ownUser.username }).from(ownUser).where(eq(ownUser.id, owner.user.id))) as [{ username: string }];
+      expect((await platform.del(`/auth/${username}`)).status).toBe(406);
+      expect((await owner.client.get("/auth/me")).status).toBe(200);
     } finally {
       config.SUPER_ADMIN_PASSWORD = undefined;
     }
