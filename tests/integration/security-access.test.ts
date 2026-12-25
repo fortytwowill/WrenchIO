@@ -232,6 +232,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("working hours of others", () => {
+    it("are set only for people whose role one holds everything of", async () => {
+      const planner = await custom("planner", { viewPermissions: ["PEOPLE_AND_TEAMS"], editOtherPermissions: ["PEOPLE_AND_TEAMS"] });
+      const peer = await custom("peer", { viewPermissions: ["PEOPLE_AND_TEAMS"] });
+      const set = (personId: number) => status(planner.client, "PATCH", `/shift-configurations/user/${personId}`, { enabled: true });
+      expect(await set(adminId)).toBe(403);
+      expect(await set(peer.id)).toBe(200);
+      expect(await set(planner.id)).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 

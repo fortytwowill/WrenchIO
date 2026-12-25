@@ -4,12 +4,14 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, ownUser, role, shiftConfiguration, shiftConfigurationDays, shiftConfigurationExceptions } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
+import { actor } from "../lib/context.ts";
 import { byIds } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { inCompany } from "../lib/tenant.ts";
+import { assertRoleWithinReach } from "../services/roles.ts";
 import { shiftDtos } from "../services/users.ts";
 
 export const router = Router();
@@ -66,6 +68,7 @@ router.patch("/shift-configurations/user/:userId", requireClient, async (req, re
   assertCan("editOther", "PEOPLE_AND_TEAMS");
   const [own] = await db.select({ id: ownUser.id }).from(ownUser).where(and(eq(ownUser.id, person.id), inCompany(ownUser)));
   if (!own) throw forbidden();
+  if (person.id !== actor().id) await assertRoleWithinReach(person.roleId);
   const input = body(req, shiftBody);
   const shiftId = await db.transaction(async (tx) => {
     let id = person.shiftConfigurationId;
