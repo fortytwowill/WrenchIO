@@ -58,12 +58,18 @@ describe.skipIf(!TEST_DATABASE_URL)("dropping the copy of the password", () => {
     expect(await sql`SELECT 1 FROM account`).toHaveLength(0);
 
     await sql`DELETE FROM own_user WHERE id = 900002`;
+    // Opened by single sign-on: the column held a hash of a random UUID, which must not become a way in.
+    await sql`INSERT INTO "user" (id, name, email) VALUES ('auth-3', 'C', '3@example.test')`;
+    await person(900003, "auth-3");
+    await sql`UPDATE own_user SET created_via_sso = true WHERE id = 900003`;
+    await sql`INSERT INTO account (id, account_id, provider_id, user_id, updated_at) VALUES ('sso-3', 'sub-3', 'okta', 'auth-3', now())`;
     await sql`INSERT INTO push_notification_token (token, user_id) VALUES ('old-device', 900001)`;
     await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
     expect(await sql`SELECT 1 FROM push_notification_token`).toHaveLength(0);
     expect(await columnLeft()).toBe(false);
-    expect(await sql`SELECT user_id, provider_id, password FROM account`).toEqual([
+    expect(await sql`SELECT user_id, provider_id, password FROM account ORDER BY user_id`).toEqual([
       { user_id: "auth-1", provider_id: "credential", password: "hash-900001" },
+      { user_id: "auth-3", provider_id: "okta", password: null },
     ]);
   });
 });

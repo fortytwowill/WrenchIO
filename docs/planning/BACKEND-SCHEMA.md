@@ -40,7 +40,7 @@ applies migrations; the container does this on start. Never edit a migration tha
 | `0005_clear_plain_oauth_tokens` | Removes single sign-on tokens stored readable |
 | `0006_keep_history_authors` | Comments and history outlive their author's account |
 | `0007_hash_session_tokens` | Replaces stored session tokens with their hashes |
-| `0008_drop_own_user_password` | Gives every sign-in without a password account one, then drops `own_user.password`; stops if any password would be lost |
+| `0008_drop_own_user_password` | Gives every sign-in without a password account one (not those opened by single sign-on, whose column held a random hash), then drops `own_user.password`; stops if any password would be lost |
 
 On a database made by Java, the migrator checks that the last Liquibase change set is present and records the
 baseline without running it (`server/db/migrate.ts`).
