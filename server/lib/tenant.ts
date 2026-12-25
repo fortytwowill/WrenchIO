@@ -96,5 +96,6 @@ export async function assertAttachable(refs: Ref[], current: Ref[] = []): Promis
   const added = [...new Set(refs.map(refId).filter((id) => id !== null && !kept.has(id)))] as number[];
   if (!added.length) return;
   const found = await db.select({ createdBy: file.createdBy }).from(file).where(inArray(file.id, added));
-  if (found.some((f) => f.createdBy !== actor().id)) throw forbidden();
+  // Row-level security hides another company's file, so a missing row is refused too.
+  if (found.length !== added.length || found.some((f) => f.createdBy !== actor().id)) throw forbidden();
 }

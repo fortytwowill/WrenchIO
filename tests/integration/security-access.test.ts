@@ -114,6 +114,13 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       meter = (await made(admin, "POST", "/meters", { name: "files meter", updateFrequency: 1, asset: ref(asset) })).id;
     });
 
+    it("are refused when another company's, even without the reference check before", async () => {
+      const { assertAttachable } = await import("../../server/lib/tenant.ts");
+      const { loadActor, runAs } = await import("../../server/lib/context.ts");
+      const who = (await asSystem(() => loadActor(crew.id)))!;
+      await expect(runAs(who, async () => assertAttachable([foreign]))).rejects.toMatchObject({ status: 403 });
+    });
+
     it.each(names)("on new %s are one's own, unless one may see other people's", async (kind) => {
       const { create, files } = kinds[kind];
       expect(await status(crew.client, "GET", `/files/${theirs}`)).toBe(403);
