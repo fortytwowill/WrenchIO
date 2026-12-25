@@ -114,9 +114,8 @@ export async function endSessions(person: SignInOwner, tx: Tx | typeof db = db):
   if (person.authUserId) await tx.delete(session).where(eq(session.userId, person.authUserId));
 }
 
-/** Writes the hash to both places that hold it and ends the person's sessions. */
+/** Stores the hash on the person's credential account and ends their sessions. */
 export async function setPassword(person: SignInOwner, passwordHash: string, tx: Tx | typeof db = db): Promise<void> {
-  await tx.update(ownUser).set({ password: passwordHash }).where(eq(ownUser.id, person.id));
   if (person.authUserId) {
     const userId = person.authUserId;
     const updated = await tx
@@ -131,11 +130,9 @@ export async function setPassword(person: SignInOwner, passwordHash: string, tx:
   await endSessions(person, tx);
 }
 
-/** Copies a password Better Auth just changed into `own_user`, and ends what it left signed in. */
-export async function mirrorPassword(authUserId: string): Promise<void> {
-  const password = await credentialHash(authUserId);
-  if (!password) return;
-  await db.update(ownUser).set({ password, sessionInvalidatedAt: new Date() }).where(eq(ownUser.authUserId, authUserId));
+/** After Better Auth changed a password: ends what it left signed in. */
+export async function invalidateSessions(authUserId: string): Promise<void> {
+  await db.update(ownUser).set({ sessionInvalidatedAt: new Date() }).where(eq(ownUser.authUserId, authUserId));
 }
 
 /** Removes identities with their accounts and sessions. */

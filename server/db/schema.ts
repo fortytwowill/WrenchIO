@@ -2650,7 +2650,6 @@ export const ownUser = pgTable("own_user", {
 	jobTitle: varchar("job_title", { length: 255 }),
 	lastName: varchar("last_name", { length: 255 }).notNull(),
 	ownsCompany: boolean("owns_company").notNull(),
-	password: varchar({ length: 255 }).notNull(),
 	phone: varchar({ length: 255 }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	rate: bigint({ mode: "number" }).notNull(),

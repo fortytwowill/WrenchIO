@@ -57,6 +57,13 @@
       "when": 1798162542690,
       "tag": "0007_hash_session_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798162917418,
+      "tag": "0008_drop_own_user_password",
+      "breakpoints": true
     }
   ]
 }

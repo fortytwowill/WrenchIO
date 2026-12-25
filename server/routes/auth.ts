@@ -85,7 +85,7 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res
     // A local account typed into the LDAP form signs in with its own password.
     const [person] = await db.select().from(ownUser).where(eq(ownUser.id, local.id));
     const held = person?.authUserId ? await credentialHash(person.authUserId) : undefined;
-    if (!person || !(await verifyPassword(input.password, held ?? person.password))) throw new HttpError(403, "accounts.invalidCredentials");
+    if (!person || !held || !(await verifyPassword(input.password, held))) throw new HttpError(403, "accounts.invalidCredentials");
     await startSession(req, res, person.authUserId);
     // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
     if (held !== (await credentialHash(person.authUserId!))) {
@@ -174,8 +174,8 @@ router.post("/auth/updatepwd", async (req, res) => {
   const person = actor().user;
   await db.transaction(async (tx) => {
     // Checked against what sign-in reads now, and locked: a password reset finishing meanwhile is not overwritten.
-    const current = (person.authUserId && (await credentialHash(person.authUserId, tx, true))) || person.password;
-    if (!(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
+    const current = person.authUserId ? await credentialHash(person.authUserId, tx, true) : undefined;
+    if (!current || !(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
     await setPassword(person, await hashPassword(input.newPassword), tx);
   });
   // Every session ended above; this browser gets a new one.

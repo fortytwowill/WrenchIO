@@ -105,7 +105,6 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
     return insertPerson(tx, {
       ...found,
       authUserId,
-      password: passwordHash,
       companyId,
       roleId,
       ownsCompany: false,

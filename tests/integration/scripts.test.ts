@@ -54,7 +54,7 @@ describe("scripts that write a copy of the data", () => {
     expect(readFileSync(join(target, "database.dump.enc"), "latin1")).not.toContain("data");
 
     const restored = join(dir, "restored");
-    for (const env of [{}, { BACKUP_PASSPHRASE_FILE: join(dir, "wrong") }]) {
+    for (const env of [{}, { BACKUP_PASSPHRASE_FILE: join(dir, "wrong") }] as Record<string, string>[]) {
       expect(run("restore.sh", [target], { RESTORED: restored, ...env }).exitCode).not.toBe(0);
     }
     expect(existsSync(restored)).toBe(false);

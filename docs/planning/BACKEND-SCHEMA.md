@@ -37,6 +37,10 @@ applies migrations; the container does this on start. Never edit a migration tha
 | `0002_schedule_state` | Supports the scheduler |
 | `0003_neat_lorna_dane` | Records whether an invitation was mailed |
 | `0004_deep_jackal` | Rate-limit tables; marks addresses of password-only accounts as unproven |
+| `0005_clear_plain_oauth_tokens` | Removes single sign-on tokens stored readable |
+| `0006_keep_history_authors` | Comments and history outlive their author's account |
+| `0007_hash_session_tokens` | Replaces stored session tokens with their hashes |
+| `0008_drop_own_user_password` | Gives every sign-in without a password account one, then drops `own_user.password`; stops if any password would be lost |
 
 On a database made by Java, the migrator checks that the last Liquibase change set is present and records the
 baseline without running it (`server/db/migrate.ts`).
@@ -89,7 +93,6 @@ The person. `auth_user_id` links the sign-in identity.
 | `job_title` | varchar(255) | No | |
 | `last_name` | varchar(255) | Yes | |
 | `owns_company` | boolean | Yes | |
-| `password` | varchar(255) | Yes | |
 | `phone` | varchar(255) | No | |
 | `rate` | bigint | Yes | |
 | `username` | varchar(255) | Yes | |

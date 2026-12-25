@@ -79,8 +79,8 @@ git pull
 kiri compose up -d --build
 ```
 
-To roll back, check out the previous version and restore the backup as above. Migrations only add,
-but a restore is the supported way back.
+To roll back, check out the previous version and restore the backup as above. An older version may not
+run on a migrated database (`own_user.password` was removed), so a restore is the only way back.
 
 A new PostgreSQL major version cannot open older data files: back up, start with an empty volume and
 restore.
