@@ -206,6 +206,6 @@ router.get("/work-order-histories/:id", async (req, res) => {
   if (!row) throw notFound();
   await viewableWorkOrder(row.workOrderId);
   const users = await userMinisById([row.userId]);
-  res.json({ ...auditFields(row), name: row.name, user: users.get(row.userId) ?? null });
+  res.json({ ...auditFields(row), name: row.name, user: (row.userId && users.get(row.userId)) || null });
 });
 

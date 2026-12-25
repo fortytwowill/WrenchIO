@@ -57,7 +57,7 @@ describe.skipIf(!TEST_DATABASE_URL)("row-level security", () => {
 
   it("refuses a direct reference outside the writing scope", async () => {
     const { asset, location, systemDb, db } = database;
-    const [theirs] = await systemDb.insert(location).values({ name: "B yard", companyId: b.companyId, isDemo: false, hidden: false, archived: false }).returning({ id: location.id });
+    const [theirs] = await systemDb.insert(location).values({ name: "B yard", companyId: b.companyId, isDemo: false }).returning({ id: location.id });
     const [theirAsset] = await systemDb.select({ id: asset.id }).from(asset).where(sql`company_id = ${b.companyId}`);
     const mine = { name: "Placed", companyId: a.companyId, archived: false, isDemo: false };
     await expect(asA(() => db.insert(asset).values({ ...mine, locationId: theirs!.id }))).rejects.toMatchObject(denied);

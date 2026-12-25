@@ -958,7 +958,7 @@ that may be deleted:
 | Request portal | Its fields | Requests filed through it |
 | File | Its links | The stored object, on purpose (`server/routes/files.ts`) |
 | Person removed from People | Sign-in, sessions; API keys are revoked | The person's row, disabled, with a changed e-mail so the address can be used again |
-| Own account (mailed link) | The person, their comments and API keys | Work orders and time, without the person |
+| Own account (mailed link) | The person and API keys | Work orders, time, comments and history, without the person |
 | Custom role | Its permissions and pending invitations | Refused with 409 while anyone has the role (`server/routes/roles.ts`) |
 | Company (its owner deletes their account) | Everything with a foreign key to the company, and its people's sign-ins | Bug reports and stored files |
 

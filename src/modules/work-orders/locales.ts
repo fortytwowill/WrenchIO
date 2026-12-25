@@ -43,7 +43,7 @@ const en = {
     amount: "Amount", date: "Date", category: "Cost category",
   },
   parts: { title: "Parts used", empty: "No parts used.", add: "Add a part", quantity: "Quantity" },
-  comments: { title: "Comments", empty: "No comments yet.", placeholder: "Write a comment", send: "Send" },
+  comments: { title: "Comments", empty: "No comments yet.", placeholder: "Write a comment", send: "Send", deletedUser: "Deleted user" },
   views: { label: "View", list: "List", board: "Board", calendar: "Calendar", workload: "Workload", columns: "Columns" },
   calendar: {
     previous: "Previous", next: "Next", today: "Today", range: "Range", month: "Month", week: "Week",
@@ -139,7 +139,7 @@ const fr: typeof en = {
     description: "Description", amount: "Montant", date: "Date", category: "Catégorie de coût",
   },
   parts: { title: "Pièces utilisées", empty: "Aucune pièce utilisée.", add: "Ajouter une pièce", quantity: "Quantité" },
-  comments: { title: "Commentaires", empty: "Aucun commentaire.", placeholder: "Écrire un commentaire", send: "Envoyer" },
+  comments: { title: "Commentaires", empty: "Aucun commentaire.", placeholder: "Écrire un commentaire", send: "Envoyer", deletedUser: "Utilisateur supprimé" },
   views: { label: "Vue", list: "Liste", board: "Tableau", calendar: "Calendrier", workload: "Charge de travail", columns: "Colonnes" },
   calendar: {
     previous: "Précédent", next: "Suivant", today: "Aujourd'hui", range: "Période", month: "Mois", week: "Semaine",
@@ -234,7 +234,7 @@ const es: typeof en = {
     amount: "Monto", date: "Fecha", category: "Categoría de costo",
   },
   parts: { title: "Repuestos usados", empty: "No se usaron repuestos.", add: "Agregar un repuesto", quantity: "Cantidad" },
-  comments: { title: "Comentarios", empty: "Aún no hay comentarios.", placeholder: "Escribe un comentario", send: "Enviar" },
+  comments: { title: "Comentarios", empty: "Aún no hay comentarios.", placeholder: "Escribe un comentario", send: "Enviar", deletedUser: "Usuario eliminado" },
   views: { label: "Vista", list: "Lista", board: "Tablero", calendar: "Calendario", workload: "Carga de trabajo", columns: "Columnas" },
   calendar: {
     previous: "Anterior", next: "Siguiente", today: "Hoy", range: "Periodo", month: "Mes", week: "Semana",

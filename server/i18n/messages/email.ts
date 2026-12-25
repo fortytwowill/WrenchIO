@@ -74,9 +74,9 @@ export default {
       "{{userName}} shared:<br><br>&ldquo;{{customMessage}}&rdquo;<br><br>&mdash; {{workOrderTitle}}<br><br>See attached PDF",
     deleteAccountHeader: "Delete {{brand}} account",
     deleteAccountMessage:
-      "We received a request to delete your account. Please click the button below to confirm. Once confirmed, your account will be permanently deleted along with all your data.",
+      "We received a request to delete your account. Please click the button below to confirm. Once confirmed, your account will be permanently deleted. Work records you added, such as comments and history, stay with your company without your name.",
     deleteAccountCompanyMessage:
-      "We received a request to delete your account. Please click the button below to confirm. Once confirmed, your account and the company {{companyName}} will be permanently deleted along with all your data.",
+      "We received a request to delete your account. Please click the button below to confirm. Once confirmed, your account and the company {{companyName}}, with its records, will be permanently deleted.",
     confirmDelete: "Confirm deletion",
     bugReportSubject: "Bug report: {{title}}",
     bugReport: "Bug report",
@@ -169,9 +169,9 @@ export default {
       "{{userName}} a partagé :<br><br>« {{customMessage}} »<br><br>&mdash; {{workOrderTitle}}<br><br>Voir le PDF joint",
     deleteAccountHeader: "Supprimer le compte {{brand}}",
     deleteAccountMessage:
-      "Nous avons reçu une demande de suppression de votre compte. Veuillez cliquer sur le bouton ci-dessous pour confirmer. Une fois confirmée, la suppression de votre compte et de toutes vos données sera définitive.",
+      "Nous avons reçu une demande de suppression de votre compte. Veuillez cliquer sur le bouton ci-dessous pour confirmer. Une fois confirmée, la suppression de votre compte sera définitive. Les travaux que vous avez consignés, comme les commentaires et l'historique, restent à votre entreprise, sans votre nom.",
     deleteAccountCompanyMessage:
-      "Nous avons reçu une demande de suppression de votre compte. Veuillez cliquer sur le bouton ci-dessous pour confirmer. Une fois confirmée, la suppression de votre compte, de l'entreprise {{companyName}} et de toutes vos données sera définitive.",
+      "Nous avons reçu une demande de suppression de votre compte. Veuillez cliquer sur le bouton ci-dessous pour confirmer. Une fois confirmée, la suppression de votre compte et de l'entreprise {{companyName}}, avec ses dossiers, sera définitive.",
     confirmDelete: "Confirmer la suppression",
     bugReportSubject: "Signalement de bogue : {{title}}",
     bugReport: "Signalement de bogue",
@@ -264,9 +264,9 @@ export default {
       "{{userName}} compartió:<br><br>&ldquo;{{customMessage}}&rdquo;<br><br>&mdash; {{workOrderTitle}}<br><br>Consulta el PDF adjunto",
     deleteAccountHeader: "Eliminar la cuenta de {{brand}}",
     deleteAccountMessage:
-      "Recibimos una solicitud para eliminar tu cuenta. Haz clic en el botón de abajo para confirmar. Una vez confirmada, tu cuenta y todos tus datos se eliminarán de forma permanente.",
+      "Recibimos una solicitud para eliminar tu cuenta. Haz clic en el botón de abajo para confirmar. Una vez confirmada, tu cuenta se eliminará de forma permanente. Los registros de trabajo que agregaste, como comentarios e historial, permanecen en tu empresa sin tu nombre.",
     deleteAccountCompanyMessage:
-      "Recibimos una solicitud para eliminar tu cuenta. Haz clic en el botón de abajo para confirmar. Una vez confirmada, tu cuenta, la compañía {{companyName}} y todos tus datos se eliminarán de forma permanente.",
+      "Recibimos una solicitud para eliminar tu cuenta. Haz clic en el botón de abajo para confirmar. Una vez confirmada, tu cuenta y la compañía {{companyName}}, con sus registros, se eliminarán de forma permanente.",
     confirmDelete: "Confirmar eliminación",
     bugReportSubject: "Reporte de error: {{title}}",
     bugReport: "Reporte de error",

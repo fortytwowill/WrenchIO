@@ -385,7 +385,7 @@ export function CommentsCard({ woId, canComment }: { woId: number; canComment: b
           <Stack key={c.id} gap={2}>
             <Group justify="space-between" wrap="nowrap" gap="xs">
               <Text size="xs" c="dimmed">
-                {labelOf(c.user)} · {formatDateTime(c.createdAt)}
+                {c.user || c.system ? labelOf(c.user) : t("comments.deletedUser")} · {formatDateTime(c.createdAt)}
               </Text>
               {canComment && c.user?.id === user?.id && (
                 <ConfirmButton size="compact-xs" onConfirm={() => remove.mutateAsync(c.id)} />

@@ -323,6 +323,17 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect((await server.client().post("/auth/delete-account-confirm", { token: deletion })).status).toBe(200);
       expect(await personExists(member.id)).toBe(false);
     });
+
+    it("keeps a deleted person's comments, without an author", async () => {
+      const member = await joined("ADMIN", mail("link-comment"));
+      const made = await member.client.post<{ id: number }>("/work-orders", { title: "Keeps its history" });
+      expect(made.status).toBe(200);
+      expect((await member.client.post("/comments", { workOrder: ref(made.body.id), content: "Changed the belt" })).status).toBe(200);
+      expect((await server.client().post("/auth/delete-account-confirm", { token: await mailLink(member.id, "delete") })).status).toBe(200);
+      expect(await personExists(member.id)).toBe(false);
+      const kept = await admin.post<any[]>(`/comments/search/${made.body.id}`);
+      expect(kept.body).toEqual([expect.objectContaining({ content: "Changed the belt", user: null })]);
+    });
   });
 
   describe("deleting a role", () => {
