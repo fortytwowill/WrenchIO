@@ -16,6 +16,17 @@ All settings are environment variables. Put them in `.env` at the repository roo
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose only: account of the bundled database. |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage keys, also the root account of the bundled MinIO (secret of 8 characters or more). |
 
+## Database over a network
+
+The bundled database is reached inside the Compose network and needs no TLS. For a database on another
+host, end both `DATABASE_URL` and `MIGRATION_DATABASE_URL` with `?sslmode=verify-full`, plus
+`&sslrootcert=/path/to/ca.pem` when a private authority signed its certificate.
+
+Use `verify-full` and nothing weaker. The server has two database drivers and they read the other modes
+differently: with `require`, the query driver (postgres.js) encrypts without checking the certificate,
+while the job queue's driver (node-postgres) checks it. `compose.yaml` builds both URLs for the bundled
+database, so an outside database means overriding them.
+
 ## Server
 
 | Variable | Default | Meaning |
