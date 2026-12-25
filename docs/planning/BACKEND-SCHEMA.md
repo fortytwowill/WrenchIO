@@ -70,7 +70,7 @@ One signed-in browser.
 | --- | --- | --- | --- |
 | `id` | text | Yes | key |
 | `expires_at` | timestamptz | Yes | |
-| `token` | text | Yes | unique |
+| `token` | text | Yes | unique; SHA-256 of the cookie's token, never the token (`server/auth/session-storage.ts`) |
 | `ip_address` | text | No | |
 | `user_agent` | text | No | |
 | `user_id` | text | Yes | `user` |

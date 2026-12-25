@@ -10,8 +10,10 @@
  */
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { eq } from "drizzle-orm";
 import { Client as Ldap } from "ldapts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { hashToken } from "../../server/lib/tokens.ts";
 import { beforeSso, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 import { asSystem } from "../../server/db/scope.ts";
 
@@ -207,6 +209,24 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     // Even the right password waits now, whatever address it comes from.
     expect((await signIn(owner.email)).status).toBe(429);
     expect((await server.client({ "x-forwarded-for": "203.0.113.9" }).post("/auth/sign-in/email", { email: owner.email, password: PASSWORD })).status).toBe(429);
+  });
+
+  it("stores only the hash of a session token, and sign-out removes the row", async () => {
+    const owner = await server.signUp("hashed");
+    const reply = await server.client().post("/auth/sign-in/email", { email: owner.email, password: PASSWORD });
+    const cookie = reply.headers.getSetCookie().find((c) => c.startsWith("wrenchio.session_token="))!;
+    const raw = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1, cookie.indexOf(";"))).split(".")[0]!;
+    const { db, session, user } = await database();
+    const tokens = async () =>
+      (await db.select({ token: session.token }).from(session).innerJoin(user, eq(user.id, session.userId)).where(eq(user.email, owner.email))).map((r) => r.token);
+    expect(await tokens()).toContain(hashToken(raw));
+    expect(await tokens()).not.toContain(raw);
+    const browser = server.client({ cookie: cookie.slice(0, cookie.indexOf(";")) });
+    expect((await browser.get("/auth/me")).status).toBe(200);
+    expect((await browser.post("/auth/sign-out")).status).toBe(200);
+    expect(await tokens()).not.toContain(hashToken(raw));
+    expect((await browser.get("/auth/me")).status).toBe(401);
+    for (const path of ["/auth/list-sessions", "/auth/revoke-session"]) expect((await owner.client.post(path)).status).toBe(404);
   });
 
   it("ends every other session when the password changes", async () => {

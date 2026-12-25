@@ -50,6 +50,13 @@
       "when": 1798162410335,
       "tag": "0006_keep_history_authors",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798162542690,
+      "tag": "0007_hash_session_tokens",
+      "breakpoints": true
     }
   ]
 }
