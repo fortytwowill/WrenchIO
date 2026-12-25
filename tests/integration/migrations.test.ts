@@ -58,7 +58,9 @@ describe.skipIf(!TEST_DATABASE_URL)("dropping the copy of the password", () => {
     expect(await sql`SELECT 1 FROM account`).toHaveLength(0);
 
     await sql`DELETE FROM own_user WHERE id = 900002`;
+    await sql`INSERT INTO push_notification_token (token, user_id) VALUES ('old-device', 900001)`;
     await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
+    expect(await sql`SELECT 1 FROM push_notification_token`).toHaveLength(0);
     expect(await columnLeft()).toBe(false);
     expect(await sql`SELECT user_id, provider_id, password FROM account`).toEqual([
       { user_id: "auth-1", provider_id: "credential", password: "hash-900001" },

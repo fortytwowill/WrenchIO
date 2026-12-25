@@ -64,6 +64,13 @@
       "when": 1798162917418,
       "tag": "0008_drop_own_user_password",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798163012132,
+      "tag": "0009_delete_push_tokens",
+      "breakpoints": true
     }
   ]
 }
