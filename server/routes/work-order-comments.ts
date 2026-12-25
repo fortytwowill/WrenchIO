@@ -40,6 +40,7 @@ router.post("/comments/search/:workOrderId", requireClient, async (req, res) => 
     updatedAt: null,
     sourceOperationId: null,
     user: entry.user,
+    authorDeleted: false,
     content: entry.name,
     files: [],
     system: true,

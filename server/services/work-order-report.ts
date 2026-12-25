@@ -368,7 +368,7 @@ async function commentSection(
   for (const row of rows) {
     const author = row.userId ? authors.get(row.userId) : undefined;
     body.push(
-      { text: author ? `${author.firstName} ${author.lastName}` : label("report_deletedUser"), bold: true },
+      { text: author ? `${author.firstName} ${author.lastName}` : row.userId === null ? label("report_deletedUser") : "", bold: true },
       { text: day(row.updatedAt ?? row.createdAt), color: "#667085" },
       { text: row.content.replace(/@\[(.*?)\]\(user:\d+\)/g, "@$1"), margin: [0, 0, 0, 6] },
       ...(await images(attached.filter((a) => a.commentId === row.id).map((a) => a.file))),

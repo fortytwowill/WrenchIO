@@ -74,7 +74,9 @@ export async function commentShows(rows: (typeof comment.$inferSelect)[]) {
   return rows.map((r) => ({
     ...auditFields({ ...r, id: r.id! }),
     sourceOperationId: r.sourceOperationId,
+    // A missing `user` may also be a supervising company's person, whom a child company cannot see.
     user: (r.userId && users.get(r.userId)) || null,
+    authorDeleted: r.userId === null,
     content: r.content,
     files: links.filter((l) => l.commentId === r.id).map((l) => fileShow(l.file)),
     system: false,

@@ -1,6 +1,8 @@
 /** The work order lifecycle, ported from the Java integration and service tests. */
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { asSystem } from "../../server/db/scope.ts";
+import type { ReportConfig } from "../../server/services/work-order-report.ts";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const DAY = 86_400_000;
@@ -221,6 +223,23 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
     expect(await ofWorkOrder(child.client, fired!.id)).toEqual({
       companyId: child.user.companyId, primaryUserId: me.id, locationId: comesFromAbove.location.id, assignedTo: [me.id],
     });
+  });
+
+  test("does not call a supervising company's author a deleted user to the child company", async () => {
+    const { child } = await supervised();
+    const { id } = await ok(child.client.post("/work-orders", { title: "Boiler" }));
+    await ok(admin.post("/comments", { workOrder: { id }, content: "Ordered the valve" }));
+    // A child user cannot see the parent's person, who still exists.
+    const [seen] = await ok<Row[]>(child.client.post(`/comments/search/${id}`));
+    expect(seen).toMatchObject({ content: "Ordered the valve", user: null, authorDeleted: false });
+    // Dynamic: these modules read the environment startServer() sets.
+    const { loadActor, runAs } = await import("../../server/lib/context.ts");
+    const { reportDefinition } = await import("../../server/services/work-order-report.ts");
+    const { viewableWorkOrder } = await import("../../server/services/work-order-access.ts");
+    const who = (await asSystem(() => loadActor(child.user.id)))!;
+    const report = await runAs(who, async () => reportDefinition(await viewableWorkOrder(id), { comments: true } as ReportConfig));
+    expect(JSON.stringify(report)).toContain("Ordered the valve");
+    expect(JSON.stringify(report)).not.toContain("Deleted user");
   });
 
   test("deletes a work order without time, costs or parts, with everything else on it, keeping its revisions", async () => {
