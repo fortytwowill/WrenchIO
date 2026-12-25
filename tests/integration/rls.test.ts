@@ -55,6 +55,20 @@ describe.skipIf(!TEST_DATABASE_URL)("row-level security", () => {
     ).rejects.toMatchObject(denied);
   });
 
+  it("refuses a direct reference outside the writing scope", async () => {
+    const { asset, location, systemDb, db } = database;
+    const [theirs] = await systemDb.insert(location).values({ name: "B yard", companyId: b.companyId, isDemo: false, hidden: false, archived: false }).returning({ id: location.id });
+    const [theirAsset] = await systemDb.select({ id: asset.id }).from(asset).where(sql`company_id = ${b.companyId}`);
+    const mine = { name: "Placed", companyId: a.companyId, archived: false, isDemo: false };
+    await expect(asA(() => db.insert(asset).values({ ...mine, locationId: theirs!.id }))).rejects.toMatchObject(denied);
+    await expect(asA(() => db.update(asset).set({ parentAssetId: theirAsset!.id }).where(sql`id = ${ownAsset}`))).rejects.toMatchObject(denied);
+    // A parent company's scope holds both.
+    await scope.asCompanies([a.companyId, b.companyId], () => db.update(asset).set({ parentAssetId: theirAsset!.id }).where(sql`id = ${ownAsset}`));
+    // The stored value of an old row does not stop other changes to it.
+    await expect(asA(() => db.update(asset).set({ name: "Renamed", parentAssetId: theirAsset!.id }).where(sql`id = ${ownAsset}`).returning({ id: asset.id }))).resolves.toHaveLength(1);
+    await systemDb.update(asset).set({ parentAssetId: null }).where(sql`id = ${ownAsset}`);
+  });
+
   it("lets a company read the default roles and change none", async () => {
     const found = await asA(() => database.db.execute(sql`select id from role where company_settings_id is null limit 1`));
     expect(found).toHaveLength(1);
