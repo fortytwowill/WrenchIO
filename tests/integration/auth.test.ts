@@ -12,7 +12,7 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { eq } from "drizzle-orm";
 import { Client as Ldap } from "ldapts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../../server/lib/tokens.ts";
 import { beforeSso, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 import { asSystem } from "../../server/db/scope.ts";
@@ -262,6 +262,19 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await signIn(owner.email)).status).toBe(401);
     expect((await signIn(owner.email, NEW_PASSWORD)).status).toBe(200);
     expect((await reset(PASSWORD)).status).toBe(400);
+  });
+
+  it("logs mail it cannot send without the address or the subject", async () => {
+    const owner = await server.signUp("unsent");
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
+      const lines = logged.mock.calls.join("\n");
+      expect(lines).toContain("[mail] reset-password to 1 recipient(s)");
+      expect(lines).not.toContain(owner.email);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("does not reveal which addresses have accounts, and limits reset mail per address", async () => {

@@ -94,6 +94,8 @@ export async function startMailbox(): Promise<Mailbox> {
           data = true;
           socket.write("354 go\r\n");
         } else if (command === "QUIT") socket.end("221 bye\r\n");
+        // As a real server answers for an unknown address: it names it.
+        else if (command === "RCPT" && to.at(-1)!.startsWith("refused")) socket.write(`550 5.1.1 <${to.pop()}> unknown user\r\n`);
         else socket.write("250 ok\r\n");
       }
     });

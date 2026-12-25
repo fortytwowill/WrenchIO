@@ -53,11 +53,8 @@ async function byLanguage(to: string[], fallback: Locale): Promise<Map<Locale, s
 export async function sendMail(mail: Mail): Promise<void> {
   // Bug reports go to the operator, so the switch for user notifications does not apply.
   if ((!config.EMAIL_NOTIFICATIONS && mail.template !== "bug-report") || !mail.to.length) return;
-  // No mail server: say what would have gone out, never links or tokens.
-  if (!transport) {
-    const subject = t(mail.locale, mail.subjectKey, { brand: BRAND, ...mail.params });
-    return void console.log(`[mail] "${subject}" to ${mail.to.join(", ")} (SMTP_URL not set)`);
-  }
+  // No mail server: say what would have gone out. Logs never carry addresses, subjects, links or tokens.
+  if (!transport) return void console.log(`[mail] ${mail.template} to ${mail.to.length} recipient(s) (SMTP_URL not set)`);
   try {
     const appUrl = config.APP_URL.replace(/\/+$/, "");
     const attachments = mail.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content) }));
@@ -70,8 +67,11 @@ export async function sendMail(mail: Mail): Promise<void> {
       }
     }
   } catch (error) {
-    console.error(`[mail] "${mail.subjectKey}" (${mail.template}) failed`, error);
-    reportError(error);
+    // A mail server's answer names the address it refused.
+    const { code, message } = error as { code?: string; message?: string };
+    const failure = new Error(`[mail] ${mail.template} failed: ${code ?? ""} ${String(message).replace(/[^\s<>"']+@[^\s<>"']+/g, "<address>")}`);
+    console.error(failure.message);
+    reportError(failure);
   }
 }
 

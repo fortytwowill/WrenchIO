@@ -1,6 +1,6 @@
 /** Account e-mails: what the links in them do, and what the database keeps of them. */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Mailbox, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
@@ -54,6 +54,20 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     return { email, client };
   }
   const activate = (token: string) => server.client().post<{ email: string }>("/auth/activate-account", { token });
+
+  it("logs a refused mail without the address or the subject", async () => {
+    const { sendMail } = await import("../../server/lib/emails.ts");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await sendMail({ to: [address("refused")], subjectKey: "email.resetSubject", template: "reset-password", params: { url: APP }, locale: "en-CA" });
+      const line = logged.mock.calls.join(" ");
+      expect(line).toContain("[mail] reset-password failed");
+      expect(line).toContain("<address>");
+      expect(line).not.toContain("@");
+    } finally {
+      logged.mockRestore();
+    }
+  });
 
   it("keeps no usable token of an activation, deletion or reset link", async () => {
     const { db, verificationToken, verification, eq } = await database();
