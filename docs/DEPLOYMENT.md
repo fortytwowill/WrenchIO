@@ -43,8 +43,20 @@ scripts/backup.sh            # writes backups/<UTC time>/database.dump and files
 Copy the folder off the machine and keep `.env` somewhere safe. Back up before every upgrade.
 
 A backup holds password hashes and all company data. The scripts make it readable only by the account
-that runs them; encrypt the copies you move elsewhere. Backups made by an earlier version keep their
-permissions, so close them once: `chmod -R go= backups`.
+that runs them. Backups made by an earlier version keep their permissions, so close them once:
+`chmod -R go= backups`.
+
+To encrypt a backup, give the absolute path of a file whose first line is a long random passphrase:
+
+```bash
+openssl rand -base64 32 > /root/wrenchio-backup.key   # once; keep a copy somewhere else
+BACKUP_PASSPHRASE_FILE=/root/wrenchio-backup.key scripts/backup.sh
+BACKUP_PASSPHRASE_FILE=/root/wrenchio-backup.key scripts/restore.sh backups/<time>
+```
+
+The files are `database.dump.enc` and `files.tar.enc` (AES-256, `openssl enc`). **A lost passphrase loses
+the backup**, so do not keep its only copy on the machine being backed up. Encryption hides the contents;
+it does not show whether someone changed them, so keep write access to backups restricted.
 
 ## Restore
 
@@ -67,8 +79,8 @@ git pull
 kiri compose up -d --build
 ```
 
-To roll back, check out the previous version and restore the backup as above. Migrations only add,
-but a restore is the supported way back.
+To roll back, check out the previous version and restore the backup as above. An older version may not
+run on a migrated database (`own_user.password` was removed), so a restore is the only way back.
 
 A new PostgreSQL major version cannot open older data files: back up, start with an empty volume and
 restore.

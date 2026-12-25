@@ -5,7 +5,7 @@
  * inside the subquery. A table without a rule keeps row-level security on with no policy
  * and no grant. FORCE is not used: the owner must stay exempt, or data migrations and
  * owner scripts would silently change no rows. Foreign-key checks run outside row-level
- * security, so direct references are still checked by assertRefs.
+ * security, so the direct references a company writes are checked by a trigger (REFS).
  */
 import type postgres from "postgres";
 import { GROUP_ROLES, ensureGroupRoles } from "./roles.ts";
@@ -25,44 +25,54 @@ export interface Rule {
   grants: string;
   /** Every `table.column` the policies read. */
   columns: string[];
+  /** Columns whose parent a company's write must already see to pass the policy. */
+  checked: string[];
 }
 
 const ALL = "SELECT, INSERT, UPDATE, DELETE";
 
 const quoted = (table: string) => `"${table}"`;
 
-const tenant = (using: string, columns: string[], grants = ALL, check = using): Rule => ({
+const tenant = (using: string, columns: string[], grants = ALL, checked: string[] = [], check = using): Rule => ({
   policies: [{ name: "tenant", command: "ALL", using, check }],
   grants,
   columns,
+  checked,
 });
 
 const exists = (from: string, where: string) => `EXISTS (SELECT 1 FROM ${from} WHERE ${where})`;
 
 /** Rows carrying their company. */
 const byCompany = (column = "company_id", table?: string): Rule =>
-  tenant(`${column} = ANY (app.company_ids())`, table ? [`${table}.${column}`] : []);
+  tenant(`${column} = ANY (app.company_ids())`, table ? [`${table}.${column}`] : [], ALL, [column]);
 
 /** Rows that follow another row. */
 const byParent = (table: string, fk: string, parent: string, grants = ALL): Rule =>
-  tenant(exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`), [`${table}.${fk}`, `${parent}.id`], grants);
+  tenant(exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`), [`${table}.${fk}`, `${parent}.id`], grants, [fk]);
 
-/** Link tables: visible with the owning side; writing needs both sides. */
+/** Every table a link table points at from its other side. */
+const linked = new Set<string>();
+
+/** Link tables: visible with the owning side; writing needs both sides, the other may be a supervisor's. */
 function link(table: string, ownerFk: string, owner: string, otherFk: string, other: string): Rule {
+  linked.add(other);
   const side = (fk: string, parent: string) => exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`);
   return tenant(
     side(ownerFk, owner),
     [`${table}.${ownerFk}`, `${table}.${otherFk}`, `${owner}.id`, `${other}.id`],
     ALL,
-    `${side(ownerFk, owner)} AND ${side(otherFk, other)}`,
+    [ownerFk, otherFk],
+    `${side(ownerFk, owner)} AND (${side(otherFk, other)} OR app.supervisor_has('${other}', ${quoted(table)}.${otherFk}::text))`,
   );
 }
 
 const bySettings = (table: string): Rule =>
-  tenant(exists("company c", `c.company_settings_id = ${table}.company_settings_id`), [
-    `${table}.company_settings_id`,
-    "company.company_settings_id",
-  ]);
+  tenant(
+    exists("company c", `c.company_settings_id = ${table}.company_settings_id`),
+    [`${table}.company_settings_id`, "company.company_settings_id"],
+    ALL,
+    ["company_settings_id"],
+  );
 
 /** Settings rows that company_settings points at, or that point back at it. */
 const byConfig = (table: string, back: string): Rule =>
@@ -73,10 +83,10 @@ const byConfig = (table: string, back: string): Rule =>
   ]);
 
 /** Lists every company reads and none changes. */
-const shared: Rule = { policies: [{ name: "tenant_read", command: "SELECT", using: "true" }], grants: "SELECT", columns: [] };
+const shared: Rule = { policies: [{ name: "tenant_read", command: "SELECT", using: "true" }], grants: "SELECT", columns: [], checked: [] };
 
 /** Tables no company scope may touch. */
-const system: Rule = { policies: [], grants: "", columns: [] };
+const system: Rule = { policies: [], grants: "", columns: [], checked: [] };
 
 const ownRole = exists("company c", "c.company_settings_id = role.company_settings_id");
 
@@ -90,6 +100,7 @@ const roleRule: Rule = {
   ],
   grants: ALL,
   columns: ["role.company_settings_id", "company.company_settings_id"],
+  checked: ["company_settings_id"],
 };
 
 function rolePermissions(table: string): Rule {
@@ -104,6 +115,7 @@ function rolePermissions(table: string): Rule {
     ],
     grants: ALL,
     columns: [`${table}.role_id`, "role.id", "role.company_settings_id"],
+    checked: ["role_id"],
   };
 }
 
@@ -132,6 +144,7 @@ const rules: Record<string, Rule> = {
     ],
     grants: "SELECT, INSERT",
     columns: ["revinfo.user_id", "revinfo.rev", "work_order_aud.rev"],
+    checked: ["user_id"],
   },
   user_invitation: tenant(
     `${exists("own_user u", "u.id = user_invitation.created_by")} OR ${exists("role r", "r.id = user_invitation.role_id AND r.company_settings_id IS NOT NULL")}`,
@@ -141,6 +154,7 @@ const rules: Record<string, Rule> = {
     policies: [{ name: "tenant_read", command: "SELECT", using: exists("own_user u", "u.id IN (super_user_id, child_user_id)") }],
     grants: "SELECT",
     columns: ["super_account_relation.super_user_id", "super_account_relation.child_user_id"],
+    checked: [],
   },
   field_configuration: tenant(
     `${exists("work_order_configuration c", "c.id = work_order_configuration_id")} OR ${exists("work_order_request_configuration c", "c.id = work_order_request_configuration_id")}`,
@@ -155,6 +169,7 @@ const rules: Record<string, Rule> = {
     policies: [{ name: "tenant_read", command: "SELECT", using: exists("company c", "c.subscription_id = subscription.id") }],
     grants: "SELECT",
     columns: ["company.subscription_id", "subscription.id"],
+    checked: [],
   },
 
   general_preferences: byConfig("general_preferences", "general_preferences_id"),
@@ -179,23 +194,23 @@ const rules: Record<string, Rule> = {
   keygen_request_tracker: system,
 };
 
-for (const table of [
+/** Tables whose rows carry their company. */
+const COMPANY_TABLES = [
   "api_key", "asset", "asset_downtime", "comment", "custom_sequence", "customer", "deprecation", "file", "labor",
   "location", "meter", "mobile_offline_device", "mobile_offline_preparation", "mobile_offline_receipt", "multi_parts",
   "own_user", "part", "part_quantity", "part_transaction", "preventive_maintenance", "purchase_order", "relation",
   "request", "request_portal", "request_portal_field", "subscription_change_request", "task", "task_base",
   "task_option", "team", "vendor", "webhook_endpoint", "work_order", "work_order_meter_trigger", "workflow",
   "workflow_action", "workflow_condition",
-]) {
-  rules[table] = byCompany("company_id", table);
-}
+];
+for (const table of COMPANY_TABLES) rules[table] = byCompany("company_id", table);
 
-for (const table of [
+/** Tables whose rows belong to a company through its settings. */
+const SETTINGS_TABLES = [
   "asset_category", "cost_category", "work_order_category", "time_category", "purchase_order_category",
   "part_category", "meter_category", "checklist", "custom_field",
-]) {
-  rules[table] = bySettings(table);
-}
+];
+for (const table of SETTINGS_TABLES) rules[table] = bySettings(table);
 
 for (const [table, fk, parent, grants] of [
   ["additional_cost", "work_order_id", "work_order"],
@@ -271,8 +286,139 @@ for (const [table, ownerFk, owner, otherFk, other] of [
 
 export const RULES: Readonly<Record<string, Rule>> = rules;
 
+/**
+ * Direct references a company writes that no policy checks, as `column: parent` per table. A new or
+ * changed value must be visible in the writing scope; unchanged values of old rows pass. Left out:
+ * `work_order_aud`, a copy of values already stored, which may include a parent company's ids.
+ */
+export const REFS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  additional_cost: { assigned_to_id: "own_user", category_id: "cost_category" },
+  api_key: { user_id: "own_user" },
+  asset: {
+    category_id: "asset_category", deprecation_id: "deprecation", image_id: "file", location_id: "location",
+    parent_asset_id: "asset", primary_user_id: "own_user",
+  },
+  asset_downtime: { asset_id: "asset" },
+  comment: { user_id: "own_user", work_order_id: "work_order" },
+  company: { company_settings_id: "company_settings", logo_id: "file", subscription_id: "subscription" },
+  company_settings: {
+    company_id: "company", general_preferences_id: "general_preferences", ui_configuration_id: "ui_configuration",
+    work_order_configuration_id: "work_order_configuration",
+    work_order_request_configuration_id: "work_order_request_configuration",
+  },
+  custom_field_value: {
+    asset_id: "asset", customer_id: "customer", location_id: "location", meter_id: "meter", part_id: "part",
+    preventive_maintenance_id: "preventive_maintenance", request_id: "request", vendor_id: "vendor",
+    work_order_id: "work_order", work_order_meter_trigger_id: "work_order_meter_trigger",
+  },
+  field_configuration: {
+    work_order_configuration_id: "work_order_configuration",
+    work_order_request_configuration_id: "work_order_request_configuration",
+  },
+  file: { task_id: "task" },
+  floor_plan: { image_id: "file" },
+  general_preferences: { company_settings_id: "company_settings" },
+  labor: { assigned_to_id: "own_user", time_category_id: "time_category", work_order_id: "work_order" },
+  location: { image_id: "file", parent_location_id: "location" },
+  meter: { asset_id: "asset", image_id: "file", location_id: "location", meter_category_id: "meter_category" },
+  own_user: {
+    app_stats_id: "user_app_stats", auth_user_id: "user", image_id: "file", location_id: "location",
+    role_id: "role", shift_configuration_id: "shift_configuration", user_settings_id: "user_settings",
+  },
+  part: { category_id: "part_category", image_id: "file" },
+  part_quantity: { part_id: "part", purchase_order_id: "purchase_order", work_order_id: "work_order" },
+  part_transaction: { part_id: "part", work_order_id: "work_order" },
+  preventive_maintenance: {
+    asset_id: "asset", category_id: "work_order_category", image_id: "file", location_id: "location",
+    primary_user_id: "own_user", schedule_id: "schedule", team_id: "team",
+  },
+  purchase_order: { category_id: "purchase_order_category", vendor_id: "vendor" },
+  relation: { child_id: "work_order", parent_id: "work_order" },
+  request: {
+    asset_id: "asset", audio_description_id: "file", category_id: "work_order_category", image_id: "file",
+    location_id: "location", primary_user_id: "own_user", request_portal_id: "request_portal", team_id: "team",
+    work_order_id: "work_order",
+  },
+  request_portal_field: { asset_id: "asset", location_id: "location", request_portal_id: "request_portal" },
+  schedule: { preventive_maintenance_id: "preventive_maintenance" },
+  task: { preventive_maintenance_id: "preventive_maintenance", task_base_id: "task_base", work_order_id: "work_order" },
+  task_base: { asset_id: "asset", meter_id: "meter", user_id: "own_user" },
+  task_option: { task_base_id: "task_base" },
+  ui_configuration: { company_settings_id: "company_settings" },
+  user_invitation: { role_id: "role" },
+  work_order: {
+    asset_id: "asset", category_id: "work_order_category", completed_by_id: "own_user", image_id: "file",
+    location_id: "location", parent_preventive_maintenance_id: "preventive_maintenance",
+    parent_request_id: "request", primary_user_id: "own_user", signature_id: "file", team_id: "team",
+  },
+  work_order_configuration: { company_settings_id: "company_settings" },
+  work_order_history: { user_id: "own_user" },
+  work_order_meter_trigger: {
+    asset_id: "asset", category_id: "work_order_category", image_id: "file", location_id: "location",
+    meter_id: "meter", primary_user_id: "own_user", team_id: "team",
+  },
+  work_order_request_configuration: { company_settings_id: "company_settings" },
+  workflow: { action_id: "workflow_action" },
+  workflow_action: {
+    asset_id: "asset", checklist_id: "checklist", location_id: "location",
+    purchase_order_category_id: "purchase_order_category", team_id: "team", user_id: "own_user",
+    vendor_id: "vendor", work_order_category_id: "work_order_category",
+  },
+  workflow_condition: {
+    asset_id: "asset", location_id: "location", part_id: "part",
+    purchase_order_category_id: "purchase_order_category", team_id: "team", user_id: "own_user",
+    vendor_id: "vendor", work_order_category_id: "work_order_category",
+  },
+};
+
+/**
+ * Whether a row belongs to a company that supervises one in scope. A super account puts its own people,
+ * places and categories on a child's records, and the child's own work copies them on (an approved
+ * request, a fired meter trigger). One level up only, and only yes or no.
+ */
+function supervisorHas(): string {
+  const referenced = new Set([...linked, ...Object.values(REFS).flatMap((refs) => Object.values(refs))]);
+  const cases = [
+    ...COMPANY_TABLES.map((table) => [table, "company_id"]),
+    ...SETTINGS_TABLES.map((table) => [table, "company_settings_id"]),
+  ]
+    .filter(([table]) => referenced.has(table!))
+    .map(([table, owner]) => `WHEN '${table}' THEN EXISTS (SELECT 1 FROM public."${table}" p JOIN above a USING (${owner}) WHERE p.id = ref::bigint)`);
+  return `CREATE OR REPLACE FUNCTION app.supervisor_has(parent text, ref text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+    WITH above AS (
+      SELECT c.id AS company_id, c.company_settings_id FROM public.super_account_relation r
+      JOIN public.own_user child ON child.id = r.child_user_id
+      JOIN public.own_user supervisor ON supervisor.id = r.super_user_id
+      JOIN public.company c ON c.id = supervisor.company_id
+      WHERE child.company_id = ANY (app.company_ids()))
+    SELECT CASE parent ${cases.join("\n      ")} ELSE false END
+    $fn$`;
+}
+
+/**
+ * SECURITY INVOKER: the parent is looked up under the writer's own row-level security, and only then,
+ * through app.supervisor_has, among the supervising company's rows.
+ */
+const CHECK_REF = `CREATE OR REPLACE FUNCTION app.check_ref() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+  SET search_path = pg_catalog, public AS $fn$
+  DECLARE ok boolean;
+  BEGIN
+    IF TG_OP = 'UPDATE' AND to_jsonb(NEW)->TG_ARGV[1] IS NOT DISTINCT FROM to_jsonb(OLD)->TG_ARGV[1] THEN
+      RETURN NEW;
+    END IF;
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I p WHERE p.id = ($1).%I)', TG_ARGV[0], TG_ARGV[1]) INTO ok USING NEW;
+    -- Nested: PostgreSQL checks EXECUTE on every function of an expression, and only wrenchio_tenant has it.
+    IF NOT ok THEN
+      IF NOT app.supervisor_has(TG_ARGV[0], to_jsonb(NEW)->>TG_ARGV[1]) THEN
+        RAISE EXCEPTION '%.% points outside the company scope', TG_TABLE_NAME, TG_ARGV[1] USING ERRCODE = 'insufficient_privilege';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END $fn$`;
+
 export function rlsStatements(): string[] {
-  return Object.entries(RULES).flatMap(([table, rule]) => [
+  const policies = Object.entries(RULES).flatMap(([table, rule]) => [
     ...rule.policies.map(
       ({ name, command, using, check }) =>
         `CREATE POLICY ${name} ON public."${table}" FOR ${command} TO wrenchio_tenant` +
@@ -282,6 +428,14 @@ export function rlsStatements(): string[] {
     ...(rule.grants ? [`GRANT ${rule.grants} ON public."${table}" TO wrenchio_tenant`] : []),
     `GRANT ${ALL} ON public."${table}" TO wrenchio_system`,
   ]);
+  const triggers = Object.entries(REFS).flatMap(([table, refs]) =>
+    Object.entries(refs).map(
+      ([column, parent]) =>
+        `CREATE TRIGGER tenant_ref_${column} BEFORE INSERT OR UPDATE OF "${column}" ON public."${table}" ` +
+        `FOR EACH ROW WHEN (NEW."${column}" IS NOT NULL) EXECUTE FUNCTION app.check_ref('${parent}', '${column}')`,
+    ),
+  );
+  return [...policies, ...triggers];
 }
 
 /** Safe to run any number of times. */
@@ -293,6 +447,10 @@ export async function applyRls(owner: postgres.Sql): Promise<void> {
       "CREATE SCHEMA IF NOT EXISTS app",
       `CREATE OR REPLACE FUNCTION app.company_ids() RETURNS bigint[] LANGUAGE sql STABLE PARALLEL SAFE
          AS $fn$ SELECT string_to_array(nullif(current_setting('app.company_ids', true), ''), ',')::bigint[] $fn$`,
+      CHECK_REF,
+      supervisorHas(),
+      "REVOKE ALL ON FUNCTION app.supervisor_has(text, text) FROM PUBLIC",
+      "GRANT EXECUTE ON FUNCTION app.supervisor_has(text, text) TO wrenchio_tenant",
       "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
       `GRANT USAGE ON SCHEMA app TO ${roles}`,
       `GRANT USAGE ON SCHEMA public TO ${roles}`,
@@ -310,6 +468,10 @@ export async function applyRls(owner: postgres.Sql): Promise<void> {
     const policies = await tx<{ tablename: string; policyname: string }[]>`
       select tablename, policyname from pg_policies where schemaname = 'public'`;
     for (const { tablename, policyname } of policies) await tx`drop policy ${tx(policyname)} on public.${tx(tablename)}`;
+    const triggers = await tx<{ tablename: string; tgname: string }[]>`
+      select c.relname as tablename, t.tgname from pg_trigger t join pg_class c on c.oid = t.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and starts_with(t.tgname, 'tenant_ref_')`;
+    for (const { tablename, tgname } of triggers) await tx`drop trigger ${tx(tgname)} on public.${tx(tablename)}`;
 
     for (const statement of rlsStatements()) await tx.unsafe(statement);
     await tx.unsafe(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${roles}`);

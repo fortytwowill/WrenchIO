@@ -1,6 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
 import { currency, db, ownUser } from "../db/index.ts";
-import { hashPassword } from "../auth/password.ts";
 import { createCompany } from "./company.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
@@ -21,7 +20,6 @@ export async function domainUsesSso(email: string): Promise<boolean> {
 export async function provisionSsoPerson(identity: { id: string; email: string; name: string }, provider: string): Promise<void> {
   const email = identity.email.toLowerCase();
   const [first = "", ...rest] = identity.name.trim().split(/\s+/);
-  const passwordHash = await hashPassword(crypto.randomUUID());
   await db.transaction(async (tx) => {
     const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
     const { companyId } = await createCompany(tx, {
@@ -35,7 +33,6 @@ export async function provisionSsoPerson(identity: { id: string; email: string; 
       email,
       firstName: cleanText(first) || email.split("@")[0]!,
       lastName: cleanText(rest.join(" ")),
-      password: passwordHash,
       companyId,
       roleId: role!.id,
       ownsCompany: true,

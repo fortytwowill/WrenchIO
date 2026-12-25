@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { assertRuntimeRole, db, ownUser, role, webhookEndpoint } from "./db/index.ts";
 import { asSystem } from "./db/scope.ts";
-import { setPassword } from "./auth/credentials.ts";
+import { credentialHash, setPassword } from "./auth/credentials.ts";
 import { hashPassword, verifyPassword } from "./auth/password.ts";
 import { config } from "./config.ts";
 import { RoleCode, RoleType } from "./lib/enums.ts";
@@ -80,9 +80,10 @@ async function initializeSuperAdmin(): Promise<void> {
     if (admin.email.toLowerCase() !== SUPER_ADMIN_EMAIL) continue;
     // Read first, so a public default is refused even when it already matches.
     const next = superAdminPassword();
+    const held = admin.authUserId ? await credentialHash(admin.authUserId) : undefined;
     const upToDate = config.SUPER_ADMIN_PASSWORD
-      ? await verifyPassword(next, admin.password)
-      : !(await verifyPassword(PUBLIC_DEFAULT_PASSWORD, admin.password));
+      ? !!held && (await verifyPassword(next, held))
+      : !(held && (await verifyPassword(PUBLIC_DEFAULT_PASSWORD, held)));
     if (upToDate) continue;
     await setPassword(admin, await hashPassword(next));
     console.warn(

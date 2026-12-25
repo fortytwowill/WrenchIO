@@ -1,6 +1,8 @@
 /** The work order lifecycle, ported from the Java integration and service tests. */
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { asSystem } from "../../server/db/scope.ts";
+import type { ReportConfig } from "../../server/services/work-order-report.ts";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const DAY = 86_400_000;
@@ -170,6 +172,74 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
     await ok(admin.patch(`/work-orders/${made.id}`, { title: "Calendar", archived: true }));
     expect((await read(made.id)).archived).toBe(true);
     expect(await search()).toEqual([]);
+  });
+
+  test("links only work orders of one company, under that company, for a super account", async () => {
+    const child = await server.signUp("orders-child");
+    const theirs = async (title: string) => (await ok(child.client.post("/work-orders", { title }))).id as number;
+    const [first, second] = [await theirs("Child one"), await theirs("Child two")];
+    const own = await create();
+    await data.systemDb.insert(data.superAccountRelation).values({ superUserId: me.id, childUserId: child.user.id });
+    expect((await admin.post("/relations", { parent: { id: own.id }, child: { id: first } , relationType: "BLOCKS" })).status).toBe(400);
+    const link = await ok(admin.post("/relations", { parent: { id: first }, child: { id: second }, relationType: "BLOCKS" }));
+    expect((await admin.patch(`/relations/${link.id}`, { parent: { id: first }, child: { id: own.id } })).status).toBe(400);
+    // The link belongs to the child company, so its own people can remove it.
+    await ok(child.client.del(`/relations/${link.id}`));
+  });
+
+  /** `me` supervising a new company, with a place of the supervising company to put on its records. */
+  const supervised = async () => {
+    const child = await server.signUp("supervised");
+    await data.systemDb.insert(data.superAccountRelation).values({ superUserId: me.id, childUserId: child.user.id });
+    const theirs = async (path: string, body: Row) => ok(child.client.post(path, body));
+    const meter = await theirs("/meters", { name: "Hours", updateFrequency: 1, asset: { id: (await theirs("/assets", { name: "Press" })).id } });
+    const site = await ok(admin.post("/locations", { name: `Head office ${child.user.id}` }));
+    const comesFromAbove = { primaryUser: { id: me.id }, location: { id: site.id }, assignedTo: [{ id: me.id }] };
+    return { child, meter, comesFromAbove };
+  };
+  const ofWorkOrder = async (client: typeof admin, id: number) => {
+    // The child company reads it too.
+    await ok(client.get(`/work-orders/${id}`));
+    const [stored] = await data.systemDb.select().from(data.workOrder).where(eq(data.workOrder.id, id));
+    const assigned = await data.systemDb.select().from(data.workOrderAssignedTo).where(eq(data.workOrderAssignedTo.workOrderId, id));
+    return { companyId: stored!.companyId, primaryUserId: stored!.primaryUserId, locationId: stored!.locationId, assignedTo: assigned.map((a) => a.assignedToId) };
+  };
+
+  test("lets a child company approve a request that names its supervising company's person and place", async () => {
+    const { child, comesFromAbove } = await supervised();
+    const request = await ok(child.client.post("/requests", { title: "Door" }));
+    await ok(admin.patch(`/requests/${request.id}`, { title: "Door", ...comesFromAbove }));
+    const made = await ok(child.client.patch(`/requests/${request.id}/approve`, {}));
+    expect(await ofWorkOrder(child.client, made.id)).toEqual({
+      companyId: child.user.companyId, primaryUserId: me.id, locationId: comesFromAbove.location.id, assignedTo: [me.id],
+    });
+  });
+
+  test("lets a child company's reading fire a trigger that names its supervising company's person and place", async () => {
+    const { child, meter, comesFromAbove } = await supervised();
+    await ok(admin.post("/work-order-meter-triggers", { name: "Service", title: "Service", triggerCondition: "MORE_THAN", value: 10, meter: { id: meter.id }, ...comesFromAbove }));
+    await ok(child.client.post("/readings", { value: 11, meter: { id: meter.id } }));
+    const [fired] = await data.systemDb.select({ id: data.workOrder.id }).from(data.workOrder).where(eq(data.workOrder.companyId, child.user.companyId));
+    expect(await ofWorkOrder(child.client, fired!.id)).toEqual({
+      companyId: child.user.companyId, primaryUserId: me.id, locationId: comesFromAbove.location.id, assignedTo: [me.id],
+    });
+  });
+
+  test("does not call a supervising company's author a deleted user to the child company", async () => {
+    const { child } = await supervised();
+    const { id } = await ok(child.client.post("/work-orders", { title: "Boiler" }));
+    await ok(admin.post("/comments", { workOrder: { id }, content: "Ordered the valve" }));
+    // A child user cannot see the parent's person, who still exists.
+    const [seen] = await ok<Row[]>(child.client.post(`/comments/search/${id}`));
+    expect(seen).toMatchObject({ content: "Ordered the valve", user: null, authorDeleted: false });
+    // Dynamic: these modules read the environment startServer() sets.
+    const { loadActor, runAs } = await import("../../server/lib/context.ts");
+    const { reportDefinition } = await import("../../server/services/work-order-report.ts");
+    const { viewableWorkOrder } = await import("../../server/services/work-order-access.ts");
+    const who = (await asSystem(() => loadActor(child.user.id)))!;
+    const report = await runAs(who, async () => reportDefinition(await viewableWorkOrder(id), { comments: true } as ReportConfig));
+    expect(JSON.stringify(report)).toContain("Ordered the valve");
+    expect(JSON.stringify(report)).not.toContain("Deleted user");
   });
 
   test("deletes a work order without time, costs or parts, with everything else on it, keeping its revisions", async () => {

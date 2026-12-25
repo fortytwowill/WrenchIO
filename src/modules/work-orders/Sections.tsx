@@ -36,7 +36,7 @@ type Labor = {
 };
 type Cost = { id: number; description: string; cost: number; date: string | null; category: Named | null };
 type PartQuantity = { id: number; quantity: number; part: Named | null };
-type Comment = { id: number; content: string; createdAt: string; system: boolean; user: Named | null };
+type Comment = { id: number; content: string; createdAt: string; system: boolean; user: Named | null; authorDeleted: boolean };
 
 /** Shows a server refusal in a toast. Used for actions that do not sit inside a form. */
 function useReport() {
@@ -385,7 +385,7 @@ export function CommentsCard({ woId, canComment }: { woId: number; canComment: b
           <Stack key={c.id} gap={2}>
             <Group justify="space-between" wrap="nowrap" gap="xs">
               <Text size="xs" c="dimmed">
-                {labelOf(c.user)} · {formatDateTime(c.createdAt)}
+                {c.authorDeleted ? t("comments.deletedUser") : labelOf(c.user)} · {formatDateTime(c.createdAt)}
               </Text>
               {canComment && c.user?.id === user?.id && (
                 <ConfirmButton size="compact-xs" onConfirm={() => remove.mutateAsync(c.id)} />

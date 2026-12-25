@@ -43,6 +43,34 @@
       "when": 1798142647526,
       "tag": "0005_clear_plain_oauth_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798162410335,
+      "tag": "0006_keep_history_authors",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798162542690,
+      "tag": "0007_hash_session_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798162917418,
+      "tag": "0008_drop_own_user_password",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798163012132,
+      "tag": "0009_delete_push_tokens",
+      "breakpoints": true
     }
   ]
 }

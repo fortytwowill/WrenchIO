@@ -37,6 +37,10 @@ applies migrations; the container does this on start. Never edit a migration tha
 | `0002_schedule_state` | Supports the scheduler |
 | `0003_neat_lorna_dane` | Records whether an invitation was mailed |
 | `0004_deep_jackal` | Rate-limit tables; marks addresses of password-only accounts as unproven |
+| `0005_clear_plain_oauth_tokens` | Removes single sign-on tokens stored readable |
+| `0006_keep_history_authors` | Comments and history outlive their author's account |
+| `0007_hash_session_tokens` | Replaces stored session tokens with their hashes |
+| `0008_drop_own_user_password` | Gives every sign-in without a password account one (not those opened by single sign-on, whose column held a random hash), then drops `own_user.password`; stops if any password would be lost |
 
 On a database made by Java, the migrator checks that the last Liquibase change set is present and records the
 baseline without running it (`server/db/migrate.ts`).
@@ -70,7 +74,7 @@ One signed-in browser.
 | --- | --- | --- | --- |
 | `id` | text | Yes | key |
 | `expires_at` | timestamptz | Yes | |
-| `token` | text | Yes | unique |
+| `token` | text | Yes | unique; SHA-256 of the cookie's token, never the token (`server/auth/session-storage.ts`) |
 | `ip_address` | text | No | |
 | `user_agent` | text | No | |
 | `user_id` | text | Yes | `user` |
@@ -89,7 +93,6 @@ The person. `auth_user_id` links the sign-in identity.
 | `job_title` | varchar(255) | No | |
 | `last_name` | varchar(255) | Yes | |
 | `owns_company` | boolean | Yes | |
-| `password` | varchar(255) | Yes | |
 | `phone` | varchar(255) | No | |
 | `rate` | bigint | Yes | |
 | `username` | varchar(255) | Yes | |
@@ -958,7 +961,7 @@ that may be deleted:
 | Request portal | Its fields | Requests filed through it |
 | File | Its links | The stored object, on purpose (`server/routes/files.ts`) |
 | Person removed from People | Sign-in, sessions; API keys are revoked | The person's row, disabled, with a changed e-mail so the address can be used again |
-| Own account (mailed link) | The person, their comments and API keys | Work orders and time, without the person |
+| Own account (mailed link) | The person and API keys | Work orders, time, comments and history, without the person |
 | Custom role | Its permissions and pending invitations | Refused with 409 while anyone has the role (`server/routes/roles.ts`) |
 | Company (its owner deletes their account) | Everything with a foreign key to the company, and its people's sign-ins | Bug reports and stored files |
 

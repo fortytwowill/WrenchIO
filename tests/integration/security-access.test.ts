@@ -114,6 +114,13 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       meter = (await made(admin, "POST", "/meters", { name: "files meter", updateFrequency: 1, asset: ref(asset) })).id;
     });
 
+    it("are refused when another company's, even without the reference check before", async () => {
+      const { assertAttachable } = await import("../../server/lib/tenant.ts");
+      const { loadActor, runAs } = await import("../../server/lib/context.ts");
+      const who = (await asSystem(() => loadActor(crew.id)))!;
+      await expect(runAs(who, async () => assertAttachable([foreign]))).rejects.toMatchObject({ status: 403 });
+    });
+
     it.each(names)("on new %s are one's own, unless one may see other people's", async (kind) => {
       const { create, files } = kinds[kind];
       expect(await status(crew.client, "GET", `/files/${theirs}`)).toBe(403);
@@ -229,6 +236,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(manager.client, "DELETE", `/roles/${weak}`)).toBe(200);
       expect(await status(other, "DELETE", `/roles/${strong}`)).toBe(404);
       expect(await status(admin, "DELETE", `/roles/${strong}`)).toBe(200);
+    });
+  });
+
+  describe("working hours of others", () => {
+    it("are set only for people whose role one holds everything of", async () => {
+      const planner = await custom("planner", { viewPermissions: ["PEOPLE_AND_TEAMS"], editOtherPermissions: ["PEOPLE_AND_TEAMS"] });
+      const peer = await custom("peer", { viewPermissions: ["PEOPLE_AND_TEAMS"] });
+      const set = (personId: number) => status(planner.client, "PATCH", `/shift-configurations/user/${personId}`, { enabled: true });
+      expect(await set(adminId)).toBe(403);
+      expect(await set(peer.id)).toBe(200);
+      expect(await set(planner.id)).toBe(200);
     });
   });
 

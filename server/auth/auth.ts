@@ -15,8 +15,9 @@ import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../../src/i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { awaitsConfirmation, claimAccount, credentialHash, mirrorPassword, resetDeletesKeys } from "./credentials.ts";
+import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys } from "./credentials.ts";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
+import { withHashedSessionTokens } from "./session-storage.ts";
 
 const oauthProvider = ssoProviderId();
 
@@ -80,7 +81,9 @@ export const auth = betterAuth({
   trustedOrigins,
   // A failure Better Auth would show on its own page (a callback without state) goes to the sign-in page.
   onAPIError: { errorURL: new URL("/sign-in?sso=error", config.APP_URL).href },
-  database: drizzleAdapter(systemDb, { provider: "pg", schema: { user, session, account, verification, rateLimit } }),
+  database: withHashedSessionTokens(drizzleAdapter(systemDb, { provider: "pg", schema: { user, session, account, verification, rateLimit } })),
+  // These find sessions by user, where only the hash is known.
+  disabledPaths: ["/list-sessions", "/revoke-session", "/revoke-other-sessions"],
   // The tokens of reset links and provider round trips, readable only by whoever holds the link.
   verification: { storeIdentifier: "hashed" },
   emailAndPassword: {
@@ -102,7 +105,7 @@ export const auth = betterAuth({
       await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
     },
     onPasswordReset: async ({ user: who }) => {
-      await mirrorPassword(who.id);
+      await invalidateSessions(who.id);
       // The reset link was mailed, so its user owns the address.
       await claimAccount(who.id, { deleteKeys: true });
     },
@@ -210,7 +213,7 @@ export const auth = betterAuth({
       },
       update: {
         after: async (changed) => {
-          if (changed.providerId === "credential") await mirrorPassword(changed.userId);
+          if (changed.providerId === "credential") await invalidateSessions(changed.userId);
         },
       },
     },

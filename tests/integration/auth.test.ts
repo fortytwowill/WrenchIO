@@ -10,8 +10,10 @@
  */
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { eq } from "drizzle-orm";
 import { Client as Ldap } from "ldapts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../../server/lib/tokens.ts";
 import { beforeSso, type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 import { asSystem } from "../../server/db/scope.ts";
 
@@ -209,6 +211,24 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await server.client({ "x-forwarded-for": "203.0.113.9" }).post("/auth/sign-in/email", { email: owner.email, password: PASSWORD })).status).toBe(429);
   });
 
+  it("stores only the hash of a session token, and sign-out removes the row", async () => {
+    const owner = await server.signUp("hashed");
+    const reply = await server.client().post("/auth/sign-in/email", { email: owner.email, password: PASSWORD });
+    const cookie = reply.headers.getSetCookie().find((c) => c.startsWith("wrenchio.session_token="))!;
+    const raw = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1, cookie.indexOf(";"))).split(".")[0]!;
+    const { db, session, user } = await database();
+    const tokens = async () =>
+      (await db.select({ token: session.token }).from(session).innerJoin(user, eq(user.id, session.userId)).where(eq(user.email, owner.email))).map((r) => r.token);
+    expect(await tokens()).toContain(hashToken(raw));
+    expect(await tokens()).not.toContain(raw);
+    const browser = server.client({ cookie: cookie.slice(0, cookie.indexOf(";")) });
+    expect((await browser.get("/auth/me")).status).toBe(200);
+    expect((await browser.post("/auth/sign-out")).status).toBe(200);
+    expect(await tokens()).not.toContain(hashToken(raw));
+    expect((await browser.get("/auth/me")).status).toBe(401);
+    for (const path of ["/auth/list-sessions", "/auth/revoke-session"]) expect((await owner.client.post(path)).status).toBe(404);
+  });
+
   it("ends every other session when the password changes", async () => {
     const owner = await server.signUp("change");
     const path = "/auth/updatepwd";
@@ -242,6 +262,19 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await signIn(owner.email)).status).toBe(401);
     expect((await signIn(owner.email, NEW_PASSWORD)).status).toBe(200);
     expect((await reset(PASSWORD)).status).toBe(400);
+  });
+
+  it("logs mail it cannot send without the address or the subject", async () => {
+    const owner = await server.signUp("unsent");
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
+      const lines = logged.mock.calls.join("\n");
+      expect(lines).toContain("[mail] reset-password to 1 recipient(s)");
+      expect(lines).not.toContain(owner.email);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it("does not reveal which addresses have accounts, and limits reset mail per address", async () => {
@@ -356,6 +389,12 @@ describe.skipIf(!TEST_DATABASE_URL)("super admin password", () => {
       config.SUPER_ADMIN_PASSWORD = "Operator-rotated-secret-9";
       await initialize();
       expect((await admin.client.get("/auth/me")).status).toBe(401);
+      const platform = (await signIn(EMAIL, "Operator-rotated-secret-9")).client;
+      const owner = await server.signUp("platform-delete");
+      const { db, ownUser } = await database();
+      const [{ username }] = (await db.select({ username: ownUser.username }).from(ownUser).where(eq(ownUser.id, owner.user.id))) as [{ username: string }];
+      expect((await platform.del(`/auth/${username}`)).status).toBe(406);
+      expect((await owner.client.get("/auth/me")).status).toBe(200);
     } finally {
       config.SUPER_ADMIN_PASSWORD = undefined;
     }

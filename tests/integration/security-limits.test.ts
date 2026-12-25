@@ -74,6 +74,14 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     }
   });
 
+  it("refuses a sort key that only an object inherits, and a page far past any list", async () => {
+    for (const body of [{ sortField: "constructor" }, { sortField: "__proto__" }, { pageNum: 1e15 }]) {
+      expect((await boss.post("/vendors/search", body)).status).toBe(400);
+    }
+    const site = await boss.post<{ id: number }>("/locations", { name: `Paged ${run}` });
+    expect((await boss.get(`/locations/children/${site.body.id}/paginated?page=1e30`)).status).toBe(200);
+  });
+
   it("vendor and customer pick lists show only one's own without view other", async () => {
     expect((await boss.post("/vendors", { name: "Acme", companyName: "Acme", rate: 0 })).status).toBe(200);
     expect((await boss.post("/customers", { name: "Globex", rate: 0 })).status).toBe(200);

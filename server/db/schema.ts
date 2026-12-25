@@ -2329,7 +2329,8 @@ export const workOrderHistory = pgTable("work_order_history", {
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
-	userId: bigint("user_id", { mode: "number" }).notNull(),
+	// Null once the author's account is deleted: the history stays.
+	userId: bigint("user_id", { mode: "number" }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2342,7 +2343,7 @@ export const workOrderHistory = pgTable("work_order_history", {
 			columns: [table.userId],
 			foreignColumns: [ownUser.id],
 			name: "fkggkgvrsfxoevabt4igrse99m3"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 ]);
 
 export const superAccountRelation = pgTable("super_account_relation", {
@@ -2649,7 +2650,6 @@ export const ownUser = pgTable("own_user", {
 	jobTitle: varchar("job_title", { length: 255 }),
 	lastName: varchar("last_name", { length: 255 }).notNull(),
 	ownsCompany: boolean("owns_company").notNull(),
-	password: varchar({ length: 255 }).notNull(),
 	phone: varchar({ length: 255 }),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	rate: bigint({ mode: "number" }).notNull(),
@@ -3111,7 +3111,8 @@ export const comment = pgTable("comment", {
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
-	userId: bigint("user_id", { mode: "number" }).notNull(),
+	// Null once the author's account is deleted: the comment stays.
+	userId: bigint("user_id", { mode: "number" }),
 	content: text().notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
@@ -3132,7 +3133,7 @@ export const comment = pgTable("comment", {
 			columns: [table.userId],
 			foreignColumns: [ownUser.id],
 			name: "fk_comment_user"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],

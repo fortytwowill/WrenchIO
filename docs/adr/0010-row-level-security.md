@@ -33,5 +33,6 @@ One forgotten filter would have shown another company's rows.
 ## Limits
 
 This stops a query that forgot its filter. It does not stop SQL injection, because injected SQL can change
-the setting. Foreign-key checks run outside row-level security, so direct references stay checked by
-`assertRefs`.
+the setting. Foreign-key checks run outside row-level security, so a trigger (`REFS` in
+`server/db/rls.ts`) refuses a new or changed reference the writing scope cannot see. `assertRefs` stays
+for the 400 reply.

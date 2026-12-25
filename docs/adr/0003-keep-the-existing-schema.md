@@ -9,3 +9,6 @@ not run. Later migrations are additive: Better Auth tables, `own_user.auth_user_
 
 Tables for dropped features (subscriptions, licences, mobile offline, Quartz) stay, unused. Removing
 them would be destructive and needs its own approval.
+
+Approved exception: `0008_drop_own_user_password` removes `own_user.password`, a second copy of the hash
+that `account.password` holds. An image from before that migration cannot run on the migrated database.

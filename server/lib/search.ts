@@ -28,10 +28,13 @@ const filterField: z.ZodType<FilterField> = z.lazy(() =>
   }),
 );
 
+/** Far past any real list, so the offset stays a number the database accepts. */
+export const MAX_PAGE_NUM = 100_000;
+
 export const searchCriteria = z.object({
   filterFields: z.array(filterField).max(50).default([]),
   direction: z.enum(["ASC", "DESC"]).default("ASC"),
-  pageNum: z.coerce.number().int().min(0).default(0),
+  pageNum: z.coerce.number().int().min(0).max(MAX_PAGE_NUM).default(0),
   pageSize: z.coerce.number().int().min(1).max(10_000).default(10),
   sortField: z.string().default("id"),
 });
@@ -136,7 +139,7 @@ export function searchWhere(criteria: SearchCriteria, fields: SearchFields): SQL
 }
 
 export function searchOrder(criteria: SearchCriteria, fields: SearchFields, id: PgColumn): SQL[] {
-  const spec = fields[criteria.sortField];
+  const spec = Object.hasOwn(fields, criteria.sortField) ? fields[criteria.sortField] : undefined;
   const direction = criteria.direction === "DESC" ? desc : asc;
   if (!spec || ("column" in spec && spec.exists)) {
     if (criteria.sortField !== "id") throw badRequest("errors.invalidSearchField", { field: criteria.sortField });

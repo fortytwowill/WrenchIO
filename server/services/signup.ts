@@ -136,7 +136,6 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
     firstName,
     lastName,
     phone: cleanText(input.phone),
-    password: passwordHash,
     enabledInSubscription: true,
     language: input.language ? Language.indexOf(input.language) : null,
     utmSource: utm?.utm_source,

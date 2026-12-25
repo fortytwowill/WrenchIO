@@ -7,7 +7,7 @@ import { additionalCost, costCategory, db, ownUser, relation, workOrder } from "
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { RelationType, RelationTypeInternal } from "../lib/enums.ts";
-import { HttpError } from "../lib/errors.ts";
+import { badRequest, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
 import { additionalCostShows, openLinks, relationShows } from "../services/work-order-extras.ts";
@@ -121,8 +121,7 @@ router.post("/relations", requireClient, async (req, res) => {
   if (parentId === childId) throw new HttpError(406, "workOrders.selfRelation");
   await assertRefs(workOrder, "parent", input.parent);
   await assertRefs(workOrder, "child", input.child);
-  await viewableWorkOrder(parentId);
-  await viewableWorkOrder(childId);
+  const companyId = await sharedCompany(parentId, childId);
   const [existing] = await db
     .select({ id: relation.id })
     .from(relation)
@@ -148,7 +147,7 @@ router.post("/relations", requireClient, async (req, res) => {
   const [row] = await db
     .insert(relation)
     .values({
-      companyId: actor().companyId,
+      companyId,
       parentId,
       childId,
       relationType: RelationTypeInternal.indexOf(stored),
@@ -158,6 +157,14 @@ router.post("/relations", requireClient, async (req, res) => {
   const [shown] = await relationShows([row!]);
   res.json(shown);
 });
+
+/** The company of two viewable work orders. A super account reaches several, and a link stays inside one. */
+async function sharedCompany(parentId: number, childId: number): Promise<number> {
+  const parent = await viewableWorkOrder(parentId);
+  const child = await viewableWorkOrder(childId);
+  if (parent.companyId !== child.companyId) throw badRequest("errors.invalidReference", { field: "child" });
+  return parent.companyId;
+}
 
 async function editableRelation(id: number) {
   const found = await findOwned(relation, id);
@@ -171,12 +178,11 @@ router.patch("/relations/:id", requireClient, async (req, res) => {
   if (input.parent.id === input.child.id) throw new HttpError(406, "workOrders.selfRelation");
   await assertRefs(workOrder, "parent", input.parent);
   await assertRefs(workOrder, "child", input.child);
-  await viewableWorkOrder(input.parent.id);
-  await viewableWorkOrder(input.child.id);
+  const companyId = await sharedCompany(input.parent.id, input.child.id);
   if (input.parent.id !== found.parentId) await editableWorkOrder(input.parent.id);
   const [row] = await db
     .update(relation)
-    .set({ parentId: input.parent.id, childId: input.child.id, ...updatedByActor() })
+    .set({ companyId, parentId: input.parent.id, childId: input.child.id, ...updatedByActor() })
     .where(eq(relation.id, found.id))
     .returning();
   const [shown] = await relationShows([row!]);
