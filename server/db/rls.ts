@@ -50,15 +50,19 @@ const byCompany = (column = "company_id", table?: string): Rule =>
 const byParent = (table: string, fk: string, parent: string, grants = ALL): Rule =>
   tenant(exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`), [`${table}.${fk}`, `${parent}.id`], grants, [fk]);
 
-/** Link tables: visible with the owning side; writing needs both sides. */
+/** Every table a link table points at from its other side. */
+const linked = new Set<string>();
+
+/** Link tables: visible with the owning side; writing needs both sides, the other may be a supervisor's. */
 function link(table: string, ownerFk: string, owner: string, otherFk: string, other: string): Rule {
+  linked.add(other);
   const side = (fk: string, parent: string) => exists(`${quoted(parent)} p`, `p.id = ${quoted(table)}.${fk}`);
   return tenant(
     side(ownerFk, owner),
     [`${table}.${ownerFk}`, `${table}.${otherFk}`, `${owner}.id`, `${other}.id`],
     ALL,
     [ownerFk, otherFk],
-    `${side(ownerFk, owner)} AND ${side(otherFk, other)}`,
+    `${side(ownerFk, owner)} AND (${side(otherFk, other)} OR app.supervisor_has('${other}', ${quoted(table)}.${otherFk}::text))`,
   );
 }
 
@@ -190,23 +194,23 @@ const rules: Record<string, Rule> = {
   keygen_request_tracker: system,
 };
 
-for (const table of [
+/** Tables whose rows carry their company. */
+const COMPANY_TABLES = [
   "api_key", "asset", "asset_downtime", "comment", "custom_sequence", "customer", "deprecation", "file", "labor",
   "location", "meter", "mobile_offline_device", "mobile_offline_preparation", "mobile_offline_receipt", "multi_parts",
   "own_user", "part", "part_quantity", "part_transaction", "preventive_maintenance", "purchase_order", "relation",
   "request", "request_portal", "request_portal_field", "subscription_change_request", "task", "task_base",
   "task_option", "team", "vendor", "webhook_endpoint", "work_order", "work_order_meter_trigger", "workflow",
   "workflow_action", "workflow_condition",
-]) {
-  rules[table] = byCompany("company_id", table);
-}
+];
+for (const table of COMPANY_TABLES) rules[table] = byCompany("company_id", table);
 
-for (const table of [
+/** Tables whose rows belong to a company through its settings. */
+const SETTINGS_TABLES = [
   "asset_category", "cost_category", "work_order_category", "time_category", "purchase_order_category",
   "part_category", "meter_category", "checklist", "custom_field",
-]) {
-  rules[table] = bySettings(table);
-}
+];
+for (const table of SETTINGS_TABLES) rules[table] = bySettings(table);
 
 for (const [table, fk, parent, grants] of [
   ["additional_cost", "work_order_id", "work_order"],
@@ -367,7 +371,35 @@ export const REFS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   },
 };
 
-/** SECURITY INVOKER: the parent is looked up under the writer's own row-level security. */
+/**
+ * Whether a row belongs to a company that supervises one in scope. A super account puts its own people,
+ * places and categories on a child's records, and the child's own work copies them on (an approved
+ * request, a fired meter trigger). One level up only, and only yes or no.
+ */
+function supervisorHas(): string {
+  const referenced = new Set([...linked, ...Object.values(REFS).flatMap((refs) => Object.values(refs))]);
+  const cases = [
+    ...COMPANY_TABLES.map((table) => [table, "company_id"]),
+    ...SETTINGS_TABLES.map((table) => [table, "company_settings_id"]),
+  ]
+    .filter(([table]) => referenced.has(table!))
+    .map(([table, owner]) => `WHEN '${table}' THEN EXISTS (SELECT 1 FROM public."${table}" p JOIN above a USING (${owner}) WHERE p.id = ref::bigint)`);
+  return `CREATE OR REPLACE FUNCTION app.supervisor_has(parent text, ref text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+    WITH above AS (
+      SELECT c.id AS company_id, c.company_settings_id FROM public.super_account_relation r
+      JOIN public.own_user child ON child.id = r.child_user_id
+      JOIN public.own_user supervisor ON supervisor.id = r.super_user_id
+      JOIN public.company c ON c.id = supervisor.company_id
+      WHERE child.company_id = ANY (app.company_ids()))
+    SELECT CASE parent ${cases.join("\n      ")} ELSE false END
+    $fn$`;
+}
+
+/**
+ * SECURITY INVOKER: the parent is looked up under the writer's own row-level security, and only then,
+ * through app.supervisor_has, among the supervising company's rows.
+ */
 const CHECK_REF = `CREATE OR REPLACE FUNCTION app.check_ref() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
   SET search_path = pg_catalog, public AS $fn$
   DECLARE ok boolean;
@@ -376,8 +408,11 @@ const CHECK_REF = `CREATE OR REPLACE FUNCTION app.check_ref() RETURNS trigger LA
       RETURN NEW;
     END IF;
     EXECUTE format('SELECT EXISTS (SELECT 1 FROM public.%I p WHERE p.id = ($1).%I)', TG_ARGV[0], TG_ARGV[1]) INTO ok USING NEW;
+    -- Nested: PostgreSQL checks EXECUTE on every function of an expression, and only wrenchio_tenant has it.
     IF NOT ok THEN
-      RAISE EXCEPTION '%.% points outside the company scope', TG_TABLE_NAME, TG_ARGV[1] USING ERRCODE = 'insufficient_privilege';
+      IF NOT app.supervisor_has(TG_ARGV[0], to_jsonb(NEW)->>TG_ARGV[1]) THEN
+        RAISE EXCEPTION '%.% points outside the company scope', TG_TABLE_NAME, TG_ARGV[1] USING ERRCODE = 'insufficient_privilege';
+      END IF;
     END IF;
     RETURN NEW;
   END $fn$`;
@@ -413,6 +448,9 @@ export async function applyRls(owner: postgres.Sql): Promise<void> {
       `CREATE OR REPLACE FUNCTION app.company_ids() RETURNS bigint[] LANGUAGE sql STABLE PARALLEL SAFE
          AS $fn$ SELECT string_to_array(nullif(current_setting('app.company_ids', true), ''), ',')::bigint[] $fn$`,
       CHECK_REF,
+      supervisorHas(),
+      "REVOKE ALL ON FUNCTION app.supervisor_has(text, text) FROM PUBLIC",
+      "GRANT EXECUTE ON FUNCTION app.supervisor_has(text, text) TO wrenchio_tenant",
       "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
       `GRANT USAGE ON SCHEMA app TO ${roles}`,
       `GRANT USAGE ON SCHEMA public TO ${roles}`,

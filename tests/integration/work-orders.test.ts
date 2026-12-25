@@ -185,6 +185,44 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
     await ok(child.client.del(`/relations/${link.id}`));
   });
 
+  /** `me` supervising a new company, with a place of the supervising company to put on its records. */
+  const supervised = async () => {
+    const child = await server.signUp("supervised");
+    await data.systemDb.insert(data.superAccountRelation).values({ superUserId: me.id, childUserId: child.user.id });
+    const theirs = async (path: string, body: Row) => ok(child.client.post(path, body));
+    const meter = await theirs("/meters", { name: "Hours", updateFrequency: 1, asset: { id: (await theirs("/assets", { name: "Press" })).id } });
+    const site = await ok(admin.post("/locations", { name: `Head office ${child.user.id}` }));
+    const comesFromAbove = { primaryUser: { id: me.id }, location: { id: site.id }, assignedTo: [{ id: me.id }] };
+    return { child, meter, comesFromAbove };
+  };
+  const ofWorkOrder = async (client: typeof admin, id: number) => {
+    // The child company reads it too.
+    await ok(client.get(`/work-orders/${id}`));
+    const [stored] = await data.systemDb.select().from(data.workOrder).where(eq(data.workOrder.id, id));
+    const assigned = await data.systemDb.select().from(data.workOrderAssignedTo).where(eq(data.workOrderAssignedTo.workOrderId, id));
+    return { companyId: stored!.companyId, primaryUserId: stored!.primaryUserId, locationId: stored!.locationId, assignedTo: assigned.map((a) => a.assignedToId) };
+  };
+
+  test("lets a child company approve a request that names its supervising company's person and place", async () => {
+    const { child, comesFromAbove } = await supervised();
+    const request = await ok(child.client.post("/requests", { title: "Door" }));
+    await ok(admin.patch(`/requests/${request.id}`, { title: "Door", ...comesFromAbove }));
+    const made = await ok(child.client.patch(`/requests/${request.id}/approve`, {}));
+    expect(await ofWorkOrder(child.client, made.id)).toEqual({
+      companyId: child.user.companyId, primaryUserId: me.id, locationId: comesFromAbove.location.id, assignedTo: [me.id],
+    });
+  });
+
+  test("lets a child company's reading fire a trigger that names its supervising company's person and place", async () => {
+    const { child, meter, comesFromAbove } = await supervised();
+    await ok(admin.post("/work-order-meter-triggers", { name: "Service", title: "Service", triggerCondition: "MORE_THAN", value: 10, meter: { id: meter.id }, ...comesFromAbove }));
+    await ok(child.client.post("/readings", { value: 11, meter: { id: meter.id } }));
+    const [fired] = await data.systemDb.select({ id: data.workOrder.id }).from(data.workOrder).where(eq(data.workOrder.companyId, child.user.companyId));
+    expect(await ofWorkOrder(child.client, fired!.id)).toEqual({
+      companyId: child.user.companyId, primaryUserId: me.id, locationId: comesFromAbove.location.id, assignedTo: [me.id],
+    });
+  });
+
   test("deletes a work order without time, costs or parts, with everything else on it, keeping its revisions", async () => {
     const { id } = await create({ assignedTo: [{ id: me.id }] });
     const other = await create();
