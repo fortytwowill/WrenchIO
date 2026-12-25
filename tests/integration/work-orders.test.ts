@@ -172,6 +172,19 @@ describe.skipIf(!TEST_DATABASE_URL)("work orders", () => {
     expect(await search()).toEqual([]);
   });
 
+  test("links only work orders of one company, under that company, for a super account", async () => {
+    const child = await server.signUp("orders-child");
+    const theirs = async (title: string) => (await ok(child.client.post("/work-orders", { title }))).id as number;
+    const [first, second] = [await theirs("Child one"), await theirs("Child two")];
+    const own = await create();
+    await data.systemDb.insert(data.superAccountRelation).values({ superUserId: me.id, childUserId: child.user.id });
+    expect((await admin.post("/relations", { parent: { id: own.id }, child: { id: first } , relationType: "BLOCKS" })).status).toBe(400);
+    const link = await ok(admin.post("/relations", { parent: { id: first }, child: { id: second }, relationType: "BLOCKS" }));
+    expect((await admin.patch(`/relations/${link.id}`, { parent: { id: first }, child: { id: own.id } })).status).toBe(400);
+    // The link belongs to the child company, so its own people can remove it.
+    await ok(child.client.del(`/relations/${link.id}`));
+  });
+
   test("deletes a work order without time, costs or parts, with everything else on it, keeping its revisions", async () => {
     const { id } = await create({ assignedTo: [{ id: me.id }] });
     const other = await create();
