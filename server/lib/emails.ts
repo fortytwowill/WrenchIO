@@ -68,7 +68,8 @@ export async function sendMail(mail: Mail): Promise<void> {
     }
   } catch (error) {
     // A mail server's answer names the address it refused.
-    const { code, message } = error as { code?: string; message?: string };
+    // Nothing may throw here: a mail that fails must not fail the request.
+    const { code, message } = (error ?? {}) as { code?: string; message?: string };
     const failure = new Error(`[mail] ${mail.template} failed: ${code ?? ""} ${String(message).replace(/[^\s<>"']+@[^\s<>"']+/g, "<address>")}`);
     console.error(failure.message);
     reportError(failure);
