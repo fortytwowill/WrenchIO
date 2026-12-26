@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import {
@@ -17,9 +17,9 @@ import {
 import { config } from "../config.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds, named, vendorMini } from "../lib/dto.ts";
+import { byIds } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
-import { ApprovalStatus, enumName, PermissionEntity, RoleCode } from "../lib/enums.ts";
+import { ApprovalStatus, PermissionEntity, RoleCode } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
@@ -28,29 +28,21 @@ import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts"
 import { assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { runWorkflows } from "../lib/workflows.ts";
 import { canDelete, canEdit, canView, date, must, mustViewList, ref, requireClient, text } from "../services/inventory.ts";
-import { afterCommit, partQuantitiesShow } from "../services/parts.ts";
-import { decidePurchaseOrder, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
+import { afterCommit } from "../services/parts.ts";
+import {
+  decidePurchaseOrder,
+  emitPurchaseOrderWebhook,
+  isApproved,
+  lockPurchaseOrder,
+  showPurchaseOrders,
+  strings,
+  type StringField,
+} from "../services/purchase-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
 const ENTITY = "PURCHASE_ORDERS";
 
-const strings = [
-  "shippingAdditionalDetail",
-  "shippingShipToName",
-  "shippingCompanyName",
-  "shippingAddress",
-  "shippingCity",
-  "shippingState",
-  "shippingZipCode",
-  "shippingPhone",
-  "shippingFax",
-  "additionalInfoRequisitionedName",
-  "additionalInfoShippingOrderCategory",
-  "additionalInfoTerm",
-  "additionalInfoNotes",
-] as const;
-type StringField = (typeof strings)[number];
 
 const orderBody = z.object({
   name: z.string(),
@@ -91,34 +83,7 @@ async function checkRefs(input: OrderBody, currentVendor: number | null = null):
   if (!found) throw badRequest("errors.invalidReference", { field: "category" });
 }
 
-type Row = typeof purchaseOrder.$inferSelect;
-
-async function show(rows: Row[]) {
-  if (!rows.length) return [];
-  const [categories, vendors, lines] = await Promise.all([
-    byIds(purchaseOrderCategory, rows.map((r) => r.categoryId)),
-    byIds(vendor, rows.map((r) => r.vendorId)),
-    db
-      .select()
-      .from(partQuantity)
-      .where(inArray(partQuantity.purchaseOrderId, rows.map((r) => r.id)))
-      .orderBy(partQuantity.id),
-  ]);
-  const shown = await partQuantitiesShow(lines);
-  return rows.map((r) => ({
-    ...auditFields(r),
-    status: enumName(ApprovalStatus, r.status),
-    name: r.name,
-    category: r.categoryId ? named(categories.get(r.categoryId)) : null,
-    shippingDueDate: r.shippingDueDate,
-    ...(Object.fromEntries(strings.map((s) => [s, r[s]])) as Record<StringField, string | null>),
-    additionalInfoDate: r.additionalInfoDate,
-    vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
-    partQuantities: shown.filter((_, i) => lines[i]!.purchaseOrderId === r.id),
-  }));
-}
-
-const showOne = async (row: Row) => (await show([row]))[0]!;
+const showOne = async (row: typeof purchaseOrder.$inferSelect) => (await showPurchaseOrders([row]))[0]!;
 
 const fields: SearchFields = {
   id: purchaseOrder.id,
@@ -142,7 +107,7 @@ router.post("/purchase-orders/search", async (req, res) => {
   const own = can("viewOther", ENTITY) ? undefined : eq(purchaseOrder.createdBy, actor().id);
   const found = await searchPage(purchaseOrder, fields, criteria, and(inCompany(purchaseOrder), own));
   const byId = await byIds(purchaseOrder, found.content);
-  res.json({ ...found, content: await show(found.content.map((id) => byId.get(id)!)) });
+  res.json({ ...found, content: await showPurchaseOrders(found.content.map((id) => byId.get(id)!)) });
 });
 
 router.get("/purchase-orders/:id", async (req, res) => {
@@ -220,7 +185,11 @@ router.post("/purchase-orders", requireClient, async (req, res) => {
       await tx.insert(partQuantity).values(lines.map((l) => ({ ...own, purchaseOrderId: created!.id, partId: l.part.id, quantity: l.quantity })));
     return created!.id;
   });
-  await afterCommit([() => runWorkflows("PURCHASE_ORDER_CREATED", actor().companyId, id)]);
+  // Before the workflows, so their change events follow it.
+  await afterCommit([
+    () => emitPurchaseOrderWebhook("NEW_PURCHASE_ORDER", id),
+    () => runWorkflows("PURCHASE_ORDER_CREATED", actor().companyId, id),
+  ]);
   const result = await showOne(await findOwned(purchaseOrder, id));
   await afterCommit([() => announce(result)]);
   res.json(result);
@@ -255,7 +224,10 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
       .set({ ...columns(input), ...updatedByActor() })
       .where(eq(purchaseOrder.id, id));
   });
-  await afterCommit([() => runWorkflows("PURCHASE_ORDER_UPDATED", actor().companyId, id)]);
+  await afterCommit([
+    () => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", id),
+    () => runWorkflows("PURCHASE_ORDER_UPDATED", actor().companyId, id),
+  ]);
   res.json(await showOne(await findOwned(purchaseOrder, id)));
 });
 

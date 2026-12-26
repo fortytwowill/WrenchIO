@@ -255,6 +255,7 @@ A job to do.
 | `signature` | text | No | |
 | `is_demo` | boolean | Yes | |
 | `timer_status_revision` | bigint | Yes | default `0` |
+| `overdue_notified_for` | timestamp | No | due date the overdue webhook was last sent for |
 
 #### `task`
 

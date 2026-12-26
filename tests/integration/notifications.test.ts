@@ -271,4 +271,96 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     expect(sent.headers.get("x-webhook-id")).toBe(first[0].deliveryId);
     expect(JSON.parse(sent.body)).toMatchObject({ workOrderId: order.id, newWorkOrder: { title: "Hooked" } });
   });
+  test("queues the purchase order and overdue work order webhooks", async () => {
+    const { boss } = await team("EN");
+    const url = "http://93.184.216.34/hook";
+    for (const event of ["NEW_PURCHASE_ORDER", "PURCHASE_ORDER_CHANGE", "PURCHASE_ORDER_STATUS_CHANGE", "WORK_ORDER_OVERDUE"])
+      await ok(boss.client.post("/webhook-endpoints", { url, event, serialize: event === "NEW_PURCHASE_ORDER" }));
+    const { boss: queue } = await import("../../server/jobs/queue.ts");
+    const queued = async () =>
+      (await queue.fetch<any>("webhook-delivery", { batchSize: 50 }))
+        .map((j) => ({ event: j.data.event as string, body: JSON.parse(j.data.body) as Row }))
+        .sort((a, b) => a.event.localeCompare(b.event));
+    const events = async () => (await queued()).map((d) => d.event);
+    await queued();
+
+    const part = await ok(boss.client.post("/parts", { name: "Belt", cost: 2, quantity: 0, minQuantity: 0 }));
+    const order = await ok(boss.client.post("/purchase-orders", { name: "Spares" }));
+    const [created] = await queued();
+    expect(created).toMatchObject({ event: "NEW_PURCHASE_ORDER", body: { purchaseOrderId: order.id, newPurchaseOrder: { name: "Spares" } } });
+
+    await ok(boss.client.patch(`/purchase-orders/${order.id}`, { name: "Spare belts" }));
+    const [changed] = await queued();
+    expect(changed).toMatchObject({ event: "PURCHASE_ORDER_CHANGE", body: { changedPurchaseOrder: { name: "Spare belts" } } });
+
+    const lines = [{ quantity: 3, part: { id: part.id } }];
+    await ok(boss.client.patch(`/part-quantities/purchase-order/${order.id}`, lines));
+    expect(await events()).toEqual(["PURCHASE_ORDER_CHANGE"]);
+    await ok(boss.client.patch(`/part-quantities/purchase-order/${order.id}`, lines));
+    expect(await events()).toEqual([]);
+
+    await ok(boss.client.patch(`/purchase-orders/${order.id}/respond?approved=false`, {}));
+    const rejected = await queued();
+    expect(rejected.map((d) => d.event)).toEqual(["PURCHASE_ORDER_CHANGE", "PURCHASE_ORDER_STATUS_CHANGE"]);
+    expect(rejected[1]!.body).toMatchObject({ newStatus: "REJECTED", changedPurchaseOrder: { status: "REJECTED" } });
+    await ok(boss.client.patch(`/purchase-orders/${order.id}/respond?approved=false`, {}));
+    expect(await events()).toEqual([]);
+
+    const { emitOverdue } = await import("../../server/jobs/work-order-overdue.job.ts");
+    const work = await ok(boss.client.post("/work-orders", { title: "Late", dueDate: new Date(Date.now() + 60_000) }));
+    await ok(boss.client.post("/work-orders", { title: "Long overdue", dueDate: new Date(Date.now() - 2 * DAY) }));
+    const later = new Date(Date.now() + 120_000);
+    const down = vi.spyOn(queue, "send").mockRejectedValueOnce(new Error("queue down"));
+    await asSystem(() => emitOverdue(later));
+    down.mockRestore();
+    expect(await events()).toEqual([]);
+    await asSystem(() => emitOverdue(later));
+    expect(await queued()).toMatchObject([{ event: "WORK_ORDER_OVERDUE", body: { workOrderId: work.id, workOrderTitle: "Late" } }]);
+    await asSystem(() => emitOverdue(later));
+    expect(await events()).toEqual([]);
+  });
+
+  test("purchase order webhooks follow single lines and workflow rules", async () => {
+    const { boss } = await team("EN");
+    for (const event of ["NEW_PURCHASE_ORDER", "PURCHASE_ORDER_CHANGE", "PURCHASE_ORDER_STATUS_CHANGE"])
+      await ok(boss.client.post("/webhook-endpoints", { url: "http://93.184.216.34/hook", event, serialize: event === "NEW_PURCHASE_ORDER" }));
+    const { boss: queue } = await import("../../server/jobs/queue.ts");
+    const queued = async () =>
+      (await queue.fetch<any>("webhook-delivery", { batchSize: 50 }))
+        .map((j) => ({ event: j.data.event as string, body: JSON.parse(j.data.body) as Row }))
+        .sort((a, b) => a.event.localeCompare(b.event));
+    const events = async () => (await queued()).map((d) => d.event);
+    await queued();
+
+    const part = await ok(boss.client.post("/parts", { name: "Seal", cost: 2, quantity: 0, minQuantity: 0 }));
+    const order = await ok(boss.client.post("/purchase-orders", { name: "Seals" }));
+    await queued();
+    const line = await ok(boss.client.post("/part-quantities", { quantity: 1, part: { id: part.id }, purchaseOrder: { id: order.id } }));
+    expect(await events()).toEqual(["PURCHASE_ORDER_CHANGE"]);
+    await ok(boss.client.patch(`/part-quantities/${line.id}`, { quantity: 4 }));
+    expect(await events()).toEqual(["PURCHASE_ORDER_CHANGE"]);
+    await ok(boss.client.patch(`/part-quantities/${line.id}`, { quantity: 4 }));
+    expect(await events()).toEqual([]);
+    await ok(boss.client.del(`/part-quantities/${line.id}`));
+    expect(await events()).toEqual(["PURCHASE_ORDER_CHANGE"]);
+
+    const vendor = await ok(boss.client.post("/vendors", { name: "Acme", companyName: "Acme", rate: 1, customFields: [] }));
+    const rule = (action: Row) => ok(boss.client.post("/workflows", { title: "rule", mainCondition: "PURCHASE_ORDER_CREATED", action, secondaryConditions: [] }));
+    const assign = await rule({ purchaseOrderAction: "ASSIGN_VENDOR", vendor: { id: vendor.id } });
+    await ok(boss.client.post("/purchase-orders", { name: "Assigned" }));
+    const assigned = await queued();
+    expect(assigned.map((d) => d.event)).toEqual(["NEW_PURCHASE_ORDER", "PURCHASE_ORDER_CHANGE"]);
+    expect(assigned[1]!.body.changedPurchaseOrder.vendor.id).toBe(vendor.id);
+    // Queued before the rule ran.
+    expect(assigned[0]!.body.newPurchaseOrder.vendor).toBeNull();
+    await ok(boss.client.post("/purchase-orders", { name: "Has it", vendor: { id: vendor.id } }));
+    expect(await events()).toEqual(["NEW_PURCHASE_ORDER"]);
+
+    await ok(boss.client.del(`/workflows/${assign.id}`));
+    await rule({ purchaseOrderAction: "APPROVE" });
+    await ok(boss.client.post("/purchase-orders", { name: "Approved", partQuantities: [{ quantity: 2, part: { id: part.id } }] }));
+    const approved = await queued();
+    expect(approved.map((d) => d.event)).toEqual(["NEW_PURCHASE_ORDER", "PURCHASE_ORDER_CHANGE", "PURCHASE_ORDER_STATUS_CHANGE"]);
+    expect(approved[2]!.body).toMatchObject({ newStatus: "APPROVED", changedPurchaseOrder: { status: "APPROVED" } });
+  });
 });

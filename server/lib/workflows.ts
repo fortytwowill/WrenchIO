@@ -20,7 +20,7 @@ import { toWall } from "../services/recurrence.ts";
 import { approveRequest, asCompanyOwner } from "../services/requests.ts";
 import { afterCommit } from "../services/parts.ts";
 import { timeZonesOf } from "../services/preventive-maintenances.ts";
-import { decidePurchaseOrder, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
+import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
 import { recordWorkOrderRevision } from "../services/work-order-audit.ts";
 import { actorOrNull } from "./context.ts";
 import {
@@ -228,7 +228,10 @@ async function runPurchaseOrderRules(trigger: WFMainCondition, companyId: number
     if (!met) continue;
     const name = PurchaseOrderAction[rule.action.purchaseOrderAction ?? -1];
     if (name === "APPROVE" || name === "REJECT") await decideByRule(id, name === "APPROVE");
-    if (name === "ASSIGN_VENDOR") await db.update(purchaseOrder).set({ vendorId: rule.action.vendorId }).where(eq(purchaseOrder.id, id));
+    if (name === "ASSIGN_VENDOR" && row.vendorId !== rule.action.vendorId) {
+      await db.update(purchaseOrder).set({ vendorId: rule.action.vendorId }).where(eq(purchaseOrder.id, id));
+      await emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", id);
+    }
   }
 }
 

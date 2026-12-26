@@ -1,13 +1,69 @@
 /** What approval means for a purchase order. Call these inside a transaction, on the locked order. */
-import { eq } from "drizzle-orm";
-import { partQuantity, purchaseOrder, type Tx } from "../db/index.ts";
+import { eq, inArray } from "drizzle-orm";
+import { db, partQuantity, purchaseOrder, purchaseOrderCategory, type Tx, vendor } from "../db/index.ts";
 import { updatedByActor } from "../lib/audit.ts";
-import { ApprovalStatus } from "../lib/enums.ts";
+import { auditFields, byIds, named, vendorMini } from "../lib/dto.ts";
+import { ApprovalStatus, enumName, type WebhookEvent } from "../lib/enums.ts";
 import { HttpError, notFound } from "../lib/errors.ts";
-import { type AfterCommit, lockPart, quantityChanged, setStock } from "./parts.ts";
+import { emitWebhook } from "../lib/webhooks.ts";
+import { type AfterCommit, lockPart, partQuantitiesShow, quantityChanged, setStock } from "./parts.ts";
 
 type Row = typeof purchaseOrder.$inferSelect;
 const APPROVED = ApprovalStatus.indexOf("APPROVED");
+
+export const strings = [
+  "shippingAdditionalDetail",
+  "shippingShipToName",
+  "shippingCompanyName",
+  "shippingAddress",
+  "shippingCity",
+  "shippingState",
+  "shippingZipCode",
+  "shippingPhone",
+  "shippingFax",
+  "additionalInfoRequisitionedName",
+  "additionalInfoShippingOrderCategory",
+  "additionalInfoTerm",
+  "additionalInfoNotes",
+] as const;
+export type StringField = (typeof strings)[number];
+
+export async function showPurchaseOrders(rows: Row[]) {
+  if (!rows.length) return [];
+  const [categories, vendors, lines] = await Promise.all([
+    byIds(purchaseOrderCategory, rows.map((r) => r.categoryId)),
+    byIds(vendor, rows.map((r) => r.vendorId)),
+    db
+      .select()
+      .from(partQuantity)
+      .where(inArray(partQuantity.purchaseOrderId, rows.map((r) => r.id)))
+      .orderBy(partQuantity.id),
+  ]);
+  const shown = await partQuantitiesShow(lines);
+  return rows.map((r) => ({
+    ...auditFields(r),
+    status: enumName(ApprovalStatus, r.status),
+    name: r.name,
+    category: r.categoryId ? named(categories.get(r.categoryId)) : null,
+    shippingDueDate: r.shippingDueDate,
+    ...(Object.fromEntries(strings.map((s) => [s, r[s]])) as Record<StringField, string | null>),
+    additionalInfoDate: r.additionalInfoDate,
+    vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
+    partQuantities: shown.filter((_, i) => lines[i]!.purchaseOrderId === r.id),
+  }));
+}
+
+/** Call after commit. The record goes along as the REST API returns it. */
+export async function emitPurchaseOrderWebhook(
+  event: Extract<WebhookEvent, `${string}PURCHASE_ORDER${string}`>,
+  id: number,
+  extra?: { newStatus: string },
+): Promise<void> {
+  const [row] = await db.select().from(purchaseOrder).where(eq(purchaseOrder.id, id));
+  if (!row) return;
+  const [shown] = await showPurchaseOrders([row]);
+  await emitWebhook(row.companyId, event, { purchaseOrderId: id, purchaseOrderName: row.name, ...extra }, { serialize: shown });
+}
 
 export const isApproved = (order: Row): boolean => order.status === APPROVED;
 
@@ -43,9 +99,17 @@ export async function decidePurchaseOrder(tx: Tx, order: Row, approved: boolean)
       );
     }
   }
+  const newStatus = approved ? "APPROVED" : "REJECTED";
+  const status = ApprovalStatus.indexOf(newStatus);
   await tx
     .update(purchaseOrder)
-    .set({ status: ApprovalStatus.indexOf(approved ? "APPROVED" : "REJECTED"), ...updatedByActor() })
+    .set({ status, ...updatedByActor() })
     .where(eq(purchaseOrder.id, order.id));
+  // Rejecting a rejected order again changes nothing.
+  if (order.status !== status)
+    after.push(
+      () => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", order.id),
+      () => emitPurchaseOrderWebhook("PURCHASE_ORDER_STATUS_CHANGE", order.id, { newStatus }),
+    );
   return after;
 }

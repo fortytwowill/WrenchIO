@@ -11,7 +11,7 @@ import { can } from "../lib/permissions.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
 import { canEdit, canView, must, ref, requireClient } from "../services/inventory.ts";
 import { type AfterCommit, afterCommit, consumePart, partQuantitiesShow, type PartQuantityRow } from "../services/parts.ts";
-import { lockUnapproved } from "../services/purchase-orders.ts";
+import { emitPurchaseOrderWebhook, lockUnapproved } from "../services/purchase-orders.ts";
 import { canEditWorkOrder, canViewWorkOrder } from "../services/work-order-access.ts";
 
 export const router = Router();
@@ -32,6 +32,10 @@ async function editablePurchaseOrder(id: number) {
   must(canEdit(PO, row.createdBy));
   return row;
 }
+
+/** A purchase order's lines are part of it. */
+const orderChanged = ({ purchaseOrderId }: PartQuantityRow): AfterCommit[] =>
+  purchaseOrderId ? [() => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", purchaseOrderId)] : [];
 
 /** Loads a line of the actor's company and checks the right on the order that holds it. */
 async function line(id: number, mode: "view" | "edit"): Promise<PartQuantityRow> {
@@ -94,7 +98,7 @@ router.patch("/part-quantities/purchase-order/:id", requireClient, async (req, r
   const wanted = body(req, z.array(z.object({ quantity, part: z.object({ id: z.number().int() }) })));
   const order = await editablePurchaseOrder(intParam(req));
   await assertRefs(part, "part", wanted.map((w) => w.part));
-  await db.transaction(async (tx) => {
+  const changed = await db.transaction(async (tx) => {
     await lockUnapproved(tx, order.id);
     const lines = await linesOf(partQuantity.purchaseOrderId, order.id, tx);
     for (const item of wanted) {
@@ -116,7 +120,9 @@ router.patch("/part-quantities/purchase-order/:id", requireClient, async (req, r
     }
     const removed = lines.filter((l) => !wanted.some((w) => w.part.id === l.partId)).map((l) => l.id);
     if (removed.length) await tx.delete(partQuantity).where(inArray(partQuantity.id, removed));
+    return removed.length > 0 || wanted.some((w) => lines.find((l) => l.partId === w.part.id)?.quantity !== w.quantity);
   });
+  if (changed) await afterCommit([() => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", order.id)]);
   res.json(await partQuantitiesShow(await linesOf(partQuantity.purchaseOrderId, order.id)));
 });
 
@@ -148,7 +154,7 @@ router.post("/part-quantities", requireClient, async (req, res) => {
       .returning();
     return { row: row!, effect: after };
   });
-  await afterCommit([effect]);
+  await afterCommit([effect, ...orderChanged(row)]);
   res.json((await partQuantitiesShow([row]))[0]);
 });
 
@@ -181,7 +187,7 @@ router.patch("/part-quantities/:id", requireClient, async (req, res) => {
       .returning();
     return { row: row!, effect };
   });
-  await afterCommit([effect]);
+  await afterCommit([effect, ...(row.quantity === found.quantity ? [] : orderChanged(row))]);
   res.json((await partQuantitiesShow([row]))[0]);
 });
 
@@ -198,6 +204,6 @@ router.delete("/part-quantities/:id", requireClient, async (req, res) => {
     await tx.delete(partQuantity).where(eq(partQuantity.id, id));
     return after;
   });
-  await afterCommit([effect]);
+  await afterCommit([effect, ...orderChanged(found)]);
   res.json(ok("Deleted successfully"));
 });

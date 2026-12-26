@@ -71,6 +71,13 @@
       "when": 1798163012132,
       "tag": "0009_delete_push_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798265534501,
+      "tag": "0010_true_blade",
+      "breakpoints": true
     }
   ]
 }

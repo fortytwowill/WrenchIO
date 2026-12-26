@@ -42,7 +42,6 @@ Only what is still unresolved is listed.
 | Quartz tables | They stay in the schema, unused (`docs/adr/0003-keep-the-existing-schema.md`) | There are none in `server/db/schema.ts` or `server/drizzle/0000_baseline.sql` |
 | Number of tables | "All 130 tables" (`docs/adr/0005-tenant-isolation-in-the-application.md`) | 137: 130 in `server/db/schema.ts` and 7 in `server/db/auth-schema.ts` |
 | reCAPTCHA | A supported setting (`docs/ENVIRONMENT.md`, `src/modules/requests/recaptcha.ts`) | The policy blocks scripts from other sites (`server/lib/security-headers.ts`) |
-| Webhook events | 21 can be chosen (`src/modules/settings/webhooks.ts`) | Four are never sent; nothing outside `server/lib/enums.ts` names them on the server |
 | Requester and their work order | May view and comment (`server/services/work-order-access.ts`) | The page refuses them (`src/modules/work-orders/WorkOrderDetail.tsx`) |
 | Workload view | Shown with view on people (`src/modules/work-orders/WorkOrderList.tsx`) | Needs more rights (`server/routes/workload.ts`) |
 | Roles on the people page | Loaded for everyone there (`src/modules/people/Users.tsx`) | Needs view on settings (`server/routes/roles.ts`) |
