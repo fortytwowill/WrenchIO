@@ -34,7 +34,7 @@ flowchart LR
 | `server/lib/` | Request context, permissions, company scoping, search, errors, mail, storage |
 | `server/auth/` | Better Auth, sign-in middleware, password rules |
 | `server/db/`, `server/drizzle/` | Schema, database client, migrator and generated migrations |
-| `server/jobs/` | pg-boss jobs: scheduler, webhook delivery, LDAP sync, rate-limit clean-up |
+| `server/jobs/` | pg-boss jobs: scheduler, webhook delivery, overdue work order webhook, LDAP sync, rate-limit clean-up |
 | `server/i18n/`, `server/templates/` | Messages in three languages and import templates |
 | `tests/` | Integration and browser tests; unit tests sit beside their code |
 | `scripts/` | Backup, restore, upgrade from Atlas CMMS, development seed, brand assets, link check |

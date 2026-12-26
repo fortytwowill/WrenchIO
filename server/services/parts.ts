@@ -41,7 +41,7 @@ import { canView, groupBy, must } from "./inventory.ts";
 import { cleanText } from "./sanitize.ts";
 
 export type PartRow = typeof part.$inferSelect;
-export type AfterCommit = () => Promise<void>;
+export type AfterCommit = () => Promise<unknown>;
 export interface StockWorkOrder {
   id: number;
   title: string | null;

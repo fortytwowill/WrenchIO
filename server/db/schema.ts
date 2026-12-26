@@ -1685,8 +1685,11 @@ export const workOrder = pgTable("work_order", {
 	isDemo: boolean("is_demo").notNull(),
 	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	timerStatusRevision: bigint("timer_status_revision", { mode: "number" }).default(0).notNull(),
+	/** The due date the overdue webhook was last sent for. */
+	overdueNotifiedFor: timestamp("overdue_notified_for", { mode: 'date' }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_work_order_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
+	index("idx_work_order_due_date").on(table.dueDate),
 	foreignKey({
 			columns: [table.imageId],
 			foreignColumns: [file.id],

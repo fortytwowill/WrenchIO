@@ -141,12 +141,15 @@ const SERIALIZED_FIELD: Partial<Record<WebhookEvent, string>> = {
   NEW_COMMENT_ON_WORK_ORDER: "newComment",
   NEW_LOCATION: "newLocation",
   NEW_PART: "newPart",
+  NEW_PURCHASE_ORDER: "newPurchaseOrder",
   NEW_VENDOR: "newVendor",
   NEW_WORK_ORDER: "newWorkOrder",
   NEW_REQUEST: "newRequest",
   PART_CHANGE: "changedPart",
   PART_DELETE: "deletePart",
   PART_QUANTITY_CHANGED: "changedPart",
+  PURCHASE_ORDER_CHANGE: "changedPurchaseOrder",
+  PURCHASE_ORDER_STATUS_CHANGE: "changedPurchaseOrder",
   WORK_ORDER_CHANGE: "changedWorkOrder",
   WORK_ORDER_DELETE: "deleteWorkOrder",
   WORK_ORDER_STATUS_CHANGE: "changedWorkOrder",
@@ -161,20 +164,20 @@ const passes = (allowed: unknown[], values: unknown[]) =>
  * Queues one delivery to every enabled endpoint of the company subscribed to `event`.
  * `payload` is the event's own fields; `extra.serialize` is the record as the REST API returns it.
  * Endpoint filters read `payload.newStatus`, `payload.newCategoryId` and `extra.changedFields`.
- * Never throws.
+ * Never throws; false means the event was not queued.
  */
 export async function emitWebhook(
   companyId: number,
   event: WebhookEvent,
   payload: Record<string, unknown>,
   extra?: { changedFields?: string[]; serialize?: unknown },
-): Promise<void> {
+): Promise<boolean> {
   try {
     const endpoints = await db
       .select({ id: webhookEndpoint.id, serialize: webhookEndpoint.serialize })
       .from(webhookEndpoint)
       .where(and(eq(webhookEndpoint.companyId, companyId), eq(webhookEndpoint.enabled, true), eq(webhookEndpoint.event, event)));
-    if (!endpoints.length) return;
+    if (!endpoints.length) return true;
     const filters = await endpointFilters(endpoints.map((e) => e.id));
     const changed = extra?.changedFields ?? [];
     const status = payload.newStatus == null ? [] : [payload.newStatus];
@@ -198,9 +201,11 @@ export async function emitWebhook(
       const delivery: Delivery = { endpointId: endpoint.id, event, deliveryId: crypto.randomUUID(), body };
       await enqueue("webhook-delivery", delivery);
     }
+    return true;
   } catch (error) {
     console.error(`[webhook] ${event} for company ${companyId} was not queued`, withoutQueryValues(error));
     reportError(error);
+    return false;
   }
 }
 
