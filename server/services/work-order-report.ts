@@ -1,4 +1,5 @@
 /** The work order PDF report, with the same sections as Java's `work-order-report.html`. */
+import { baseLinks } from "./planning-base.ts";
 import { randomUUID } from "node:crypto";
 import { asc, eq, inArray, or } from "drizzle-orm";
 import pdfmake from "pdfmake";
@@ -28,6 +29,8 @@ import { byIds } from "../lib/dto.ts";
 import { enumName, Priority, RelationTypeInternal, StatusStatus } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
 import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
+import { withoutMentionIds } from "../lib/mentions.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { assertPickable, assertRefs } from "../lib/tenant.ts";
 import { linked } from "./links.ts";
 import { customFieldValuesByOwner } from "./custom-fields.ts";
@@ -37,7 +40,7 @@ import { cleanText } from "./sanitize.ts";
 import { editableWorkOrder, viewableWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
 import { workOrderHistoryEntries } from "./work-order-audit.ts";
 import { openLinks } from "./work-order-extras.ts";
-import { orderedWorkOrders, workOrderFileRows, workOrderLinks } from "./work-order-dto.ts";
+import { orderedWorkOrders, workOrderFileRows } from "./work-order-dto.ts";
 
 const fonts = `${new URL(".", import.meta.resolve("pdfmake/package.json")).pathname}fonts/Roboto`;
 pdfmake.setFonts({
@@ -78,7 +81,7 @@ async function images(rows: (typeof file.$inferSelect | undefined)[]): Promise<C
   for (const row of rows) {
     if (!row || !/\.(png|jpe?g)$/i.test(row.name)) continue;
     // A file that has vanished from storage must not block the whole report.
-    const url = await readObject(row.path).then(dataUrl, () => null);
+    const url = await readObject(row.path).then(dataUrl, (error: unknown) => void logFailure(error, `report: file ${row.id} left out`));
     if (url) out.push({ image: url, fit: [480, 280], margin: [0, 4, 0, 4] });
   }
   return out;
@@ -103,16 +106,17 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
     return dayFirst ? `${part.day}/${part.month}/${part.year}` : `${part.month}/${part.day}/${part.year}`;
   };
 
-  const [links, fields, files, currencies] = await Promise.all([
-    workOrderLinks([wo.id]),
+  const [assigned, chosen, fields, files, currencies] = await Promise.all([
+    linked(baseLinks.workOrder.assignedTo, [wo.id]),
+    linked(baseLinks.workOrder.customers, [wo.id]),
     customFieldValuesByOwner("workOrderId", [wo.id]),
     workOrderFileRows(wo.id),
     preferences.currencyId ? byIds(currency, [preferences.currencyId]) : new Map<number, { code: string }>(),
   ]);
-  const assigneeIds = links.assignedTo.get(wo.id) ?? [];
+  const assigneeIds = assigned.get(wo.id) ?? [];
   const [users, customers, locations, assets, teams, categories, pictures] = await Promise.all([
     byIds(ownUser, [wo.primaryUserId, wo.completedById, ...assigneeIds]),
-    byIds(customer, links.customers.get(wo.id) ?? []),
+    byIds(customer, chosen.get(wo.id) ?? []),
     byIds(location, [wo.locationId]),
     byIds(asset, [wo.assetId]),
     byIds(team, [wo.teamId]),
@@ -370,7 +374,7 @@ async function commentSection(
     body.push(
       { text: author ? `${author.firstName} ${author.lastName}` : row.userId === null ? label("report_deletedUser") : "", bold: true },
       { text: day(row.updatedAt ?? row.createdAt), color: "#667085" },
-      { text: row.content.replace(/@\[(.*?)\]\(user:\d+\)/g, "@$1"), margin: [0, 0, 0, 6] },
+      { text: withoutMentionIds(row.content), margin: [0, 0, 0, 6] },
       ...(await images(attached.filter((a) => a.commentId === row.id).map((a) => a.file))),
     );
   }

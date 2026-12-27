@@ -1,7 +1,6 @@
 /** Company automation rules (Java WorkflowService): when a trigger fires and all conditions hold, do one action. */
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
-  asset,
   db,
   location,
   partQuantity,
@@ -16,13 +15,11 @@ import {
   workflowSecondaryConditions,
   workOrder,
 } from "../db/index.ts";
-import { toWall } from "../services/recurrence.ts";
-import { approveRequest, asCompanyOwner } from "../services/requests.ts";
-import { afterCommit } from "../services/parts.ts";
-import { timeZonesOf } from "../services/preventive-maintenances.ts";
-import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder } from "../services/purchase-orders.ts";
-import { recordWorkOrderRevision } from "../services/work-order-audit.ts";
-import { actorOrNull } from "./context.ts";
+import { toWall } from "./recurrence.ts";
+import { timeZoneOf } from "./days.ts";
+import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder } from "./purchase-orders.ts";
+import { updateWorkOrder } from "./work-order-audit.ts";
+import { actorOrNull } from "../lib/context.ts";
 import {
   ApprovalStatus,
   PurchaseOrderAction,
@@ -34,8 +31,12 @@ import {
   WFMainCondition,
   WorkOrderAction,
   WorkOrderCondition,
-} from "./enums.ts";
-import { reportError, withoutQueryValues } from "./sentry.ts";
+  AssetStatus,
+  enumName,
+} from "../lib/enums.ts";
+import { logFailure } from "../lib/sentry.ts";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { changeStatusIn } from "./asset-status.ts";
 
 type ConditionRow = typeof workflowCondition.$inferSelect;
 type ActionRow = typeof workflowAction.$inferSelect;
@@ -138,23 +139,22 @@ function assignment(name: string | undefined, action: ActionRow) {
   }
 }
 
-const zoneOf = async (companyId: number) => (await timeZonesOf([companyId])).get(companyId) ?? "UTC";
+type RequestTrigger = Extract<WFMainCondition, `REQUEST_${string}`>;
 
 /**
- * Applies the request rules of a trigger. Returns whether a rule asked for approval; `onApprove`
- * performs it, and a caller that is already approving passes none.
+ * Applies the request rules of a trigger. `approve` performs a rule's approval; a caller that is already
+ * deciding passes none.
  */
 export async function applyRequestWorkflows(
-  trigger: WFMainCondition,
+  trigger: RequestTrigger,
   companyId: number,
   requestId: number,
   tx: Tx | typeof db = db,
-  onApprove?: () => Promise<unknown>,
-): Promise<boolean> {
+  approve?: (assetStatus: AssetStatus) => Promise<unknown>,
+): Promise<void> {
   const rules = await rulesFor(trigger, companyId, tx);
-  if (!rules.length) return false;
-  const timeZone = await zoneOf(companyId);
-  let approve = false;
+  if (!rules.length) return;
+  const timeZone = await timeZoneOf(companyId);
   for (const rule of rules) {
     const [row] = await tx.select().from(request).where(and(eq(request.id, requestId), eq(request.companyId, companyId)));
     if (!row) break;
@@ -162,32 +162,22 @@ export async function applyRequestWorkflows(
     const name = RequestAction[rule.action.requestAction ?? -1];
     const change = assignment(name, rule.action);
     if (change) await tx.update(request).set(change).where(eq(request.id, requestId));
-    if (name === "APPROVE") {
-      approve = true;
-      await onApprove?.();
-    }
+    // Rules saved before the status could be chosen have none.
+    if (name === "APPROVE") await approve?.(enumName(AssetStatus, rule.action.assetStatus) ?? "DOWN");
   }
-  return approve;
 }
 
 async function runWorkOrderRules(trigger: WFMainCondition, companyId: number, id: number): Promise<void> {
   const rules = await rulesFor(trigger, companyId, db);
   if (!rules.length) return;
-  const timeZone = await zoneOf(companyId);
+  const timeZone = await timeZoneOf(companyId);
   for (const rule of rules) {
     const [row] = await db.select().from(workOrder).where(and(eq(workOrder.id, id), eq(workOrder.companyId, companyId)));
     if (!row) return;
     if (!(await allMet(rule, (c) => matches(WorkOrderCondition[c.workOrderCondition!], c, row, timeZone)))) continue;
     const change = assignment(WorkOrderAction[rule.action.workOrderAction ?? -1], rule.action);
     if (!change) continue;
-    await db.transaction(async (tx) => {
-      const [after] = await tx
-        .update(workOrder)
-        .set({ ...change, updatedBy: actorOrNull()?.id ?? row.updatedBy })
-        .where(eq(workOrder.id, id))
-        .returning();
-      await recordWorkOrderRevision(row, after!, tx);
-    });
+    await db.transaction((tx) => updateWorkOrder(tx, row, { ...change, updatedBy: actorOrNull()?.id ?? row.updatedBy }));
   }
 }
 
@@ -262,47 +252,33 @@ async function runTaskRules(companyId: number, id: number): Promise<void> {
           return false;
       }
     });
-    // Creating requests or work orders from a task was never implemented in Java.
     if (!met || TaskAction[rule.action.taskAction ?? -1] !== "SET_ASSET_STATUS" || row.workOrderId === null) continue;
     const [order] = await db.select({ assetId: workOrder.assetId }).from(workOrder).where(eq(workOrder.id, row.workOrderId));
-    if (order?.assetId) {
-      await db.update(asset).set({ status: rule.action.assetStatus }).where(and(eq(asset.id, order.assetId), eq(asset.companyId, companyId)));
-    }
+    const assetId = order?.assetId;
+    const status = enumName(AssetStatus, rule.action.assetStatus);
+    if (!assetId || !status) continue;
+    const effects: AfterCommit[] = [];
+    await db.transaction((tx) => changeStatusIn(tx, assetId, status, effects, { keepExisting: true }));
+    await afterCommit(effects);
   }
 }
 
-/**
- * Runs the company's enabled rules for this trigger against the record with this id. Callers have
- * already committed the record, so a failing rule is reported and never fails their request.
- */
-export async function runWorkflows(trigger: WFMainCondition, companyId: number, recordId: number): Promise<void> {
+/** Callers have already committed the record, so a failing rule is reported and never fails their request. */
+async function guarded(trigger: WFMainCondition, recordId: number, rules: Promise<void>): Promise<void> {
   try {
-    switch (trigger) {
-      case "WORK_ORDER_CREATED":
-      case "WORK_ORDER_CLOSED":
-      case "WORK_ORDER_ARCHIVED":
-        await runWorkOrderRules(trigger, companyId, recordId);
-        break;
-      case "REQUEST_CREATED":
-      case "REQUEST_APPROVED":
-      case "REQUEST_REJECTED":
-        await applyRequestWorkflows(trigger, companyId, recordId, db, () =>
-          asCompanyOwner(companyId, () => approveRequest(recordId, "DOWN", true)),
-        );
-        break;
-      case "PURCHASE_ORDER_CREATED":
-      case "PURCHASE_ORDER_UPDATED":
-        await runPurchaseOrderRules(trigger, companyId, recordId);
-        break;
-      case "TASK_UPDATED":
-        await runTaskRules(companyId, recordId);
-        break;
-      case "PART_UPDATED":
-        // The only part action ("create purchase order") was never implemented in Java.
-        break;
-    }
+    await rules;
   } catch (error) {
-    console.error(`workflows ${trigger} ${recordId}`, withoutQueryValues(error));
-    reportError(error);
+    logFailure(error, `workflows ${trigger} ${recordId}`);
   }
 }
+
+/** Runs the company's enabled rules for a new request. */
+export const runRequestWorkflows = (companyId: number, requestId: number, approve: (assetStatus: AssetStatus) => Promise<unknown>) =>
+  guarded("REQUEST_CREATED", requestId, applyRequestWorkflows("REQUEST_CREATED", companyId, requestId, db, approve));
+
+/** Runs the company's enabled rules for this trigger against the record with this id. */
+export const runWorkflows = (trigger: Exclude<WFMainCondition, RequestTrigger | "PART_UPDATED">, companyId: number, recordId: number) => {
+  if (trigger === "TASK_UPDATED") return guarded(trigger, recordId, runTaskRules(companyId, recordId));
+  const isOrder = trigger === "PURCHASE_ORDER_CREATED" || trigger === "PURCHASE_ORDER_UPDATED";
+  return guarded(trigger, recordId, isOrder ? runPurchaseOrderRules(trigger, companyId, recordId) : runWorkOrderRules(trigger, companyId, recordId));
+};

@@ -3,33 +3,29 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   company,
   db,
-  ownUser,
   request,
-  userSettings,
   workOrder,
-  workOrderAssignedTo,
   workOrderCategory,
-  workOrderCustomers,
   workOrderFiles,
   file,
   preventiveMaintenance,
   type Tx,
 } from "../db/index.ts";
-import { config } from "../config.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { updatedByActor } from "../lib/audit.ts";
 import { actor, actorOrNull } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
-import { ordinal, PermissionEntity, Priority, StatusStatus } from "../lib/enums.ts";
+import { ordinal, Priority, StatusStatus } from "../lib/enums.ts";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
-import { assertCan, can } from "../lib/permissions.ts";
+import { assertCan } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { findOwned } from "../lib/tenant.ts";
+import { findOwned, assertRefs, assertAttachable } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
-import { runWorkflows } from "../lib/workflows.ts";
-import { changeStatusIn, type Effect } from "./asset-status.ts";
-import { assertCanEditAsset, runEffects } from "./assets.ts";
-import { setCustomFieldValues } from "./custom-fields.ts";
+import { runWorkflows } from "./workflows.ts";
+import { changeStatusIn } from "./asset-status.ts";
+import { assertCanEditAsset } from "./assets.ts";
+import { setCustomFieldValues, type CustomFieldValueInput } from "./custom-fields.ts";
 import { assertUnusedWorkOrder } from "./history.ts";
 import { assertViewPm } from "./preventive-maintenances.ts";
 import { cleanText } from "./sanitize.ts";
@@ -41,12 +37,14 @@ import {
   workOrderUserIds,
   type WorkOrderRow,
 } from "./work-order-access.ts";
-import { recordWorkOrderRevision } from "./work-order-audit.ts";
+import { recordWorkOrderRevision, updateWorkOrder } from "./work-order-audit.ts";
 import { workOrderFileRows, workOrderShow } from "./work-order-dto.ts";
-import { assertPostRefs, assertWorkOrderRefs, type WorkOrderPatch, type WorkOrderPost } from "./work-order-input.ts";
-
-export { canEditWorkOrder, canViewWorkOrder } from "./work-order-access.ts";
-export { workOrderMinis, workOrderShows } from "./work-order-dto.ts";
+import { type WorkOrderPatch, type WorkOrderPost } from "./work-order-input.ts";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { writeBaseLinks, baseLinks, assertBaseRefs, baseColumns } from "./planning-base.ts";
+import { mailRecipients, settingsManagers } from "./audience.ts";
+import { assertTaskBaseRefs, replaceTasks } from "./tasks.ts";
+import { linked } from "./links.ts";
 
 export interface CreateWorkOrderInput {
   companyId: number;
@@ -70,16 +68,13 @@ export interface CreateWorkOrderInput {
   assignedToIds?: number[];
   customerIds?: number[];
   fileIds?: number[];
-  customFields?: { id: number; value?: string | null }[];
+  customFields?: CustomFieldValueInput[];
   parentPreventiveMaintenanceId?: number | null;
   parentRequestId?: number | null;
-  /** When given, nothing is sent: call `afterWorkOrderCreated` after the commit. */
-  tx?: Tx;
 }
 
-const unique = (ids: number[] | undefined) => [...new Set(ids ?? [])];
-
-async function insertWorkOrder(input: CreateWorkOrderInput, tx: Tx): Promise<number> {
+/** Saves a work order. What it sets off (notices, mail, webhook, workflow rules) is added to `effects`, to run after the commit. */
+export async function createWorkOrder(tx: Tx, input: CreateWorkOrderInput, effects: AfterCommit[]): Promise<number> {
   const author = input.createdBy === undefined ? (actorOrNull()?.id ?? null) : input.createdBy;
   const [row] = await tx
     .insert(workOrder)
@@ -111,14 +106,7 @@ async function insertWorkOrder(input: CreateWorkOrderInput, tx: Tx): Promise<num
     })
     .returning();
   const id = row!.id;
-  const assigned = unique(input.assignedToIds);
-  const customers = unique(input.customerIds);
-  const files = unique(input.fileIds);
-  if (assigned.length)
-    await tx.insert(workOrderAssignedTo).values(assigned.map((assignedToId) => ({ workOrderId: id, assignedToId })));
-  if (customers.length)
-    await tx.insert(workOrderCustomers).values(customers.map((customersId) => ({ workOrderId: id, customersId })));
-  if (files.length) await tx.insert(workOrderFiles).values(files.map((filesId) => ({ workOrderId: id, filesId })));
+  await writeBaseLinks(tx, baseLinks.workOrder, id, { assignedTo: input.assignedToIds, customers: input.customerIds, files: input.fileIds });
   if (input.customFields?.length) {
     const [owner] = await tx
       .select({ settings: company.companySettingsId })
@@ -129,44 +117,21 @@ async function insertWorkOrder(input: CreateWorkOrderInput, tx: Tx): Promise<num
   if (input.parentRequestId)
     await tx.update(request).set({ workOrderId: id }).where(eq(request.id, input.parentRequestId));
   await recordWorkOrderRevision(null, row!, tx);
+  effects.push(() => afterWorkOrderCreated(id));
   return id;
-}
-
-export async function createWorkOrder(input: CreateWorkOrderInput): Promise<number> {
-  if (input.tx) return insertWorkOrder(input, input.tx);
-  const id = await db.transaction((tx) => insertWorkOrder(input, tx));
-  await afterWorkOrderCreated(id);
-  return id;
-}
-
-/** Addresses of the enabled users among `userIds` who want work order e-mails. */
-export async function emailRecipients(userIds: number[]): Promise<string[]> {
-  if (!userIds.length) return [];
-  const rows = await db
-    .select({ email: ownUser.email })
-    .from(ownUser)
-    .innerJoin(userSettings, eq(userSettings.id, ownUser.userSettingsId))
-    .where(
-      and(inArray(ownUser.id, userIds), eq(ownUser.enabled, true), eq(userSettings.emailUpdatesForWorkOrders, true)),
-    )
-    .orderBy(ownUser.id);
-  return rows.map((r) => r.email);
 }
 
 async function mailAssigned(userIds: number[], id: number, title: string): Promise<void> {
-  const to = await emailRecipients(userIds);
-  if (!to.length) return;
   await sendMail({
-    to,
+    to: await mailRecipients(userIds, "workOrders"),
     subjectKey: "email.newWorkOrderSubject",
     template: "new-work-order",
-    params: { workOrderLink: `${config.APP_URL}/app/work-orders/${id}`, workOrderTitle: title },
+    params: { workOrderLink: appLinks.workOrder(id), workOrderTitle: title },
     locale: actorOrNull()?.locale ?? "en-CA",
   });
 }
 
-/** Notifications, e-mail, workflows and webhook of a committed new work order. */
-export async function afterWorkOrderCreated(id: number): Promise<void> {
+async function afterWorkOrderCreated(id: number): Promise<void> {
   const [row] = await db.select().from(workOrder).where(eq(workOrder.id, id));
   const userIds = await workOrderUserIds(row!);
   await notify({
@@ -184,79 +149,77 @@ export async function afterWorkOrderCreated(id: number): Promise<void> {
 /** `POST /work-orders`. */
 export async function createWorkOrderByUser(input: WorkOrderPost): Promise<number> {
   assertCan("create", "WORK_ORDERS");
-  await assertPostRefs(input);
+  await assertBaseRefs({ ...input, priority: undefined });
+  await assertRefs(preventiveMaintenance, "parentPreventiveMaintenance", input.parentPreventiveMaintenance);
+  await assertTaskBaseRefs(input.tasks ?? []);
   // Its next run waits for this work order, and the reply names it.
-  if (input.parentPreventiveMaintenance) await assertViewPm(await findOwned(preventiveMaintenance, input.parentPreventiveMaintenance.id));
-  const { asset, assetStatus, ...fields } = input;
-  if (asset && assetStatus) await assertCanEditAsset(asset.id);
+  if (input.parentPreventiveMaintenance) await assertViewPm(await findOwned(preventiveMaintenance, input.parentPreventiveMaintenance));
+  const { asset, assetStatus, tasks } = input;
+  if (asset && assetStatus) await assertCanEditAsset(asset);
   const me = actor();
-  const autoAssign = me.preferences.autoAssignWorkOrders;
-  const effects: Effect[] = [];
+  const effects: AfterCommit[] = [];
   const id = await db.transaction(async (tx) => {
-    if (asset && assetStatus) await changeStatusIn(tx, asset.id, assetStatus, effects);
-    return createWorkOrder({
-      ...fields,
-      companyId: me.companyId,
-      imageId: input.image?.id,
-      categoryId: input.category?.id,
-      locationId: input.location?.id,
-      teamId: input.team?.id,
-      primaryUserId: input.primaryUser?.id ?? (autoAssign ? me.id : null),
-      assetId: asset?.id,
-      assignedToIds: input.assignedTo?.map((u) => u.id),
-      customerIds: input.customers?.map((c) => c.id),
-      fileIds: input.files?.map((f) => f.id),
-      customFields: input.customFields ?? [],
-      parentPreventiveMaintenanceId: input.parentPreventiveMaintenance?.id,
+    if (asset && assetStatus) await changeStatusIn(tx, asset, assetStatus, effects);
+    const created = await createWorkOrder(
       tx,
-    });
+      {
+        companyId: me.companyId,
+        title: input.title,
+        description: input.description,
+        priority: input.priority,
+        status: input.status,
+        feedback: input.feedback,
+        estimatedDuration: input.estimatedDuration,
+        dueDate: input.dueDate,
+        estimatedStartDate: input.estimatedStartDate,
+        requiredSignature: input.requiredSignature,
+        imageId: input.image,
+        categoryId: input.category,
+        locationId: input.location,
+        teamId: input.team,
+        primaryUserId: input.primaryUser ?? (me.preferences.autoAssignWorkOrders ? me.id : null),
+        assetId: asset,
+        assignedToIds: input.assignedTo,
+        customerIds: input.customers,
+        fileIds: input.files,
+        customFields: input.customFields,
+        parentPreventiveMaintenanceId: input.parentPreventiveMaintenance,
+      },
+      effects,
+    );
+    if (tasks?.length) await replaceTasks(tx, { workOrderId: created }, tasks, me.companyId);
+    return created;
   });
-  await runEffects(effects);
-  await afterWorkOrderCreated(id);
+  await afterCommit(effects);
   if (!me.company.firstWorkOrderCreated)
     await db.update(company).set({ firstWorkOrderCreated: true }).where(eq(company.id, me.companyId));
   return id;
 }
 
-/** A file the actor may attach: of this company, and visible to them or uploaded by them. */
-async function assertAttachable(id: number, mustSee: boolean): Promise<void> {
-  const [found] = await db
-    .select({ createdBy: file.createdBy })
-    .from(file)
-    .where(and(eq(file.id, id), eq(file.companyId, actor().companyId)));
-  if (!found) throw notFound();
-  if (can("view", "FILES") && (can("viewOther", "FILES") || found.createdBy === actor().id)) return;
-  if (mustSee || found.createdBy !== actor().id) throw forbidden();
-  assertCan("create", "FILES");
+async function assertNewFiles(ids: number[], tx: Tx, options?: { mustView: boolean }): Promise<void> {
+  await assertRefs(file, "files", ids, tx);
+  await assertAttachable(ids, [], { ...options, tx });
 }
 
-/** Image and files of a PATCH, only when the body names them. */
-async function applyAttachments(
-  row: WorkOrderRow,
-  patch: WorkOrderPatch,
-  present: { image: boolean; files: boolean },
-  tx: Tx,
-): Promise<number | null> {
+/** Writes the files a PATCH names and returns the image it leaves. */
+async function applyAttachments(row: WorkOrderRow, patch: WorkOrderPatch, tx: Tx): Promise<number | null> {
   const base = patch.attachmentsBase;
   let imageId = row.imageId;
-  if (present.image) {
+  if (patch.image !== undefined) {
     if (base && (base.imageId ?? null) !== row.imageId) throw conflict("workOrders.attachmentsConflict");
-    const requested = patch.image?.id ?? null;
-    if (requested !== row.imageId) {
-      if (requested !== null) await assertAttachable(requested, false);
-      imageId = requested;
-    }
+    if (patch.image !== null && patch.image !== row.imageId) await assertNewFiles([patch.image], tx);
+    imageId = patch.image;
   }
-  if (present.files) {
-    const requested = new Set((patch.files ?? []).map((f) => f.id));
-    const current = new Set((await workOrderFileRows(row.id)).map((f) => f.id));
+  if (patch.files !== undefined) {
+    const requested = new Set(patch.files);
+    const current = new Set((await workOrderFileRows(row.id, tx)).map((f) => f.id));
     if (base && !base.fileIds) {
       if (current.size !== requested.size || [...requested].some((id) => !current.has(id)))
         throw conflict("workOrders.attachmentsBaseRequired");
     } else {
       const initial = base?.fileIds ? new Set(base.fileIds) : current;
       const additions = [...requested].filter((id) => !initial.has(id) && !current.has(id));
-      for (const id of additions) await assertAttachable(id, false);
+      await assertNewFiles(additions, tx);
       const removals = [...current].filter((id) => initial.has(id) && !requested.has(id));
       if (removals.length)
         await tx
@@ -269,102 +232,60 @@ async function applyAttachments(
   return imageId;
 }
 
-const sameIds = (a: { id: number }[] | null | undefined, b: number[]) =>
-  !!a && a.length === b.length && a.every((item) => b.includes(item.id));
-
-async function linkIds(id: number, tx: Tx | typeof db) {
-  const assigned = await tx.select().from(workOrderAssignedTo).where(eq(workOrderAssignedTo.workOrderId, id));
-  const customers = await tx.select().from(workOrderCustomers).where(eq(workOrderCustomers.workOrderId, id));
-  return { assigned: assigned.map((r) => r.assignedToId), customers: customers.map((r) => r.customersId) };
-}
-
-/**
- * `PATCH /work-orders/{id}`. `present` says whether the body named `image`/`files`; with
- * `attachmentsOnly` every other field keeps its current value.
- */
-export async function patchWorkOrder(
-  id: number,
-  patch: WorkOrderPatch,
-  present: { image: boolean; files: boolean },
-  attachmentsOnly: boolean,
-): Promise<void> {
-  const me = actor();
-  if (attachmentsOnly && !present.image && !present.files) throw badRequest("workOrders.attachmentsRequired");
-  if (!attachmentsOnly) {
-    if (!patch.title) throw badRequest("errors.invalidField", { field: "title" });
-    await assertWorkOrderRefs(patch, (await linkIds(id, db)).customers);
-  }
-  const outcome = await db.transaction(async (tx) => {
+/** `PATCH /work-orders/{id}`. With `attachmentsOnly` nothing but the image and files changes. */
+export async function patchWorkOrder(id: number, sent: WorkOrderPatch, attachmentsOnly: boolean): Promise<void> {
+  const { image, files, attachmentsBase, ...fields } = sent;
+  if (attachmentsOnly && image === undefined && files === undefined) throw badRequest("workOrders.attachmentsRequired");
+  const patch: WorkOrderPatch = attachmentsOnly ? {} : fields;
+  await assertBaseRefs(patch, { links: baseLinks.workOrder, row: { id, imageId: null } });
+  const effects: AfterCommit[] = [];
+  await db.transaction(async (tx) => {
     const before = await lockWorkOrder(id, tx);
-    if (before.companyId !== me.companyId) throw notFound();
-    if (!(await canEditWorkOrder(before))) throw forbidden();
+    if (before.companyId !== actor().companyId) throw notFound();
+    if (!(await canEditWorkOrder(before, tx))) throw forbidden();
     const usersBefore = await workOrderUserIds(before, tx);
-    const links = await linkIds(id, tx);
-    const imageId = await applyAttachments(before, patch, present, tx);
-    const fields = attachmentsOnly
-      ? {}
-      : {
-          title: cleanText(patch.title!),
-          description: cleanText(patch.description ?? null),
-          priority: ordinal(Priority, patch.priority),
-          estimatedDuration: patch.estimatedDuration,
-          estimatedStartDate: patch.estimatedStartDate ?? null,
-          dueDate: patch.dueDate ?? null,
-          requiredSignature: patch.requiredSignature ?? false,
-          archived: patch.archived ?? false,
-          categoryId: patch.category?.id ?? null,
-          locationId: patch.location?.id ?? null,
-          teamId: patch.team?.id ?? null,
-          primaryUserId: patch.primaryUser?.id ?? null,
-          assetId: patch.asset?.id ?? null,
-        };
-    const [after] = await tx
-      .update(workOrder)
-      .set({ ...fields, imageId, firstTimeToReact: before.firstTimeToReact ?? new Date(), ...updatedByActor() })
-      .where(eq(workOrder.id, id))
-      .returning();
-    if (!attachmentsOnly) {
-      await tx.delete(workOrderAssignedTo).where(eq(workOrderAssignedTo.workOrderId, id));
-      await tx.delete(workOrderCustomers).where(eq(workOrderCustomers.workOrderId, id));
-      const assigned = unique(patch.assignedTo?.map((u) => u.id));
-      const customers = unique(patch.customers?.map((c) => c.id));
-      if (assigned.length)
-        await tx.insert(workOrderAssignedTo).values(assigned.map((assignedToId) => ({ workOrderId: id, assignedToId })));
-      if (customers.length)
-        await tx.insert(workOrderCustomers).values(customers.map((customersId) => ({ workOrderId: id, customersId })));
-      if (patch.customFields?.length)
-        await setCustomFieldValues("WORK_ORDER", "workOrderId", id, patch.customFields, tx);
-    }
-    await recordWorkOrderRevision(before, after!, tx);
-    return { before, after: after!, usersBefore, links };
+    const held = {
+      assignedTo: (await linked(baseLinks.workOrder.assignedTo, [id], tx)).get(id) ?? [],
+      customers: (await linked(baseLinks.workOrder.customers, [id], tx)).get(id) ?? [],
+    };
+    const imageId = await applyAttachments(before, { image, files, attachmentsBase }, tx);
+    const after = await updateWorkOrder(tx, before, {
+      ...baseColumns(patch),
+      archived: patch.archived,
+      imageId,
+      firstTimeToReact: before.firstTimeToReact ?? new Date(),
+    });
+    await writeBaseLinks(tx, baseLinks.workOrder, id, patch);
+    await setCustomFieldValues("WORK_ORDER", "workOrderId", id, patch.customFields, tx);
+    effects.push(() => afterWorkOrderPatched({ before, after, usersBefore, held }, patch));
   });
-  await afterWorkOrderPatched(outcome, attachmentsOnly ? null : patch);
+  await afterCommit(effects);
 }
+
+const sameIds = (next: number[] | undefined, held: number[]) => !next || (next.length === held.length && next.every((id) => held.includes(id)));
 
 async function afterWorkOrderPatched(
   outcome: {
     before: WorkOrderRow;
     after: WorkOrderRow;
     usersBefore: number[];
-    links: { assigned: number[]; customers: number[] };
+    held: { assignedTo: number[]; customers: number[] };
   },
-  patch: WorkOrderPatch | null,
+  patch: WorkOrderPatch,
 ): Promise<void> {
-  const { before, after, usersBefore, links } = outcome;
+  const { before, after, usersBefore, held } = outcome;
   const changed: string[] = [];
-  if (patch) {
-    if (before.assetId !== after.assetId) changed.push("ASSET");
-    if (!sameIds(patch.assignedTo, links.assigned)) changed.push("ASSIGNEES");
-    if (before.categoryId !== after.categoryId) changed.push("CATEGORY");
-    if (before.description !== after.description) changed.push("DESCRIPTION");
-    if (before.dueDate?.getTime() !== after.dueDate?.getTime()) changed.push("DUE_DATE");
-    if (before.estimatedDuration !== after.estimatedDuration) changed.push("ESTIMATED_DURATION");
-    if (before.locationId !== after.locationId) changed.push("LOCATION");
-    if (before.priority !== after.priority) changed.push("PRIORITY");
-    if (before.title !== after.title) changed.push("TITLE");
-    if (before.teamId !== after.teamId) changed.push("TEAM");
-    if (!sameIds(patch.customers, links.customers)) changed.push("CUSTOMERS");
-  }
+  if (before.assetId !== after.assetId) changed.push("ASSET");
+  if (!sameIds(patch.assignedTo, held.assignedTo)) changed.push("ASSIGNEES");
+  if (before.categoryId !== after.categoryId) changed.push("CATEGORY");
+  if (before.description !== after.description) changed.push("DESCRIPTION");
+  if (before.dueDate?.getTime() !== after.dueDate?.getTime()) changed.push("DUE_DATE");
+  if (before.estimatedDuration !== after.estimatedDuration) changed.push("ESTIMATED_DURATION");
+  if (before.locationId !== after.locationId) changed.push("LOCATION");
+  if (before.priority !== after.priority) changed.push("PRIORITY");
+  if (before.title !== after.title) changed.push("TITLE");
+  if (before.teamId !== after.teamId) changed.push("TEAM");
+  if (!sameIds(patch.customers, held.customers)) changed.push("CUSTOMERS");
   const id = after.id;
   const serialize = await workOrderShow(id);
   const payload = { workOrderId: id, workOrderTitle: after.title };
@@ -385,7 +306,7 @@ async function afterWorkOrderPatched(
   await mailAssigned(added, id, after.title);
 }
 
-export async function emitCategoryChange(
+async function emitCategoryChange(
   row: WorkOrderRow,
   previousCategoryId: number | null,
   payload: Record<string, unknown>,
@@ -418,24 +339,17 @@ export async function deleteWorkOrder(id: number): Promise<void> {
     await tx.update(request).set({ workOrderId: null }).where(eq(request.workOrderId, id));
     await tx.delete(workOrder).where(eq(workOrder.id, id));
   });
-  // Company people who can see settings and accept e-mail.
-  const admins = await db.query.ownUser.findMany({
-    where: and(eq(ownUser.companyId, me.companyId), eq(ownUser.enabled, true)),
-    columns: { email: true, roleId: true, userSettingsId: true },
+  await sendMail({
+    to: await mailRecipients(await settingsManagers(me.companyId), "workOrders"),
+    subjectKey: "email.deletedWorkOrderSubject",
+    template: "deleted-work-order",
+    params: {
+      workOrdersLink: appLinks.workOrders(),
+      workOrderTitle: row.title,
+      deleter: `${me.firstName} ${me.lastName}`,
+    },
+    locale: me.locale,
   });
-  const to = await settingsViewers(admins);
-  if (to.length)
-    await sendMail({
-      to,
-      subjectKey: "email.deletedWorkOrderSubject",
-      template: "deleted-work-order",
-      params: {
-        workOrdersLink: `${config.APP_URL}/app/work-orders`,
-        workOrderTitle: row.title,
-        deleter: `${me.firstName} ${me.lastName}`,
-      },
-      locale: me.locale,
-    });
   await emitWebhook(
     row.companyId,
     "WORK_ORDER_DELETE",
@@ -444,38 +358,15 @@ export async function deleteWorkOrder(id: number): Promise<void> {
   );
 }
 
-async function settingsViewers(users: { email: string; roleId: number | null; userSettingsId: number | null }[]) {
-  const viewers = await rolesViewingSettings(users.map((u) => u.roleId));
-  const settingsIds = users.flatMap((u) => u.userSettingsId ?? []);
-  if (!settingsIds.length) return [];
-  const notified = await db
-    .select({ id: userSettings.id })
-    .from(userSettings)
-    .where(and(inArray(userSettings.id, settingsIds), eq(userSettings.emailNotified, true)));
-  const accepting = new Set(notified.map((s) => s.id));
-  return users
-    .filter((u) => u.roleId && viewers.has(u.roleId) && u.userSettingsId && accepting.has(u.userSettingsId))
-    .map((u) => u.email);
-}
-
-export async function rolesViewingSettings(roleIds: (number | null)[]): Promise<Set<number>> {
-  const ids = [...new Set(roleIds.filter((id) => id !== null))];
-  if (!ids.length) return new Set();
-  const rows = await db.query.roleViewPermissions.findMany({
-    where: (t, { and, eq, inArray }) =>
-      and(inArray(t.roleId, ids), eq(t.viewPermissions, PermissionEntity.indexOf("SETTINGS"))),
-  });
-  return new Set(rows.map((r) => r.roleId!));
-}
-
 /** Adds files the actor can see; returns the work order's files. */
 export async function addWorkOrderFiles(id: number, fileIds: number[]) {
   const row = await findWorkOrder(id);
   if (row.companyId !== actor().companyId) throw notFound();
   if (!(await canEditWorkOrder(row))) throw forbidden();
-  for (const fileId of fileIds) await assertAttachable(fileId, true);
   const current = new Set((await workOrderFileRows(id)).map((f) => f.id));
-  const additions = unique(fileIds).filter((fileId) => !current.has(fileId));
+  const additions = [...new Set(fileIds)].filter((fileId) => !current.has(fileId));
+  await assertRefs(file, "files", additions);
+  await assertAttachable(additions, [], { mustView: true });
   if (additions.length)
     await db.insert(workOrderFiles).values(additions.map((filesId) => ({ workOrderId: id, filesId })));
   await db.update(workOrder).set(updatedByActor()).where(eq(workOrder.id, id));

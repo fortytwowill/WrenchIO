@@ -5,60 +5,110 @@
  * mark forward in the same transaction as the work order, so two processes, a retry or a restart can
  * not create it twice. After downtime only the latest missed run is created, as Quartz did.
  */
-import { and, desc, eq, inArray, isNull, lt, notInArray, or } from "drizzle-orm";
+import { z } from "zod";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { and, asc, eq, inArray, isNull, lt, or } from "drizzle-orm";
 import {
   company,
   companySettings,
   db,
   generalPreferences,
-  ownUser,
   preventiveMaintenance,
-  role,
-  roleViewPermissions,
   schedule,
+  scheduleDaysOfWeek,
+  customField,
+  customFieldValue,
   scheduleState,
   type Tx,
-  userSettings,
   workOrder,
 } from "../db/index.ts";
-import { localeFromTag } from "../../src/i18n/locales.ts";
-import { config } from "../config.ts";
+import { localeOfLanguage } from "../lib/recipients.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { sendMail } from "../lib/emails.ts";
-import { Language, PermissionEntity, RoleCode } from "../lib/enums.ts";
-import { reportError, withoutQueryValues } from "../lib/sentry.ts";
-import { workers } from "./planning-base.ts";
-import { assignedByPm, completionDue, createWorkOrderFromPm, type LatestWorkOrder, latestWorkOrders, type PmRow, ruleOf, type ScheduleWithDays, withDays } from "./preventive-maintenances.ts";
+import { RecurrenceBasedOn, RecurrenceType } from "../lib/enums.ts";
+import { logFailure } from "../lib/sentry.ts";
+import { baseLinks, workOrderFrom } from "./planning-base.ts";
+import { completionDue, inZone, pmWorkers, type LatestWorkOrder, latestWorkOrders, type PmRow, ruleOf, type ScheduleWithDays, withDays } from "./preventive-maintenances.ts";
 import { addDays, latestOccurrence } from "./recurrence.ts";
-import { afterWorkOrderCreated } from "./work-orders.ts";
+import { createWorkOrder } from "./work-orders.ts";
+import { zDate } from "../lib/inputs.ts";
+import { HttpError, notFound, badRequest } from "../lib/errors.ts";
+import { type Link, setLinks, linked } from "./links.ts";
+import { createdByActor, updatedByActor } from "../lib/audit.ts";
+import { pickedDay } from "./days.ts";
+import { copyPmTasks } from "./tasks.ts";
+import { mailRecipients, settingsManagers } from "./audience.ts";
 
 /** A schedule this young is armed by whoever is creating it; older ones without a mark are upgrades. */
 const ARM_GRACE_MS = 5 * 60_000;
+
+export const scheduleInput = z.object({
+  startsOn: zDate,
+  endsOn: zDate,
+  frequency: z.number().int(),
+  dueDateDelay: z.number().int().nullish(),
+  recurrenceType: z.enum(RecurrenceType),
+  recurrenceBasedOn: z.enum(RecurrenceBasedOn),
+  daysOfWeek: z
+    .array(z.number().int().min(0).max(6))
+    .nullish()
+    .transform((days) => [...new Set(days ?? [])]),
+});
+type ScheduleInput = z.infer<typeof scheduleInput>;
+
+/** A weekly schedule that names no day would never run. */
+export const needsDays = (plan: { recurrenceType: string; recurrenceBasedOn: string; daysOfWeek: number[] }): boolean =>
+  plan.recurrenceType === "WEEKLY" && plan.recurrenceBasedOn === "SCHEDULED_DATE" && !plan.daysOfWeek.length;
+
+function assertSchedule(plan: Parameters<typeof needsDays>[0] & { frequency: number; dueDateDelay?: number | null }): void {
+  if (plan.frequency < 1) throw new HttpError(406, "planning.frequencyTooLow");
+  if (plan.dueDateDelay != null && plan.dueDateDelay < 1) throw new HttpError(406, "planning.dueDateDelayTooLow");
+  if (needsDays(plan)) throw badRequest("planning.daysOfWeekRequired");
+}
+
+const daysLink: Link = { table: scheduleDaysOfWeek, owner: "scheduleId", ref: "daysOfWeek" };
+
+/** Gives a new maintenance its schedule. Call `rescheduleSchedule` after the commit. */
+export async function createSchedule(tx: Tx, pmId: number, { daysOfWeek, ...input }: ScheduleInput): Promise<number> {
+  assertSchedule({ ...input, daysOfWeek });
+  const [plan] = await tx
+    .insert(schedule)
+    .values({ ...input, startsOn: input.startsOn ?? new Date(), preventiveMaintenanceId: pmId, disabled: false, isDemo: false, ...createdByActor() })
+    .returning({ id: schedule.id });
+  await setLinks(daysLink, plan!.id, daysOfWeek, tx);
+  await tx.update(preventiveMaintenance).set({ scheduleId: plan!.id }).where(eq(preventiveMaintenance.id, pmId));
+  await armSchedule(plan!.id, tx);
+  return plan!.id;
+}
+
+/** Changes what the input names. Call `rescheduleSchedule` after the commit. */
+export async function updateSchedule(tx: Tx, id: number, { daysOfWeek, ...input }: Partial<ScheduleInput>): Promise<void> {
+  const [row] = await tx.select().from(schedule).where(eq(schedule.id, id)).for("update");
+  if (!row) throw notFound();
+  const held = (await linked(daysLink, [id], tx)).get(id) ?? [];
+  assertSchedule({ ...row, ...input, daysOfWeek: daysOfWeek ?? held });
+  await tx
+    .update(schedule)
+    .set({ ...input, startsOn: input.startsOn ?? undefined, ...updatedByActor() })
+    .where(eq(schedule.id, id));
+  await setLinks(daysLink, id, daysOfWeek, tx);
+}
 
 /** Marks a new schedule as never run, so a start date already reached runs once. */
 export async function armSchedule(scheduleId: number, tx: Tx | typeof db = db): Promise<void> {
   await tx.insert(scheduleState).values({ scheduleId }).onConflictDoNothing();
 }
 
-/**
- * Called after a schedule is created, edited or imported; runs whatever became due at once.
- * `pauseIfStale` disables a schedule whose last five work orders were never touched; pass false when a
- * person edits it, because editing is how a paused one is reactivated.
- */
-export async function rescheduleSchedule(scheduleId: number, { pauseIfStale = true } = {}): Promise<void> {
-  const [row] = await db.select().from(schedule).where(eq(schedule.id, scheduleId));
-  if (!row) return;
-  const recent = await db
-    .select({ reacted: workOrder.firstTimeToReact })
+/** Called after a schedule is created, edited or imported; runs whatever became due at once. */
+export async function rescheduleSchedule(scheduleId: number): Promise<void> {
+  const [ran] = await db
+    .select({ id: workOrder.id })
     .from(workOrder)
-    .where(eq(workOrder.parentPreventiveMaintenanceId, row.preventiveMaintenanceId!))
-    .orderBy(desc(workOrder.createdAt))
-    .limit(5);
-  if (pauseIfStale && recent.length === 5 && recent.every((w) => !w.reacted)) {
-    await db.update(schedule).set({ disabled: true }).where(eq(schedule.id, scheduleId));
-    return;
-  }
+    .innerJoin(schedule, eq(schedule.preventiveMaintenanceId, workOrder.parentPreventiveMaintenanceId))
+    .where(eq(schedule.id, scheduleId))
+    .limit(1);
   // Without a mark, a maintenance that already produced work orders must not repeat past runs.
-  const mark = recent.length ? new Date() : null;
+  const mark = ran ? new Date() : null;
   await db.insert(scheduleState).values({ scheduleId, firedUpTo: mark, notifiedUpTo: mark }).onConflictDoNothing();
   await runSchedules([scheduleId]);
 }
@@ -88,7 +138,10 @@ async function claim(tx: Tx | typeof db, scheduleId: number, mark: "firedUpTo" |
 }
 
 interface Due {
+  /** With its days in the company's zone. */
   plan: ScheduleWithDays;
+  /** How much later its start is now than when days were read as UTC. */
+  shift: number;
   pm: PmRow;
   timeZone: string;
   daysBefore: number;
@@ -107,60 +160,85 @@ function dueRun({ plan, timeZone }: Due, latest: LatestWorkOrder | undefined, no
   return due && due <= now && !(plan.endsOn && due > plan.endsOn) ? due : null;
 }
 
+const HOUR = 3_600_000;
+
+/**
+ * Whether the mark covers this run. Marks written while picked days were read as UTC stand `shift` before
+ * the same run (an hour more or less across a clock change); without this, each plan would run once more.
+ */
+function handled({ shift, plan, timeZone }: Due, mark: Date | null, at: Date): boolean {
+  if (!mark) return false;
+  const old = at.getTime() - shift - mark.getTime();
+  if (mark >= at || (shift !== 0 && Math.abs(old) <= HOUR && old % HOUR === 0)) return true;
+  // West of UTC a start on the 1st was read as the month before, then stayed clamped to the 28th, so old
+  // marks are days apart from new runs. Compare with the run the old reading gives for this period.
+  if (shift <= 0 || (plan.recurrenceType !== "MONTHLY" && plan.recurrenceType !== "YEARLY")) return false;
+  const rule = ruleOf(plan, timeZone);
+  const before = latestOccurrence({ ...rule, startsOn: new Date(rule.startsOn.getTime() - shift) }, at);
+  return before?.getTime() === mark.getTime();
+}
+
 /** When the reminder of the coming work order should have been sent, if it has to be. */
 function dueReminder({ plan, pm, timeZone, daysBefore }: Due, latest: LatestWorkOrder | undefined, now: Date): Date | null {
   if (daysBefore <= 0) return null;
+  const start = pm.estimatedStartDate && pickedDay(pm.estimatedStartDate, timeZone);
   let runAt: Date | null;
   if (plan.recurrenceBasedOn === "COMPLETED_DATE") {
-    runAt = !latest && pm.estimatedStartDate ? pm.estimatedStartDate : completionDue(plan, latest, timeZone);
+    runAt = !latest && start ? start : completionDue(plan, latest, timeZone);
   } else {
     const rule = ruleOf(plan, timeZone);
-    runAt = latestOccurrence({ ...rule, startsOn: pm.estimatedStartDate ?? rule.startsOn }, addDays(now, daysBefore, timeZone));
+    runAt = latestOccurrence({ ...rule, startsOn: start ?? rule.startsOn }, addDays(now, daysBefore, timeZone));
   }
   if (!runAt) return null;
   const at = addDays(runAt, -daysBefore, timeZone);
   return at <= now && !(plan.endsOn && at >= plan.endsOn) ? at : null;
 }
 
-async function createRun(item: Due, at: Date): Promise<void> {
-  const id = await db.transaction(async (tx) => {
-    if (!(await claim(tx, item.plan.id, "firedUpTo", at))) return null;
-    return createWorkOrderFromPm(item.pm, item.plan.dueDateDelay, item.timeZone, tx, null);
-  });
-  if (id !== null) await afterWorkOrderCreated(id);
+/** The work order of one run, with the maintenance's tasks. */
+export async function createWorkOrderFromPm(
+  tx: Tx,
+  row: PmRow,
+  run: { dueDateDelay: number | null; timeZone: string; createdBy: number | null },
+  effects: AfterCommit[],
+): Promise<number> {
+  const customFields = await tx
+    .select({ id: customField.id, value: customFieldValue.value })
+    .from(customFieldValue)
+    .innerJoin(customField, eq(customField.id, customFieldValue.customFieldId))
+    .where(and(eq(customFieldValue.preventiveMaintenanceId, row.id), eq(customField.copyOnRepeat, true)))
+    .orderBy(asc(customFieldValue.id));
+  const id = await createWorkOrder(
+    tx,
+    {
+      ...(await workOrderFrom(row, baseLinks.preventiveMaintenance, tx)),
+      createdBy: run.createdBy,
+      dueDate: run.dueDateDelay === null ? null : addDays(new Date(), run.dueDateDelay, run.timeZone),
+      customFields,
+      parentPreventiveMaintenanceId: row.id,
+    },
+    effects,
+  );
+  await copyPmTasks(row.id, id, row.companyId, tx);
+  return id;
 }
 
-/** People on the maintenance plus those who manage settings, if they want work order e-mails. */
-async function reminderRecipients(pm: PmRow): Promise<string[]> {
-  const assigned = (await assignedByPm([pm.id])).get(pm.id) ?? [];
-  const onIt = await workers(pm, assigned);
-  const admins = await db
-    .select({ id: ownUser.id })
-    .from(ownUser)
-    .innerJoin(role, eq(role.id, ownUser.roleId))
-    .innerJoin(roleViewPermissions, and(eq(roleViewPermissions.roleId, role.id), eq(roleViewPermissions.viewPermissions, PermissionEntity.indexOf("SETTINGS"))))
-    .where(and(eq(ownUser.companyId, pm.companyId), or(isNull(role.code), notInArray(role.code, [RoleCode.indexOf("REQUESTER"), RoleCode.indexOf("VIEW_ONLY")]))));
-  const ids = [...new Set([...onIt, ...admins.map((a) => a.id)])];
-  if (!ids.length) return [];
-  const rows = await db
-    .select({ email: ownUser.email })
-    .from(ownUser)
-    .innerJoin(userSettings, eq(userSettings.id, ownUser.userSettingsId))
-    .where(and(inArray(ownUser.id, ids), eq(ownUser.enabled, true), eq(userSettings.emailNotified, true), eq(userSettings.emailUpdatesForWorkOrders, true)));
-  return rows.map((r) => r.email);
+async function createRun({ plan, pm, timeZone }: Due, at: Date): Promise<void> {
+  const effects: AfterCommit[] = [];
+  await db.transaction(async (tx) => {
+    if (await claim(tx, plan.id, "firedUpTo", at)) await createWorkOrderFromPm(tx, pm, { dueDateDelay: plan.dueDateDelay, timeZone, createdBy: null }, effects);
+  });
+  await afterCommit(effects);
 }
 
 async function remind(item: Due, at: Date): Promise<void> {
   // Claimed before sending: a reminder is sent at most once.
   if (!(await claim(db, item.plan.id, "notifiedUpTo", at))) return;
-  const to = await reminderRecipients(item.pm);
-  if (!to.length) return;
   await sendMail({
-    to,
+    to: await mailRecipients([...(await pmWorkers(item.pm)), ...(await settingsManagers(item.pm.companyId))], "workOrders"),
     subjectKey: "email.comingWorkOrderSubject",
     template: "coming-work-order",
-    params: { pmTitle: item.pm.title, pmLink: `${config.APP_URL}/preventive-maintenances/${item.pm.id}` },
-    locale: localeFromTag(item.language == null ? null : Language[item.language]),
+    params: { pmTitle: item.pm.title, pmLink: appLinks.preventiveMaintenance(item.pm.id) },
+    locale: localeOfLanguage(item.language),
   });
 }
 
@@ -189,16 +267,17 @@ export async function runSchedules(only?: number[], now = new Date()): Promise<v
   const latest = await latestWorkOrders(rows.filter((r) => r.plan.recurrenceBasedOn === "COMPLETED_DATE").map((r) => r.pm.id));
 
   for (const [i, row] of rows.entries()) {
-    const item: Due = { ...row, plan: plans[i]!, timeZone: row.timeZone ?? "UTC", daysBefore: row.daysBefore ?? 0 };
+    const timeZone = row.timeZone ?? "UTC";
+    const plan = inZone(plans[i]!, timeZone);
+    const item: Due = { ...row, plan, shift: plan.startsOn.getTime() - row.plan.startsOn.getTime(), timeZone, daysBefore: row.daysBefore ?? 0 };
     try {
       const run = dueRun(item, latest.get(item.pm.id), now);
-      if (run && (!item.firedUpTo || run > item.firedUpTo)) await createRun(item, run);
+      if (run && !handled(item, item.firedUpTo, run)) await createRun(item, run);
       const reminder = dueReminder(item, latest.get(item.pm.id), now);
-      if (reminder && (!item.notifiedUpTo || reminder > item.notifiedUpTo)) await remind(item, reminder);
+      if (reminder && !handled(item, item.notifiedUpTo, reminder)) await remind(item, reminder);
     } catch (error) {
       // One broken schedule must not hold back the others; the next run tries it again.
-      console.error(`schedule ${item.plan.id}`, withoutQueryValues(error));
-      reportError(error);
+      logFailure(error, `schedule ${item.plan.id}`);
     }
   }
 }

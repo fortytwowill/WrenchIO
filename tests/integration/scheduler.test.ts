@@ -54,6 +54,22 @@ describe.skipIf(!TEST_DATABASE_URL)("scheduler", () => {
     expect(await orders()).toHaveLength(1);
   });
 
+  test("a monthly run recorded under the UTC reading of its start day is not created again", async () => {
+    const { scheduleId, orders } = await maintenance(false);
+    const { systemDb: db, generalPreferences, schedule, scheduleState } = data;
+    await db.update(generalPreferences).set({ timeZone: "America/Toronto" });
+    await db
+      .update(schedule)
+      .set({ recurrenceType: "MONTHLY", startsOn: new Date("2026-02-01T00:00Z"), createdAt: new Date("2026-01-15T00:00Z") })
+      .where(eq(schedule.id, scheduleId));
+    // What the old code wrote for April: the 28th at 19:00 in Toronto.
+    await db.insert(scheduleState).values({ scheduleId, firedUpTo: new Date("2026-03-28T23:00Z") });
+    await asSystem(() => schedules.runSchedules([scheduleId], new Date("2026-04-01T12:00Z")));
+    expect(await orders()).toHaveLength(0);
+    await asSystem(() => schedules.runSchedules([scheduleId], new Date("2026-05-01T12:00Z")));
+    expect(await orders()).toHaveLength(1);
+  });
+
   test("an upgraded schedule does not repeat runs from before the upgrade", async () => {
     const { scheduleId, orders } = await maintenance(false);
     await asSystem(() => schedules.runSchedules([scheduleId]));

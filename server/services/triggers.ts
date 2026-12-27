@@ -6,51 +6,25 @@ import {
   customFieldValue,
   file,
   location,
-  team,
   workOrderCategory,
   workOrderMeterTrigger,
-  workOrderMeterTriggerAssignedTo,
-  workOrderMeterTriggerCustomers,
-  workOrderMeterTriggerFiles,
   type Tx,
 } from "../db/index.ts";
-import { assetMini, auditFields, byIds, fileMini, fileThumbnail, locationMini, named } from "../lib/dto.ts";
+import { assetMini, auditFields, byIds, fileMini, fileThumbnail, locationMini, named, userMinis, customerMini } from "../lib/dto.ts";
 import { Priority, WorkOrderMeterTriggerCondition } from "../lib/enums.ts";
 import { customFieldValuesByOwner } from "./custom-fields.ts";
-import { linked, pick, teamMinis, userMinis, type Link } from "./links.ts";
-import type { createWorkOrder } from "./work-orders.ts";
+import { linked, pick, teamMinis } from "./links.ts";
+import { baseLinks, workOrderFrom } from "./planning-base.ts";
 
 export type TriggerRow = typeof workOrderMeterTrigger.$inferSelect;
-type WorkOrderInput = Parameters<typeof createWorkOrder>[0];
 
-export const triggerLinks = {
-  assignedTo: { table: workOrderMeterTriggerAssignedTo, owner: "workOrderMeterTriggerId", ref: "assignedToId" },
-  customers: { table: workOrderMeterTriggerCustomers, owner: "workOrderMeterTriggerId", ref: "customersId" },
-  files: { table: workOrderMeterTriggerFiles, owner: "workOrderMeterTriggerId", ref: "filesId" },
-} satisfies Record<string, Link>;
+export const triggerLinks = baseLinks.trigger;
 
-/** Java `getWorkOrderFromWorkOrderBase`: the due date and customers are not carried over. */
-export async function workOrderInput(row: TriggerRow, tx: Tx): Promise<WorkOrderInput> {
-  const [assigned, files, custom] = await Promise.all([
-    linked(triggerLinks.assignedTo, [row.id], tx),
-    linked(triggerLinks.files, [row.id], tx),
-    tx.select().from(customFieldValue).where(eq(customFieldValue.workOrderMeterTriggerId, row.id)),
-  ]);
+/** The work order a trigger stands for. */
+export async function workOrderInput(row: TriggerRow, tx: Tx) {
+  const custom = await tx.select().from(customFieldValue).where(eq(customFieldValue.workOrderMeterTriggerId, row.id));
   return {
-    companyId: row.companyId,
-    title: row.title,
-    description: row.description,
-    priority: Priority[row.priority ?? 0],
-    estimatedDuration: row.estimatedDuration,
-    requiredSignature: row.requiredSignature,
-    imageId: row.imageId,
-    categoryId: row.categoryId,
-    locationId: row.locationId,
-    teamId: row.teamId,
-    primaryUserId: row.primaryUserId,
-    assetId: row.assetId,
-    assignedToIds: assigned.get(row.id) ?? [],
-    fileIds: files.get(row.id) ?? [],
+    ...(await workOrderFrom(row, triggerLinks, tx)),
     customFields: custom.map((c) => ({ id: c.customFieldId, value: c.value ?? "" })),
   };
 }
@@ -88,15 +62,13 @@ export async function triggerShows(rows: TriggerRow[]) {
     team: teams.get(row.teamId ?? 0) ?? null,
     primaryUser: users.get(row.primaryUserId ?? 0) ?? null,
     assignedTo: pick(users, assigned.get(row.id)),
-    customers: pick(customers, customerIds.get(row.id)).map((c) => ({ id: c.id, name: c.name })),
+    customers: pick(customers, customerIds.get(row.id)).map(customerMini),
     asset: assetMini(assets.get(row.assetId ?? 0)),
     files: pick(files, fileIds.get(row.id)).map((f) => fileMini(f)!),
     image: fileThumbnail(files.get(row.imageId ?? 0)),
     customFieldValues: custom.get(row.id) ?? [],
-    recurrent: row.recurrent,
     name: row.name,
     triggerCondition: WorkOrderMeterTriggerCondition[row.triggerCondition]!,
     value: row.value,
-    waitBefore: row.waitBefore,
   }));
 }

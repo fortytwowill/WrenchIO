@@ -308,7 +308,6 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         (await made(admin, "POST", "/assets", { name: "listed", location: ref(location), parts: [ref(part)], ...more })).id as number;
       const hidden = await asset();
       const visible = [await asset({ assignedTo: [ref(some.id)] }), await asset({ primaryUser: ref(some.id) }), await asset({ teams: [ref(team)] })];
-
       for (const path of [`/assets/location/${location}`, `/assets/part/${part}`]) {
         expect(await status(blind.client, "GET", path), path).toBe(403);
         expect(idsOf(await made(some.client, "GET", path)), path).toEqual(visible);
@@ -316,6 +315,12 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         expect(idsOf(await made(tech.client, "GET", path)), path).toEqual([hidden, ...visible]);
         expect(await status(other, "GET", path), path).toBe(404);
       }
+
+      // Someone who sees only their own records finds in search what they may open.
+      const own = await custom("searching", { viewPermissions: ["ASSETS"] });
+      const assigned = await asset({ assignedTo: [ref(own.id)] });
+      const found = await made(own.client, "POST", "/assets/search", { pageSize: 100 });
+      expect(idsOf(found.content)).toEqual([assigned]);
     });
 
     it("show only the sub-locations the person may view", async () => {

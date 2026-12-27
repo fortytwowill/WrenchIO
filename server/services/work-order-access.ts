@@ -12,43 +12,35 @@ import { actor } from "../lib/context.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
 import { canReach } from "../lib/tenant.ts";
+import { linked } from "./links.ts";
+import { baseLinks, workers } from "./planning-base.ts";
 
 export type WorkOrderRow = typeof workOrder.$inferSelect;
 
 /** Primary user, team members and additional assignees, without duplicates, ordered by id. */
 export async function workOrderUserIds(row: WorkOrderRow, tx: Tx | typeof db = db): Promise<number[]> {
-  const assigned = await tx
-    .select({ id: workOrderAssignedTo.assignedToId })
-    .from(workOrderAssignedTo)
-    .where(eq(workOrderAssignedTo.workOrderId, row.id));
-  const team = row.teamId
-    ? await tx
-        .select({ id: tTeamUserAssociations.idUser })
-        .from(tTeamUserAssociations)
-        .where(eq(tTeamUserAssociations.idTeam, row.teamId))
-    : [];
-  const ids = new Set([...assigned, ...team].map((r) => r.id));
-  if (row.primaryUserId) ids.add(row.primaryUserId);
-  return [...ids].sort((a, b) => a - b);
+  const assigned = (await linked(baseLinks.workOrder.assignedTo, [row.id], tx)).get(row.id) ?? [];
+  return (await workers(row, assigned, tx)).sort((a, b) => a - b);
 }
 
-/** On the actor's own list: assigned to, primary user, or a member of the team. */
-export function assignedToMe(): SQL {
-  const me = actor().id;
+/** On this person's list: assigned to, primary user, or a member of the team. */
+export function assignedToUser(userId: number): SQL {
   return or(
     exists(
       db
         .select({ x: sql`1` })
         .from(workOrderAssignedTo)
-        .where(and(eq(workOrderAssignedTo.workOrderId, workOrder.id), eq(workOrderAssignedTo.assignedToId, me))),
+        .where(and(eq(workOrderAssignedTo.workOrderId, workOrder.id), eq(workOrderAssignedTo.assignedToId, userId))),
     ),
-    eq(workOrder.primaryUserId, me),
+    eq(workOrder.primaryUserId, userId),
     inArray(
       workOrder.teamId,
-      db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me)),
+      db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, userId)),
     ),
   )!;
 }
+
+export const assignedToMe = (): SQL => assignedToUser(actor().id);
 
 /**
  * The one rule for which work orders a person may see. Direct open, search, the calendar, and the
@@ -77,8 +69,8 @@ export async function canViewWorkOrder(row: WorkOrderRow): Promise<boolean> {
   return hit !== undefined;
 }
 
-export async function canEditWorkOrder(row: WorkOrderRow): Promise<boolean> {
-  return can("editOther", "WORK_ORDERS") || row.createdBy === actor().id || (await workOrderUserIds(row)).includes(actor().id);
+export async function canEditWorkOrder(row: WorkOrderRow, tx: Tx | typeof db = db): Promise<boolean> {
+  return can("editOther", "WORK_ORDERS") || row.createdBy === actor().id || (await workOrderUserIds(row, tx)).includes(actor().id);
 }
 
 /** Comments follow edit rights; a requester may still talk on the work order raised from their request. */
@@ -108,7 +100,7 @@ export async function viewableWorkOrder(id: number): Promise<WorkOrderRow> {
 
 export async function editableWorkOrder(id: number, tx: Tx | typeof db = db): Promise<WorkOrderRow> {
   const row = await findWorkOrder(id, tx);
-  if (!(await canEditWorkOrder(row))) throw forbidden();
+  if (!(await canEditWorkOrder(row, tx))) throw forbidden();
   return row;
 }
 
@@ -119,6 +111,3 @@ export async function lockWorkOrder(id: number, tx: Tx): Promise<WorkOrderRow> {
   if (!canReach(row.companyId)) throw forbidden();
   return row;
 }
-
-export const workOrdersByIds = (ids: number[]) =>
-  ids.length ? db.select().from(workOrder).where(inArray(workOrder.id, ids)) : Promise.resolve([]);

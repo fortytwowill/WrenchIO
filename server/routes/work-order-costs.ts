@@ -5,40 +5,39 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { additionalCost, costCategory, db, ownUser, relation, workOrder } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
-import { actor } from "../lib/context.ts";
 import { RelationType, RelationTypeInternal } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
-import { assertRefs, findOwned } from "../lib/tenant.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { assertRefs, findOwned, assertSettingsRefs } from "../lib/tenant.ts";
 import { additionalCostShows, openLinks, relationShows } from "../services/work-order-extras.ts";
 import { editableWorkOrder, viewableWorkOrder } from "../services/work-order-access.ts";
-import { idRef } from "../services/work-order-input.ts";
-import { assertCompanyCategory } from "../services/work-order-settings.ts";
+import { zLong, zRef, zBool, zDate, zRequiredRef, complete } from "../lib/inputs.ts";
+import { markReacted } from "../services/work-order-audit.ts";
 
 export const router = Router();
 
-/** Java overwrites every field on PATCH, so an omitted one is cleared. */
 const costFields = z.object({
-  description: z.string().nullish(),
-  assignedTo: idRef.nullish(),
+  description: zLong,
+  assignedTo: zRef,
   cost: z.number(),
-  includeToTotalCost: z.boolean().default(false),
-  date: z.coerce.date().nullish(),
-  category: idRef.nullish(),
+  includeToTotalCost: zBool,
+  date: zDate,
+  category: zRef,
 });
+type CostInput = z.infer<typeof costFields>;
 
-const costColumns = (input: z.infer<typeof costFields>) => ({
-  description: input.description ?? null,
-  assignedToId: input.assignedTo?.id ?? null,
+const costColumns = (input: Partial<CostInput>) => ({
+  description: input.description,
+  assignedToId: input.assignedTo,
   cost: input.cost,
   includeToTotalCost: input.includeToTotalCost,
-  date: input.date ?? null,
-  categoryId: input.category?.id ?? null,
+  date: input.date,
+  categoryId: input.category,
 });
 
-async function assertCostRefs(input: z.infer<typeof costFields>): Promise<void> {
+async function assertCostRefs(input: Partial<CostInput>): Promise<void> {
   await assertRefs(ownUser, "assignedTo", input.assignedTo);
-  await assertCompanyCategory(costCategory, "category", input.category);
+  await assertSettingsRefs(costCategory, "category", input.category);
 }
 
 async function ownCost(id: number) {
@@ -65,23 +64,25 @@ router.get("/additional-costs/:id", async (req, res) => {
 });
 
 router.post("/additional-costs", requireClient, async (req, res) => {
-  const input = body(req, costFields.extend({ workOrder: idRef }));
+  const input = body(req, costFields.extend({ workOrder: zRequiredRef }));
   await assertCostRefs(input);
-  const wo = await editableWorkOrder(input.workOrder.id);
-  if (!wo.firstTimeToReact)
-    await db.update(workOrder).set({ firstTimeToReact: new Date() }).where(eq(workOrder.id, wo.id));
-  const [row] = await db
-    .insert(additionalCost)
-    .values({ ...costColumns(input), workOrderId: wo.id, isDemo: false, ...createdByActor() })
-    .returning();
-  const [shown] = await additionalCostShows([row!]);
+  const wo = await editableWorkOrder(input.workOrder);
+  const row = await db.transaction(async (tx) => {
+    await markReacted(tx, wo);
+    const [created] = await tx
+      .insert(additionalCost)
+      .values({ ...complete(costColumns(input)), workOrderId: wo.id, isDemo: false, ...createdByActor() })
+      .returning();
+    return created!;
+  });
+  const [shown] = await additionalCostShows([row]);
   res.json(shown);
 });
 
 router.patch("/additional-costs/:id", requireClient, async (req, res) => {
   const found = await ownCost(intParam(req));
   await editableWorkOrder(found.workOrderId);
-  const input = body(req, costFields);
+  const input = patchBody(req, costFields);
   await assertCostRefs(input);
   const [row] = await db
     .update(additionalCost)
@@ -114,10 +115,9 @@ router.get("/relations/work-order/:id", async (req, res) => {
 router.post("/relations", requireClient, async (req, res) => {
   const input = body(
     req,
-    z.object({ parent: idRef, child: idRef, relationType: z.enum(RelationType).default("RELATED_TO") }),
+    z.object({ parent: zRequiredRef, child: zRequiredRef, relationType: z.enum(RelationType).default("RELATED_TO") }),
   );
-  let { id: parentId } = input.parent;
-  let { id: childId } = input.child;
+  let { parent: parentId, child: childId } = input;
   if (parentId === childId) throw new HttpError(406, "workOrders.selfRelation");
   await assertRefs(workOrder, "parent", input.parent);
   await assertRefs(workOrder, "child", input.child);
@@ -174,15 +174,15 @@ async function editableRelation(id: number) {
 
 router.patch("/relations/:id", requireClient, async (req, res) => {
   const found = await editableRelation(intParam(req));
-  const input = body(req, z.object({ parent: idRef, child: idRef }));
-  if (input.parent.id === input.child.id) throw new HttpError(406, "workOrders.selfRelation");
-  await assertRefs(workOrder, "parent", input.parent);
-  await assertRefs(workOrder, "child", input.child);
-  const companyId = await sharedCompany(input.parent.id, input.child.id);
-  if (input.parent.id !== found.parentId) await editableWorkOrder(input.parent.id);
+  const { parent = found.parentId, child = found.childId } = patchBody(req, z.object({ parent: zRequiredRef, child: zRequiredRef }));
+  if (parent === child) throw new HttpError(406, "workOrders.selfRelation");
+  await assertRefs(workOrder, "parent", parent);
+  await assertRefs(workOrder, "child", child);
+  const companyId = await sharedCompany(parent, child);
+  if (parent !== found.parentId) await editableWorkOrder(parent);
   const [row] = await db
     .update(relation)
-    .set({ companyId, parentId: input.parent.id, childId: input.child.id, ...updatedByActor() })
+    .set({ companyId, parentId: parent, childId: child, ...updatedByActor() })
     .where(eq(relation.id, found.id))
     .returning();
   const [shown] = await relationShows([row!]);

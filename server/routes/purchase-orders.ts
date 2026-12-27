@@ -1,86 +1,57 @@
+import { settingsManagers, limitedAdmins, mailRecipients } from "../services/audience.ts";
+import { zName, zRef, zDate, zShort, complete } from "../lib/inputs.ts";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import {
-  db,
-  currency,
-  ownUser,
-  part,
-  partQuantity,
-  purchaseOrder,
-  purchaseOrderCategory,
-  role,
-  roleViewPermissions,
-  userSettings,
-  vendor,
-} from "../db/index.ts";
-import { config } from "../config.ts";
+import { db, currency, part, purchaseOrder, purchaseOrderCategory, vendor } from "../db/index.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { byIds } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
-import { ApprovalStatus, PermissionEntity, RoleCode } from "../lib/enums.ts";
-import { badRequest, HttpError } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { ApprovalStatus } from "../lib/enums.ts";
+import { HttpError } from "../lib/errors.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
-import { can } from "../lib/permissions.ts";
-import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertPickable, assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
-import { runWorkflows } from "../lib/workflows.ts";
-import { canDelete, canEdit, canView, date, must, mustViewList, ref, requireClient, text } from "../services/inventory.ts";
-import { afterCommit } from "../services/parts.ts";
-import {
-  decidePurchaseOrder,
-  emitPurchaseOrderWebhook,
-  isApproved,
-  lockPurchaseOrder,
-  showPurchaseOrders,
-  strings,
-  type StringField,
-} from "../services/purchase-orders.ts";
+import { canView, must, mustViewList } from "../services/inventory.ts";
+import { can, canEdit, assertCanDelete } from "../lib/permissions.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
+import { assertPickable, assertRefs, findOwned, inCompany, assertSettingsRefs } from "../lib/tenant.ts";
+import { runWorkflows } from "../services/workflows.ts";
+import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder, showPurchaseOrders, strings, type StringField, orderLines, saveOrderLines } from "../services/purchase-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { requireClient } from "../auth/require-actor.ts";
+import { afterCommit } from "../lib/after-commit.ts";
 
 export const router = Router();
 const ENTITY = "PURCHASE_ORDERS";
 
 
 const orderBody = z.object({
-  name: z.string(),
-  category: ref,
-  vendor: ref,
-  shippingDueDate: date,
-  additionalInfoDate: date,
-  ...(Object.fromEntries(strings.map((s) => [s, text])) as Record<StringField, typeof text>),
+  name: zName,
+  category: zRef,
+  vendor: zRef,
+  shippingDueDate: zDate,
+  additionalInfoDate: zDate,
+  ...(Object.fromEntries(strings.map((s) => [s, zShort])) as Record<StringField, typeof zShort>),
 });
 type OrderBody = z.infer<typeof orderBody>;
-/** A new order may bring its lines, so a workflow that approves it finds them. */
-const newOrderBody = orderBody.extend({
-  partQuantities: z.array(z.object({ quantity: z.number().min(0), part: z.object({ id: z.number().int() }) })).nullish(),
-});
+/** An order and its lines are saved together, so a workflow that approves it finds them. */
+const withLines = orderBody.extend({ partQuantities: orderLines.nullish() });
 
-const columns = (input: OrderBody) => ({
+const columns = (input: Partial<OrderBody>) => ({
   name: cleanText(input.name),
-  categoryId: input.category?.id ?? null,
-  vendorId: input.vendor?.id ?? null,
+  categoryId: input.category,
+  vendorId: input.vendor,
   shippingDueDate: input.shippingDueDate,
   additionalInfoDate: input.additionalInfoDate,
-  ...(Object.fromEntries(strings.map((s) => [s, cleanText(input[s])])) as Record<StringField, string | null>),
+  ...(Object.fromEntries(strings.map((s) => [s, cleanText(input[s])])) as Record<StringField, string | null | undefined>),
 });
 
-async function checkRefs(input: OrderBody, currentVendor: number | null = null): Promise<void> {
+async function checkRefs(input: Partial<z.infer<typeof withLines>>, currentVendor: number | null = null): Promise<void> {
   await assertRefs(vendor, "vendor", input.vendor);
   await assertPickable(vendor, input.vendor, [currentVendor]);
-  if (!input.category) return;
-  const [found] = await db
-    .select({ id: purchaseOrderCategory.id })
-    .from(purchaseOrderCategory)
-    .where(
-      and(
-        eq(purchaseOrderCategory.id, input.category.id),
-        eq(purchaseOrderCategory.companySettingsId, actor().companySettings.id),
-      ),
-    );
-  if (!found) throw badRequest("errors.invalidReference", { field: "category" });
+  await assertSettingsRefs(purchaseOrderCategory, "category", input.category);
+  await assertRefs(part, "partQuantities", (input.partQuantities ?? []).map((l) => l.part));
 }
 
 const showOne = async (row: typeof purchaseOrder.$inferSelect) => (await showPurchaseOrders([row]))[0]!;
@@ -105,9 +76,7 @@ router.post("/purchase-orders/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
   mustViewList(ENTITY);
   const own = can("viewOther", ENTITY) ? undefined : eq(purchaseOrder.createdBy, actor().id);
-  const found = await searchPage(purchaseOrder, fields, criteria, and(inCompany(purchaseOrder), own));
-  const byId = await byIds(purchaseOrder, found.content);
-  res.json({ ...found, content: await showPurchaseOrders(found.content.map((id) => byId.get(id)!)) });
+  res.json(await searchRows(purchaseOrder, fields, criteria, and(inCompany(purchaseOrder), own), showPurchaseOrders));
 });
 
 router.get("/purchase-orders/:id", async (req, res) => {
@@ -123,27 +92,7 @@ async function announce(order: {
   partQuantities: { quantity: number; part: { cost: number } }[];
 }): Promise<void> {
   const who = actor();
-  const rows = await db
-    .select({
-      id: ownUser.id,
-      email: ownUser.email,
-      code: role.code,
-      wantsMail: userSettings.emailUpdatesForPurchaseOrders,
-      settings: roleViewPermissions.viewPermissions,
-    })
-    .from(ownUser)
-    .innerJoin(role, eq(role.id, ownUser.roleId))
-    .leftJoin(userSettings, eq(userSettings.id, ownUser.userSettingsId))
-    .leftJoin(
-      roleViewPermissions,
-      and(
-        eq(roleViewPermissions.roleId, role.id),
-        eq(roleViewPermissions.viewPermissions, PermissionEntity.indexOf("SETTINGS")),
-      ),
-    )
-    .where(and(eq(ownUser.companyId, who.companyId), eq(ownUser.enabled, true)));
-  const users = rows.filter((u) => u.settings !== null || u.code === RoleCode.indexOf("LIMITED_ADMIN"));
-  if (!users.length) return;
+  const userIds = [...(await settingsManagers(who.companyId)), ...(await limitedAdmins(who.companyId))];
   const cost = order.partQuantities.reduce((sum, l) => sum + l.quantity * l.part.cost, 0);
   const [money] = await db
     .select({ code: currency.code })
@@ -151,48 +100,48 @@ async function announce(order: {
     .where(eq(currency.id, who.preferences.currencyId!));
   const params = { name: order.name, cost, currency: money?.code ?? "" };
   await notify({
-    userIds: users.map((u) => u.id),
+    userIds,
     type: "PURCHASE_ORDER",
     resourceId: order.id,
     messageKey: "newPurchaseOrder",
     params,
   });
-  const to = users.filter((u) => u.wantsMail).map((u) => u.email);
-  if (to.length)
-    await sendMail({
-      to,
-      subjectKey: "email.newPurchaseOrderSubject",
-      template: "new-purchase-order",
-      params: { ...params, purchaseOrderLink: `${config.APP_URL}/purchase-orders/${order.id}` },
-      locale: who.locale,
-    });
+  await sendMail({
+    to: await mailRecipients(userIds, "purchaseOrders"),
+    subjectKey: "email.newPurchaseOrderSubject",
+    template: "new-purchase-order",
+    params: { ...params, purchaseOrderLink: appLinks.purchaseOrder(order.id) },
+    locale: who.locale,
+  });
 }
 
 router.post("/purchase-orders", requireClient, async (req, res) => {
-  const input = body(req, newOrderBody);
-  must(can("create", ENTITY));
-  await checkRefs(input);
-  const lines = input.partQuantities ?? [];
-  await assertRefs(part, "partQuantities", lines.map((l) => l.part));
+  const { partQuantities, approve, ...input } = body(req, withLines.extend({ approve: z.boolean().optional() }));
+  must(can("create", ENTITY) && (!approve || can("editOther", ENTITY)));
+  await checkRefs({ ...input, partQuantities });
   // New orders always start pending: a client-sent status would skip approval and the stock update.
-  const id = await db.transaction(async (tx) => {
-    const own = { companyId: actor().companyId, isDemo: false, ...createdByActor() };
+  const { id, decided } = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(purchaseOrder)
-      .values({ ...columns(input), status: ApprovalStatus.indexOf("PENDING"), ...own })
-      .returning({ id: purchaseOrder.id });
-    if (lines.length)
-      await tx.insert(partQuantity).values(lines.map((l) => ({ ...own, purchaseOrderId: created!.id, partId: l.part.id, quantity: l.quantity })));
-    return created!.id;
+      .values({
+        ...complete(columns(input)),
+        status: ApprovalStatus.indexOf("PENDING"),
+        companyId: actor().companyId,
+        isDemo: false,
+        ...createdByActor(),
+      })
+      .returning();
+    await saveOrderLines(tx, created!, partQuantities ?? []);
+    return { id: created!.id, decided: approve ? await decidePurchaseOrder(tx, created!, true) : [] };
   });
   // Before the workflows, so their change events follow it.
   await afterCommit([
     () => emitPurchaseOrderWebhook("NEW_PURCHASE_ORDER", id),
+    ...decided,
     () => runWorkflows("PURCHASE_ORDER_CREATED", actor().companyId, id),
+    async () => announce(await showOne(await findOwned(purchaseOrder, id))),
   ]);
-  const result = await showOne(await findOwned(purchaseOrder, id));
-  await afterCommit([() => announce(result)]);
-  res.json(result);
+  res.json(await showOne(await findOwned(purchaseOrder, id)));
 });
 
 router.patch("/purchase-orders/:id/respond", requireClient, async (req, res) => {
@@ -212,17 +161,19 @@ router.patch("/purchase-orders/:id/respond", requireClient, async (req, res) => 
 
 router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const input = body(req, orderBody);
+  const { partQuantities, ...input } = patchBody(req, withLines);
   const existing = await findOwned(purchaseOrder, id);
   must(canEdit(ENTITY, existing.createdBy));
-  await checkRefs(input, existing.vendorId);
+  await checkRefs({ ...input, partQuantities }, existing.vendorId);
   await db.transaction(async (tx) => {
     // After approval, only someone who could have approved the new terms changes them.
-    if (isApproved(await lockPurchaseOrder(tx, id)) && !can("editOther", ENTITY)) throw new HttpError(406, "inventory.approvedOrderLocked");
+    const order = await lockPurchaseOrder(tx, id);
+    if (isApproved(order) && !can("editOther", ENTITY)) throw new HttpError(406, "inventory.approvedOrderLocked");
     await tx
       .update(purchaseOrder)
       .set({ ...columns(input), ...updatedByActor() })
       .where(eq(purchaseOrder.id, id));
+    if (partQuantities) await saveOrderLines(tx, order, partQuantities);
   });
   await afterCommit([
     () => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", id),
@@ -233,7 +184,7 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
 
 router.delete("/purchase-orders/:id", requireClient, async (req, res) => {
   const row = await findOwned(purchaseOrder, intParam(req));
-  must(canDelete(ENTITY, row.createdBy));
+  assertCanDelete(ENTITY, row.createdBy);
   await db.delete(purchaseOrder).where(eq(purchaseOrder.id, row.id));
   res.json(ok("Deleted successfully"));
 });

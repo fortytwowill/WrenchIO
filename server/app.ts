@@ -9,8 +9,8 @@ import { systemScope, withScope } from "./db/scope.ts";
 import { limitPublicRead, requireActor } from "./auth/require-actor.ts";
 import { limitAuthBody } from "./lib/auth-body-limit.ts";
 import { clientIp, trustProxySetting } from "./lib/client-ip.ts";
-import { errorHandler, HttpError, notFound } from "./lib/errors.ts";
-import { tryConsume } from "./lib/rate-limit.ts";
+import { errorHandler, notFound } from "./lib/errors.ts";
+import { orTooManyRequests, tryConsume } from "./lib/rate-limit.ts";
 import { rejectNulBytes } from "./lib/nul-byte-guard.ts";
 import { createOriginGuard } from "./lib/origin-guard.ts";
 import { securityHeaders } from "./lib/security-headers.ts";
@@ -22,16 +22,14 @@ interface RouteModule {
 }
 
 async function rateLimitActor(req: Request, _res: Response, next: NextFunction): Promise<void> {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume("authenticated", `user:${req.actor!.id}`))) {
-    throw new HttpError(429, "errors.tooManyRequests");
-  }
+  if (config.RATE_LIMIT_ENABLED) await orTooManyRequests(tryConsume("authenticated", `user:${req.actor!.id}`));
   next();
 }
 
 async function routeModules(): Promise<RouteModule[]> {
   const dir = new URL("./routes/", import.meta.url).pathname;
   const files = [...new Bun.Glob("**/*.ts").scanSync(dir)]
-    .filter((f) => !f.endsWith(".test.ts") && !f.split("/").pop()!.startsWith("."))
+    .filter((f) => !f.endsWith(".test.ts"))
     .sort();
   return Promise.all(files.map((file) => import(/* @vite-ignore */ `./routes/${file}`) as Promise<RouteModule>));
 }
