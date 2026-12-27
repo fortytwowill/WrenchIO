@@ -33,8 +33,8 @@ const ALL = "SELECT, INSERT, UPDATE, DELETE";
 
 const quoted = (table: string) => `"${table}"`;
 
-const tenant = (using: string, columns: string[], grants = ALL, checked: string[] = [], check = using): Rule => ({
-  policies: [{ name: "tenant", command: "ALL", using, check }],
+const tenant = (visible: string, columns: string[], grants = ALL, checked: string[] = [], check = visible): Rule => ({
+  policies: [{ name: "tenant", command: "ALL", using: visible, check }],
   grants,
   columns,
   checked,
@@ -420,9 +420,9 @@ const CHECK_REF = `CREATE OR REPLACE FUNCTION app.check_ref() RETURNS trigger LA
 export function rlsStatements(): string[] {
   const policies = Object.entries(RULES).flatMap(([table, rule]) => [
     ...rule.policies.map(
-      ({ name, command, using, check }) =>
+      ({ name, command, using: visible, check }) =>
         `CREATE POLICY ${name} ON public."${table}" FOR ${command} TO wrenchio_tenant` +
-        (using ? ` USING (${using})` : "") +
+        (visible ? ` USING (${visible})` : "") +
         (check ? ` WITH CHECK (${check})` : ""),
     ),
     ...(rule.grants ? [`GRANT ${rule.grants} ON public."${table}" TO wrenchio_tenant`] : []),
