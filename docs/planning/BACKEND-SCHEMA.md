@@ -970,6 +970,9 @@ that may be deleted:
   so the server answers 409. For the same reason, by the schema, a company that has a request portal cannot be
   deleted until its portals are. This was read from the code, not run.
 - Rate-limit buckets idle for a day are deleted every hour (`server/jobs/rate-limit-prune.job.ts`).
+- Files sent through a request portal that no record points at, 24 hours after upload, are deleted every hour
+  with their stored objects (`server/jobs/portal-upload-cleanup.job.ts`). This includes files left behind by a
+  deleted request. A request can attach an upload only within 23 hours.
 - There is no other automatic deletion or retention period.
 
 ## Open questions

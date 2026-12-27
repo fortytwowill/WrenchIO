@@ -36,6 +36,8 @@ export const publicRouter = Router();
 /** Java's `max-request-size`. */
 const MAX_REQUEST_MB = 100;
 const MB = 1024 * 1024;
+/** What a portal upload counts at least against its portal's allowance, so small ones are bounded too. */
+const PORTAL_MIN_MB = 5;
 
 const multipart = multer({
   storage: multer.memoryStorage(),
@@ -44,10 +46,15 @@ const multipart = multer({
   defParamCharset: "utf8",
 }).array("files");
 
+/** Files are held in memory, so the declared size is checked before any of it is read. */
+function declaredSize(req: Request): number {
+  const size = Number(req.get("content-length"));
+  if (!(size <= MAX_REQUEST_MB * MB)) throw new HttpError(413, "files.requestTooLarge", { max: MAX_REQUEST_MB });
+  return size;
+}
+
 async function receiveFiles(req: Request, res: Response): Promise<Express.Multer.File[]> {
-  // Files are held in memory, so the declared size is checked before any of it is read.
-  if (!(Number(req.get("content-length")) <= MAX_REQUEST_MB * MB))
-    throw new HttpError(413, "files.requestTooLarge", { max: MAX_REQUEST_MB });
+  declaredSize(req);
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   multipart(req, res, (error: unknown) => {
     if (!error) return resolve();
@@ -133,6 +140,8 @@ publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
     .from(requestPortal)
     .where(eq(requestPortal.uuid, req.params.uuid));
   if (!portal) throw notFound("files.portalNotFound");
+  const megabytes = Math.max(PORTAL_MIN_MB, Math.ceil(declaredSize(req) / MB));
+  if (!(await tryConsume("portalUploadTotal", portal.uuid, megabytes))) throw new HttpError(429, "errors.tooManyRequests");
   // Anonymous: from here on, the portal company's rows only.
   await asCompanies([portal.companyId], async () => {
     const files = await receiveFiles(req, res);

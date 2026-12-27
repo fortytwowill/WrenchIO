@@ -1,5 +1,5 @@
 /** Preventive maintenance, requests, the request portal, workflows and meter triggers. */
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 import { asSystem } from "../../server/db/scope.ts";
@@ -140,6 +140,55 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
 
     const order = await ok(admin.patch(`/requests/${sent.id}/approve`, {}));
     expect(order.files.map((f: Row) => f.id)).toEqual([photo.id]);
+  });
+
+  const portalUpload = (uuid: string, size?: number) => {
+    const form = new FormData();
+    form.append("files", new File([size ? Buffer.alloc(size) : PNG], "photo.png", { type: "image/png" }));
+    return server.client().request<Row[]>("POST", `/files/upload/request-portal/${uuid}?type=IMAGE`, form);
+  };
+  /** Forgets every allowance, so only the one a test uses up is in play. */
+  const freshAllowances = () => asSystem(() => data.db.delete(data.rateLimitBucket));
+
+  test("each portal takes only so many megabytes, whoever sends them", async () => {
+    // Server modules are imported late: they read the environment startServer() sets.
+    const { tryConsume } = await import("../../server/lib/rate-limit.ts");
+    const [full, open] = [await ok(admin.post("/request-portals", { title: "Full", fields: [] })), await ok(admin.post("/request-portals", { title: "Open", fields: [] }))];
+    await freshAllowances();
+    expect(await tryConsume("portalUploadTotal", full.uuid, 495)).toBe(true);
+    // 5 MB are left: 11 MB do not fit and take nothing, then one small upload counts as all 5.
+    expect((await portalUpload(full.uuid, 10 * 1024 * 1024)).status).toBe(429);
+    expect((await portalUpload(full.uuid)).status).toBe(200);
+    expect((await portalUpload(full.uuid)).status).toBe(429);
+    expect((await portalUpload(open.uuid)).status).toBe(200);
+  });
+
+  test("portal uploads nothing points at are removed after a day", async () => {
+    const { default: cleanUp } = await import("../../server/jobs/portal-upload-cleanup.job.ts");
+    const { readObject } = await import("../../server/lib/storage.ts");
+    const portal = await ok(admin.post("/request-portals", { title: "Clean", fields: [] }));
+    await freshAllowances();
+    const upload = async () => (await ok<Row[]>(portalUpload(portal.uuid)))[0]!.id as number;
+    const [claimed, onAsset, abandoned, recent] = [await upload(), await upload(), await upload(), await upload()];
+    const form = new FormData();
+    form.append("files", new File([PNG], "own.png", { type: "image/png" }));
+    const [own] = await ok<Row[]>(admin.request("POST", "/files/upload?hidden=true&type=IMAGE", form));
+    await ok(server.client().post(`/requests/portal/${portal.uuid}`, { title: "Kept", files: [{ id: claimed }] }));
+    await ok(admin.post("/assets", { name: "Pictured", image: { id: onAsset } }));
+
+    const age = (ids: number[], hours: number) =>
+      asSystem(() => data.db.update(data.file).set({ createdAt: new Date(Date.now() - hours * 3_600_000) }).where(inArray(data.file.id, ids)));
+    await age([claimed, onAsset, abandoned, own!.id], 25);
+    await age([recent], 23.5);
+    // Too old to claim, not yet old enough to remove.
+    expect((await server.client().post(`/requests/portal/${portal.uuid}`, { title: "Late", files: [{ id: recent }] })).status).toBe(400);
+
+    const all = [claimed, onAsset, abandoned, recent, own!.id as number];
+    const rows = () => asSystem(() => data.db.select({ id: data.file.id, path: data.file.path }).from(data.file).where(inArray(data.file.id, all)));
+    const gone = (await rows()).find((row) => row.id === abandoned)!;
+    await asSystem(() => cleanUp.handler());
+    expect((await rows()).map((row) => row.id).sort()).toEqual(all.filter((id) => id !== abandoned).sort());
+    await expect(readObject(gone.path)).rejects.toThrow();
   });
 
   test("workflows act on creation, completion, archiving, requests and task answers", async () => {

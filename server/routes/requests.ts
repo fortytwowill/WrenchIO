@@ -1,9 +1,10 @@
 /** `/requests` (Java RequestController), including the public portal submission. */
-import { and, count, eq, inArray, isNull, like, notExists, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, like, notExists, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { limitAnonymous, requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
+import { CLAIM_MS } from "../jobs/portal-upload-cleanup.job.ts";
 import { asset, company, companySettings, db, systemDb, file, generalPreferences, location, request, requestCustomers, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
 import { linked } from "../services/links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
@@ -184,7 +185,7 @@ const portalInput = z.object({
   audioDescription: ref,
 });
 
-/** Only files uploaded through this portal, not yet part of a request. */
+/** Only files uploaded through this portal lately, not yet part of a request. */
 async function assertPortalFiles(ids: number[], companyId: number, uuid: string): Promise<void> {
   if (!ids.length) return;
   const rows = await db
@@ -196,6 +197,7 @@ async function assertPortalFiles(ids: number[], companyId: number, uuid: string)
         eq(file.companyId, companyId),
         isNull(file.createdBy),
         eq(file.hidden, true),
+        gt(file.createdAt, new Date(Date.now() - CLAIM_MS)),
         // Storage keys flatten the upload folder `company N/request-portal/<uuid>` into one segment.
         like(file.path, `%request-portal_${uuid}/%`),
         notExists(
