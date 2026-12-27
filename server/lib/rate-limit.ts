@@ -16,6 +16,8 @@ const LIMITS = {
   demo: [band(1, MINUTE), band(2, 5 * HOUR)],
   /** Anonymous uploads from a request portal, keyed by client address. */
   portalUpload: [band(4, MINUTE, 1), band(12, HOUR)],
+  /** Megabytes uploaded through one request portal, from all addresses together. */
+  portalUploadTotal: [band(500, HOUR), band(2000, 24 * HOUR)],
   upload: [band(20, MINUTE), band(200, HOUR)],
   uploadBypass: [band(2, MINUTE), band(4, 24 * HOUR)],
   publicMini: [band(10, MINUTE), band(60, HOUR)],
@@ -38,8 +40,11 @@ export type Limit = keyof typeof LIMITS;
 /** Hashed: keys carry addresses and e-mails of any length. */
 const bucketKey = (limit: Limit, key: string) => createHash("sha256").update(`${limit}:${key}`).digest("hex");
 
-/** Takes one token. False when any of the limit's windows is used up (nothing is taken then). */
-export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
+/**
+ * Takes `cost` tokens, at most the smallest window's capacity. False when any of the limit's windows holds
+ * fewer (nothing is taken then).
+ */
+export async function tryConsume(limit: Limit, key: string, cost = 1): Promise<boolean> {
   if (limit === "publicRead") return local.take(`${limit}:${key}`, LIMITS[limit]);
   const bands = LIMITS[limit];
   const { tokens, at } = rateLimitBucket;
@@ -52,14 +57,14 @@ export async function tryConsume(limit: Limit, key: string): Promise<boolean> {
   // One statement, so two instances cannot both take the last token.
   const taken = await systemDb
     .insert(rateLimitBucket)
-    .values({ key: bucketKey(limit, key), tokens: bands.map((b) => b.capacity - 1), at: sql`clock_timestamp()` })
+    .values({ key: bucketKey(limit, key), tokens: bands.map((b) => b.capacity - cost), at: sql`clock_timestamp()` })
     .onConflictDoUpdate({
       target: rateLimitBucket.key,
       set: {
-        tokens: sql`array[${sql.join(held.map((h) => sql`${h} - 1`), sql`, `)}]`,
+        tokens: sql`array[${sql.join(held.map((h) => sql`${h} - ${cost}`), sql`, `)}]`,
         at: sql`clock_timestamp()`,
       },
-      setWhere: sql.join(held.map((h) => sql`${h} >= 1`), sql` and `),
+      setWhere: sql.join(held.map((h) => sql`${h} >= ${cost}`), sql` and `),
     })
     .returning({ key: rateLimitBucket.key });
   return taken.length > 0;

@@ -34,7 +34,7 @@ flowchart LR
 | `server/lib/` | Request context, permissions, company scoping, search, errors, mail, storage |
 | `server/auth/` | Better Auth, sign-in middleware, password rules |
 | `server/db/`, `server/drizzle/` | Schema, database client, migrator and generated migrations |
-| `server/jobs/` | pg-boss jobs: scheduler, webhook delivery, overdue work order webhook, LDAP sync, rate-limit clean-up |
+| `server/jobs/` | pg-boss jobs: scheduler, webhook delivery, overdue work order webhook, LDAP sync, rate-limit and portal upload clean-up |
 | `server/i18n/`, `server/templates/` | Messages in three languages and import templates |
 | `tests/` | Integration and browser tests; unit tests sit beside their code |
 | `scripts/` | Backup, restore, upgrade from Atlas CMMS, development seed, brand assets, link check |
@@ -124,6 +124,7 @@ Limits per window (`server/lib/rate-limit.ts`):
 | Notice of a sign-up with an address that has an account | 1 an hour, 3 a day per account |
 | Uploads, per person | 20 a minute, 200 an hour |
 | Uploads from a request portal, per address | 4 at once, refilled at 1 a minute; 12 an hour |
+| Uploads from a request portal, per portal | 500 MB an hour, 2000 MB a day; an upload counts as at least 5 MB |
 
 ## Payments
 
