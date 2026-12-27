@@ -1,9 +1,11 @@
+import { zTimeZone } from "../lib/inputs.ts";
 import { and, eq } from "drizzle-orm";
 import { APIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Request, type Response, Router } from "express";
 import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
 import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
@@ -16,13 +18,13 @@ import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
+import { orTooManyRequests, resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
-import { appUrl, confirmLink, saveMailToken, signUp } from "../services/signup.ts";
+import { confirmLink, saveMailToken, signUp } from "../services/signup.ts";
 import { userDtoById } from "../services/users.ts";
-import { withoutQueryValues } from "../lib/sentry.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { asSystem } from "../db/scope.ts";
 
 export const publicRouter = Router();
@@ -48,7 +50,7 @@ const signupBody = z.object({
     (v) => (typeof v === "string" && !(Language as readonly string[]).includes(v) ? v.split(/[-_]/)[0]!.toUpperCase() : v),
     z.enum(Language).nullish(),
   ),
-  timeZone: optionalText,
+  timeZone: zTimeZone.nullish(),
   utmParams: z
     .object({
       utm_source: optionalText,
@@ -79,17 +81,16 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res
   if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
   const key = input.username.toLowerCase();
   const address = addressKey(req.ip);
-  if (!(await tryLogin(key, address))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryLogin(key, address));
   const local = input.username.includes("@") ? await findByEmail(input.username) : undefined;
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
-    const [person] = await db.select().from(ownUser).where(eq(ownUser.id, local.id));
-    const held = person?.authUserId ? await credentialHash(person.authUserId) : undefined;
-    if (!person || !held || !(await verifyPassword(input.password, held))) throw new HttpError(403, "accounts.invalidCredentials");
-    await startSession(req, res, person.authUserId);
+    const held = local.authUserId ? await credentialHash(local.authUserId) : undefined;
+    if (!held || !(await verifyPassword(input.password, held))) throw new HttpError(403, "accounts.invalidCredentials");
+    await startSession(req, res, local.authUserId);
     // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
-    if (held !== (await credentialHash(person.authUserId!))) {
-      await endSessions(person);
+    if (held !== (await credentialHash(local.authUserId!))) {
+      await endSessions(local);
       throw new HttpError(403, "accounts.invalidCredentials");
     }
   } else {
@@ -148,19 +149,18 @@ async function emailParam(req: Request): Promise<string> {
 
 async function requestReset(req: Request, res: Response): Promise<void> {
   const email = await emailParam(req);
-  if (!(await tryReset(email, addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryReset(email, addressKey(req.ip)));
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   // The reply is the same whether or not the address exists.
   await auth.api
-    .requestPasswordReset({ body: { email, redirectTo: `${appUrl}/account/reset-password` }, headers: fromNodeHeaders(req.headers) })
+    .requestPasswordReset({ body: { email, redirectTo: appLinks.resetPassword() }, headers: fromNodeHeaders(req.headers) })
     .catch((error: unknown) => {
-      if (!(error instanceof APIError)) console.error(withoutQueryValues(error));
+      if (!(error instanceof APIError)) logFailure(error);
     });
   res.json(ok(t(localeOf(req), "accounts.resetSent")));
 }
 publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
-  const email = typeof req.query.email === "string" ? `?email=${encodeURIComponent(req.query.email)}` : "";
-  res.redirect(302, `${appUrl}/recover-password${email}`);
+  res.redirect(302, appLinks.recoverPassword(typeof req.query.email === "string" ? req.query.email : undefined));
 });
 publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
 

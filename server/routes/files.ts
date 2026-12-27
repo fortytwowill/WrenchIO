@@ -1,3 +1,4 @@
+import { zName } from "../lib/inputs.ts";
 import { and, eq, or } from "drizzle-orm";
 import { type Request, type Response, Router } from "express";
 import multer, { MulterError } from "multer";
@@ -17,15 +18,16 @@ import {
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
-import { byIds, fileShow } from "../lib/dto.ts";
+import { fileShow } from "../lib/dto.ts";
 import { FileType } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { tryConsume } from "../lib/rate-limit.ts";
-import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
-import { withoutQueryValues } from "../lib/sentry.ts";
+import { portalFolder } from "../lib/portal-uploads.ts";
+import { orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
+import { searchCriteria, searchRows, type SearchFields } from "../lib/search.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { deleteObject, objectKey, putObject, safeContentType } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { accessibleTask } from "../services/task-access.ts";
@@ -88,7 +90,7 @@ async function deleteUnusedObjects(keys: (string | null)[]): Promise<void> {
       if (!used) await deleteObject(key);
     } catch (error) {
       // The record is already gone: a storage fault must not turn the delete into a failure.
-      console.error(withoutQueryValues(error));
+      logFailure(error);
     }
   }
 }
@@ -117,7 +119,7 @@ async function storeFiles(files: Express.Multer.File[], owner: Owner) {
 }
 
 const uploadParams = z.object({
-  hidden: z.string(),
+  hidden: z.string().optional(),
   type: z.enum(FileType),
   bypass: z.string().optional(),
   taskId: z.coerce.number().int().optional(),
@@ -131,7 +133,7 @@ router.post("/files/upload", async (req, res) => {
   // The bypass exists for people completing a task, so it needs a task they may work on.
   if (!bypass) assertCan("create", "FILES");
   else if (params.taskId == null) throw forbidden();
-  if (!(await tryConsume(bypass ? "uploadBypass" : "upload", String(who.id)))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryConsume(bypass ? "uploadBypass" : "upload", String(who.id)));
   if (params.taskId != null) {
     await assertRefs(task, "taskId", params.taskId);
     await accessibleTask(params.taskId, "edit");
@@ -149,21 +151,21 @@ router.post("/files/upload", async (req, res) => {
 });
 
 publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
-  if (!(await tryConsume("portalUpload", addressKey(req.ip)))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryConsume("portalUpload", addressKey(req.ip)));
   const [portal] = await systemDb
     .select({ uuid: requestPortal.uuid, companyId: requestPortal.companyId })
     .from(requestPortal)
     .where(eq(requestPortal.uuid, req.params.uuid));
   if (!portal) throw notFound("files.portalNotFound");
   const megabytes = Math.max(PORTAL_MIN_MB, Math.ceil(declaredSize(req) / MB));
-  if (!(await tryConsume("portalUploadTotal", portal.uuid, megabytes))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryConsume("portalUploadTotal", portal.uuid, megabytes));
   // Anonymous: from here on, the portal company's rows only.
   await asCompanies([portal.companyId], async () => {
     const files = await receiveFiles(req, res);
     const { type } = uploadParams.pick({ type: true }).parse({ ...req.query, ...req.body });
     res.json(
       await storeFiles(files, {
-        folder: `company ${portal.companyId}/request-portal/${portal.uuid}`,
+        folder: portalFolder(portal.companyId, portal.uuid),
         companyId: portal.companyId,
         createdBy: null,
         type,
@@ -187,14 +189,8 @@ const fields: SearchFields = {
 router.post("/files/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
   assertCan("view", "FILES");
-  const found = await searchPage(
-    file,
-    fields,
-    criteria,
-    and(inCompany(file), eq(file.hidden, false), can("viewOther", "FILES") ? undefined : eq(file.createdBy, actor().id)),
-  );
-  const rows = await byIds(file, found.content);
-  res.json({ ...found, content: found.content.map((id) => fileShow(rows.get(id)!)) });
+  const scope = and(inCompany(file), eq(file.hidden, false), can("viewOther", "FILES") ? undefined : eq(file.createdBy, actor().id));
+  res.json(await searchRows(file, fields, criteria, scope, (rows) => rows.map(fileShow)));
 });
 
 router.get("/files/:id", async (req, res) => {
@@ -206,7 +202,7 @@ router.get("/files/:id", async (req, res) => {
 router.patch("/files/:id", requireClient, async (req, res) => {
   const row = await findOwned(file, intParam(req));
   if (!can("editOther", "FILES") && row.createdBy !== actor().id) throw forbidden();
-  const { name } = body(req, z.object({ name: z.string().max(255) }));
+  const { name } = body(req, z.object({ name: zName }));
   const [saved] = await db.update(file).set({ name, updatedBy: actor().id }).where(eq(file.id, row.id)).returning();
   res.json(fileShow(saved!));
 });

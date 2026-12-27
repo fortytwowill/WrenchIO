@@ -25,6 +25,7 @@ import {
   workOrders,
   type Range,
   type WorkOrderRow,
+  includeLabor,
 } from "../../services/analytics.ts";
 
 export const router = Router();
@@ -63,8 +64,6 @@ const meanGapHours = (dates: Date[]): number =>
 const downtimeMeantime = (rows: StartedDowntime[]) => meanGapHours(rows.map((d) => d.startsOn));
 
 const mini = (id: number, name: string | null) => ({ id, name, customId: null, parentId: null, locationId: null });
-
-const includeLabor = () => actor().preferences.laborCostInTotalCost;
 
 /** Cost per work order, as the Java native queries computed it. */
 const woCosts = (companyId: number, { start, end }: Range) => sql`

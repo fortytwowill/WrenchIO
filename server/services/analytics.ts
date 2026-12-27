@@ -1,13 +1,15 @@
-import { and, between, eq, inArray, notInArray, type SQL } from "drizzle-orm";
+import { and, between, eq, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import type { Request } from "express";
 import { z } from "zod";
 import { additionalCost, db, labor, ownUser, part, partQuantity, request, role, workOrder } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
-import { RoleCode, StatusStatus } from "../lib/enums.ts";
+import { StatusStatus } from "../lib/enums.ts";
 import { forbidden } from "../lib/errors.ts";
 import { body } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
+import { laborCost } from "./labors.ts";
+import { workingRole } from "./audience.ts";
 
 export const COMPLETE = StatusStatus.indexOf("COMPLETE");
 
@@ -107,6 +109,9 @@ export const laborsOf = async (rows: WorkOrderRow[]) =>
         )
     : [];
 
+/** Whether labour counts towards a total cost; the labour cost itself is always reported. */
+export const includeLabor = (): boolean => actor().preferences.laborCostInTotalCost;
+
 export async function workOrderCosts(rows: WorkOrderRow[]) {
   const ids = rows.map((w) => w.id);
   const [labors, extras, parts] = ids.length
@@ -121,7 +126,7 @@ export async function workOrderCosts(rows: WorkOrderRow[]) {
       ])
     : [[], [], []];
   return {
-    laborCost: sum(labors, (l) => Math.trunc((l.hourlyRate * l.duration) / 3600)),
+    laborCost: sum(labors, laborCost),
     laborTime: sum(labors, (l) => l.duration),
     additionalCost: sum(extras, (c) => c.cost),
     partCost: sum(parts, (p) => p.cost * p.quantity),
@@ -134,15 +139,5 @@ export const workers = (companyId: number) =>
     .select({ id: ownUser.id, firstName: ownUser.firstName, lastName: ownUser.lastName })
     .from(ownUser)
     .innerJoin(role, eq(role.id, ownUser.roleId))
-    .where(and(eq(ownUser.companyId, companyId), notInArray(role.code, [RoleCode.indexOf("REQUESTER"), RoleCode.indexOf("VIEW_ONLY")])))
+    .where(and(eq(ownUser.companyId, companyId), workingRole()))
     .orderBy(ownUser.id);
-
-export function groupBy<T, K>(rows: T[], key: (row: T) => K): Map<K, T[]> {
-  const groups = new Map<K, T[]>();
-  for (const row of rows) {
-    const group = groups.get(key(row));
-    if (group) group.push(row);
-    else groups.set(key(row), [row]);
-  }
-  return groups;
-}
