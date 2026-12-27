@@ -960,7 +960,7 @@ that may be deleted:
 | Purchase order | Its part lines | Stock already added |
 | Vendor, customer | Their links | Records that named them |
 | Request portal | Its fields | Requests filed through it |
-| File | Its links | The stored object, on purpose (`server/routes/files.ts`) |
+| File | Its links and stored object | A stored object that another file record still names (`server/routes/files.ts`) |
 | Person removed from People | Sign-in, sessions; API keys are revoked | The person's row, disabled, with a changed e-mail so the address can be used again |
 | Own account (mailed link) | The person and API keys | Work orders, time, comments and history, without the person |
 | Custom role | Its permissions and pending invitations | Refused with 409 while anyone has the role (`server/routes/roles.ts`) |
@@ -978,6 +978,6 @@ that may be deleted:
 ## Open questions
 
 - How long must records, bug reports and stored files be kept?
-- Should stored objects be deleted with their file record or company?
+- Should a company's stored objects be deleted with it, or with records that delete their files by cascade?
 - Should deleting an owner's account remove request portals first?
 - When may the tables of dropped features be removed? It is destructive and needs its own approval (ADR 0003).
