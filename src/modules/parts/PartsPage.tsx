@@ -4,13 +4,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../../app/auth";
-import { useSearch } from "../../api/hooks";
-import { type Column, DataList, SearchBox, useListParams } from "../../components/DataList";
+import { textFilter } from "../../api/hooks";
+import { type Column, DataList, SearchBox, useListParams, useListSearch } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import PartForm from "./PartForm";
-import { isLowStock, textFilter, withUnit, type PartRow } from "./types";
+import { isLowStock, withUnit, type PartRow } from "./types";
 import { formatMoney } from "../../lib/format";
 
 export default function PartsPage() {
@@ -21,13 +21,7 @@ export default function PartsPage() {
   const [adding, setAdding] = useState(false);
   const cards = params.get("view") === "cards";
 
-  const query = useSearch<PartRow>("parts", {
-    filterFields: textFilter(params.q, ["name", "description", "barcode", "area", "additionalInfos"]),
-    pageNum: params.page,
-    pageSize: 20,
-    sortField: params.sort,
-    direction: params.dir,
-  });
+  const query = useListSearch<PartRow>("parts", params, textFilter(params.q, ["name", "description", "barcode", "area", "additionalInfos"]));
 
   const columns: Column<PartRow>[] = [
     { key: "name", label: t("name"), sort: "name", render: (p) => p.name },

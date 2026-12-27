@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { api, setSignedOutHandler } from "../api/client";
 import { clearOfflineData, keepUnsent, resendKept } from "../api/offline";
 import { finishSignOut, forgetSignOut, signOutPending, startSignOut } from "./sign-out";
-import type { PermissionEntity, Role } from "../models/owns/role";
+import type { PermissionEntity, Role } from "./permissions";
 
 export type Me = {
   id: number;

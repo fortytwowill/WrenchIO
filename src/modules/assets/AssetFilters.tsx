@@ -2,12 +2,13 @@ import { Group, MultiSelect, Switch } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import type { ListParams } from "../../components/DataList";
 import { EntitySelect } from "../../components/EntitySelect";
-import { statusOptions } from "./AssetStatus";
+import { useAssetStatusOptions } from "../../components/status";
 
 const id = (value: string | null) => Number(value) || null;
 
 export function AssetFilters({ params }: { params: ListParams }) {
   const { t } = useTranslation("assets");
+  const statusOptions = useAssetStatusOptions();
   const set = (key: string, value: number | null) => params.set({ [key]: value === null ? null : String(value) });
   return (
     <Group align="flex-end" wrap="wrap">
@@ -15,7 +16,7 @@ export function AssetFilters({ params }: { params: ListParams }) {
         clearable
         label={t("fields.status")}
         placeholder={params.get("status") ? undefined : t("allStatuses")}
-        data={statusOptions(t)}
+        data={statusOptions}
         value={params.get("status")?.split(",") ?? []}
         onChange={(v) => params.set({ status: v.join(",") || null })}
         miw={220}

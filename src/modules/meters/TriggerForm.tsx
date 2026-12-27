@@ -3,13 +3,14 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomFields";
-import { EntityMultiSelect, EntitySelect, ref, refs } from "../../components/EntitySelect";
+import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import { FilePicker } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import type { MeterShowDTO, TriggerShowDTO } from "./types";
+import { Priority } from "../../../server/lib/enums";
 
 const CONDITIONS = ["MORE_THAN", "LESS_THAN"] as const;
-const PRIORITIES = ["NONE", "LOW", "MEDIUM", "HIGH"] as const;
 
 const toForm = (meter: MeterShowDTO, r?: TriggerShowDTO) => ({
   name: r?.name ?? "",
@@ -17,7 +18,7 @@ const toForm = (meter: MeterShowDTO, r?: TriggerShowDTO) => ({
   value: (r?.value ?? "") as number | string,
   title: r?.title ?? "",
   description: r?.description ?? "",
-  priority: r?.priority ?? "NONE",
+  priority: r?.priority ?? ("NONE" as Priority),
   estimatedDuration: (r?.estimatedDuration ?? "") as number | string,
   requiredSignature: r?.requiredSignature ?? false,
   category: r?.category?.id ?? null,
@@ -47,7 +48,6 @@ export function TriggerFormModal({
   const [form, setForm] = useState<Form>(() => toForm(meter, record));
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((p) => ({ ...p, [key]: value }));
 
-  // PATCH replaces every field: carry back the ones this form does not edit.
   const body = () => ({
     name: form.name,
     triggerCondition: form.triggerCondition,
@@ -66,11 +66,6 @@ export function TriggerFormModal({
     customers: refs(form.customers),
     files: refs(form.files.map((f) => f.id)),
     customFields: form.customFields,
-    dueDate: record?.dueDate ?? null,
-    estimatedStartDate: record?.estimatedStartDate ?? null,
-    waitBefore: record?.waitBefore ?? 0,
-    recurrent: record?.recurrent ?? false,
-    image: record?.image ? { id: record.image.id } : null,
     ...(record ? {} : { meter: { id: meter.id } }),
   });
 
@@ -109,7 +104,7 @@ export function TriggerFormModal({
       <Select
         label={t("triggers.priority")}
         allowDeselect={false}
-        data={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`) }))}
+        data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
         value={form.priority}
         onChange={(v) => v && set("priority", v as Form["priority"])}
       />

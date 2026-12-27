@@ -1,17 +1,16 @@
 import { Badge, Button, Group, SegmentedControl, Stack } from "@mantine/core";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/auth";
-import { api } from "../../api/client";
-import { useGet, type Page } from "../../api/hooks";
-import { DataList, SearchBox, useListParams, type Column, type ListParams } from "../../components/DataList";
+import { textFilter, useGet } from "../../api/hooks";
+import { DataList, SearchBox, useListParams, useListSearch, type Column } from "../../components/DataList";
 import { Failed } from "../../components/States";
-import { PermissionEntity, type Role } from "../../models/owns/role";
+import { PermissionEntity, type Role } from "../../app/permissions";
 import { InviteDialog } from "./InviteDialog";
 import { PendingInvitations } from "./PendingInvitations";
 import { UserDrawer } from "./UserDrawer";
+import { personName } from "../../lib/format";
 
 type UserRow = {
   id: number;
@@ -22,46 +21,20 @@ type UserRow = {
   role: { id: number; name: string };
 };
 
-/** The shared search hook cannot pass `enabledOnly`, so this module posts directly. */
-function useUsers(params: ListParams, showDisabled: boolean) {
-  const body = {
-    filterFields: params.q
-      ? [
-          {
-            field: "firstName",
-            operation: "cn",
-            value: params.q,
-            alternatives: [
-              { field: "lastName", operation: "cn", value: params.q },
-              { field: "email", operation: "cn", value: params.q },
-            ],
-          },
-        ]
-      : [],
-    pageNum: params.page,
-    pageSize: 20,
-    sortField: params.sort,
-    direction: params.dir,
-  };
-  return useQuery({
-    queryKey: ["users", "search", body, showDisabled],
-    queryFn: () => api.post<Page<UserRow>>(`users/search?enabledOnly=${!showDisabled}`, body),
-    placeholderData: keepPreviousData,
-  });
-}
-
 export function Users() {
   const { t } = useTranslation("people");
   const { canView, canCreate } = useAuth();
   const params = useListParams({ sort: "firstName", dir: "ASC" });
   const showDisabled = params.get("status") === "all";
-  const query = useUsers(params, showDisabled);
+  const query = useListSearch<UserRow>("users", params, textFilter(params.q, ["firstName", "lastName", "email"]), {
+    query: `?enabledOnly=${!showDisabled}`,
+  });
   const roles = useGet<Role[]>("roles");
   const [selected, setSelected] = useState<number | null>(null);
   const [inviting, setInviting] = useState(false);
 
   const columns: Column<UserRow>[] = [
-    { key: "name", label: t("name"), sort: "firstName", render: (u) => `${u.firstName} ${u.lastName}`.trim() },
+    { key: "name", label: t("name"), sort: "firstName", render: (u) => personName(u) },
     { key: "email", label: t("email"), sort: "email", render: (u) => u.email },
     { key: "role", label: t("role"), render: (u) => <Badge variant="light">{u.role.name}</Badge> },
     {

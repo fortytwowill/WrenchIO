@@ -15,7 +15,6 @@ const en = {
     value: "Reading value",
     lastReading: "Last reading",
     createdAt: "Recorded on",
-    recordedBy: "Recorded by",
     image: "Photo",
     files: "Files",
   },
@@ -28,7 +27,6 @@ const en = {
     conditions: { MORE_THAN: "Greater than", LESS_THAN: "Lower than" },
     when: { MORE_THAN: "When the reading is greater than {{value}} {{unit}}", LESS_THAN: "When the reading is lower than {{value}} {{unit}}" },
   },
-  priority: { NONE: "None", LOW: "Low", MEDIUM: "Medium", HIGH: "High" },
 };
 
 const fr: typeof en = {
@@ -48,7 +46,6 @@ const fr: typeof en = {
     value: "Valeur relevée",
     lastReading: "Dernier relevé",
     createdAt: "Relevé le",
-    recordedBy: "Relevé par",
     image: "Photo",
     files: "Fichiers",
   },
@@ -61,7 +58,6 @@ const fr: typeof en = {
     conditions: { MORE_THAN: "Supérieur à", LESS_THAN: "Inférieur à" },
     when: { MORE_THAN: "Quand le relevé dépasse {{value}} {{unit}}", LESS_THAN: "Quand le relevé est inférieur à {{value}} {{unit}}" },
   },
-  priority: { NONE: "Aucune", LOW: "Faible", MEDIUM: "Moyenne", HIGH: "Élevée" },
 };
 
 const es: typeof en = {
@@ -81,7 +77,6 @@ const es: typeof en = {
     value: "Valor de la lectura",
     lastReading: "Última lectura",
     createdAt: "Registrada el",
-    recordedBy: "Registrada por",
     image: "Foto",
     files: "Archivos",
   },
@@ -94,7 +89,6 @@ const es: typeof en = {
     conditions: { MORE_THAN: "Mayor que", LESS_THAN: "Menor que" },
     when: { MORE_THAN: "Cuando la lectura es mayor que {{value}} {{unit}}", LESS_THAN: "Cuando la lectura es menor que {{value}} {{unit}}" },
   },
-  priority: { NONE: "Ninguna", LOW: "Baja", MEDIUM: "Media", HIGH: "Alta" },
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

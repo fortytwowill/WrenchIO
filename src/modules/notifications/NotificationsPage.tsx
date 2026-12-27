@@ -2,7 +2,7 @@ import { Button, Card, Group, Pagination, SegmentedControl, Stack, Text } from "
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { PageHeader } from "../../components/PageHeader";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Empty, QueryState } from "../../components/States";
 import { useNotifications, useOpenNotification, useReadAll } from "./api";
 import { NotificationRow } from "./NotificationRow";
 
@@ -13,7 +13,7 @@ export default function NotificationsPage() {
   const unreadOnly = params.get("filter") === "unread";
   const query = useNotifications(page, 20, unreadOnly);
   const open = useOpenNotification();
-  const readAll = useReadAll();
+  const { readAll, isPending } = useReadAll();
   const set = (next: Record<string, string>) => setParams(next, { replace: true });
 
   return (
@@ -21,7 +21,7 @@ export default function NotificationsPage() {
       <PageHeader
         title={t("title")}
         actions={
-          <Button variant="default" loading={readAll.isPending} onClick={() => readAll.mutate(undefined)}>
+          <Button variant="default" loading={isPending} onClick={readAll}>
             {t("markAll")}
           </Button>
         }
@@ -37,33 +37,33 @@ export default function NotificationsPage() {
           ]}
         />
       </Group>
-      {query.isError && !query.data ? (
-        <Failed error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.data ? (
-        <Loading />
-      ) : query.data.content.length === 0 ? (
-        <Empty message={t("empty")} />
-      ) : (
-        <>
-          <Card padding={0}>
-            {query.data.content.map((n) => (
-              <NotificationRow key={n.id} item={n} onOpen={() => open(n)} />
-            ))}
-          </Card>
-          <Group justify="space-between">
-            <Text size="sm" c="dimmed">
-              {t("common:pageOf", { total: query.data.totalElements })}
-            </Text>
-            {query.data.totalPages > 1 && (
-              <Pagination
-                total={query.data.totalPages}
-                value={page + 1}
-                onChange={(p) => set({ page: String(p), ...(unreadOnly ? { filter: "unread" } : {}) })}
-              />
-            )}
-          </Group>
-        </>
-      )}
+      <QueryState query={query}>
+        {(data) =>
+          data.content.length === 0 ? (
+            <Empty message={t("empty")} />
+          ) : (
+            <>
+              <Card padding={0}>
+                {data.content.map((n) => (
+                  <NotificationRow key={n.id} item={n} onOpen={() => open(n)} />
+                ))}
+              </Card>
+              <Group justify="space-between">
+                <Text size="sm" c="dimmed">
+                  {t("common:pageOf", { total: data.totalElements })}
+                </Text>
+                {data.totalPages > 1 && (
+                  <Pagination
+                    total={data.totalPages}
+                    value={page + 1}
+                    onChange={(p) => set({ page: String(p), ...(unreadOnly ? { filter: "unread" } : {}) })}
+                  />
+                )}
+              </Group>
+            </>
+          )
+        }
+      </QueryState>
     </Stack>
   );
 }

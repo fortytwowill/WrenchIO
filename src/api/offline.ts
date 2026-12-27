@@ -9,13 +9,13 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import { MutationObserver, onlineManager, QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import i18next from "i18next";
 import { del, get, set } from "idb-keyval";
-import { api, ApiError } from "./client";
+import { api, ApiError, failureText } from "./client";
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const CACHE_KEY = "wrenchio-cache";
 
 export type QueuedRequest = {
-  method: "post" | "patch" | "del";
+  method: "post" | "patch";
   path: string;
   body?: unknown;
   /** Query keys (resource names) to refresh once it is sent. */
@@ -35,11 +35,8 @@ export const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, gcTime: WEEK } },
 });
 
-const send = ({ method, path, body }: QueuedRequest) =>
-  method === "del" ? api.del(path) : api[method](path, body);
-
 queryClient.setMutationDefaults(["queued"], {
-  mutationFn: (request: QueuedRequest) => send(request),
+  mutationFn: ({ method, path, body }: QueuedRequest) => api[method](path, body),
   // One queue for all of them keeps the order the technician did things in.
   scope: { id: "queued" },
   // TypeError is fetch failing to reach the server; an HTTP error is an answer and is not retried.
@@ -52,7 +49,7 @@ queryClient.setMutationDefaults(["queued"], {
         color: "red",
         autoClose: false,
         title: i18next.t("state.notSent"),
-        message: `${request.path}: ${error.message || i18next.t("state.error")}`,
+        message: `${request.path}: ${failureText(error)}`,
       });
   },
   onSuccess: (_data: unknown, request: QueuedRequest) =>

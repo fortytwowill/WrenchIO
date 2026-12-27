@@ -7,14 +7,13 @@ import { CustomFieldInputs } from "../../components/CustomFields";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
 import { FilePicker, useCopiedFiles } from "../../components/Files";
-import type { TaskBase } from "../../models/owns/tasks";
-import type { Priority } from "../../models/owns/workOrder";
-import { draftFrom, TaskEditor, type TaskDraft } from "../work-orders/TaskEditor";
-import { PRIORITIES } from "../requests/lib";
-import { BASED_ON, emptyPMValues, pmToValues, RECURRENCE_TYPES, usePMSave, weekdayName, type PMRecord, type PMValues } from "./lib";
+import { Priority, RecurrenceBasedOn, RecurrenceType } from "../../../server/lib/enums";
+import { draftFrom, TaskEditor, type TaskBase, type TaskDraft } from "../../components/TaskEditor";
+import { emptyPMValues, pmToValues, usePMSave, weekdayName, type PMValues } from "./lib";
+import type { PreventiveMaintenance } from "./types";
 
 /** Create, edit, or duplicate (`template`). Mount it only while open: its state starts from the record on each mount. */
-export default function PMForm({ pm, template, onClose }: { pm?: PMRecord; template?: PMRecord; onClose: () => void }) {
+export default function PMForm({ pm, template, onClose }: { pm?: PreventiveMaintenance; template?: PreventiveMaintenance; onClose: () => void }) {
   const { t, i18n } = useTranslation("preventive-maintenances");
   const navigate = useNavigate();
   const save = usePMSave();
@@ -28,14 +27,13 @@ export default function PMForm({ pm, template, onClose }: { pm?: PMRecord; templ
   const [tasks, setTasks] = useState<TaskDraft[]>([]);
 
   const submit = async () => {
-    // A duplicate takes the source checklist; read it first so a failure cannot lose it.
     const copied = template
       ? (await api.get<{ taskBase: TaskBase }[]>(`tasks/preventive-maintenance/${template.id}`)).map((x) =>
           draftFrom(x.taskBase),
         )
       : tasks;
-    const created = await save.mutateAsync({ pm, values: v, tasks: copied });
-    if (template && created) navigate(`/preventive-maintenances/${created.id}`);
+    const saved = await save.mutateAsync({ pm, values: v, tasks: copied });
+    if (template) navigate(`/preventive-maintenances/${saved.id}`);
   };
   const set = <K extends keyof PMValues>(key: K, value: PMValues[K]) => setV((prev) => ({ ...prev, [key]: value }));
   const weekly = v.recurrenceType === "WEEKLY" && v.recurrenceBasedOn === "SCHEDULED_DATE";
@@ -61,14 +59,14 @@ export default function PMForm({ pm, template, onClose }: { pm?: PMRecord; templ
         <Select
           label={t("fields.period")}
           allowDeselect={false}
-          data={RECURRENCE_TYPES.map((r) => ({ value: r, label: t(`unit.${r}`) }))}
+          data={RecurrenceType.map((r) => ({ value: r, label: t(`unit.${r}`) }))}
           value={v.recurrenceType}
           onChange={(r) => set("recurrenceType", (r ?? "MONTHLY") as PMValues["recurrenceType"])}
         />
         <Select
           label={t("fields.basedOn")}
           allowDeselect={false}
-          data={BASED_ON.map((b) => ({ value: b, label: t(`basedOn.${b}`) }))}
+          data={RecurrenceBasedOn.map((b) => ({ value: b, label: t(`basedOn.${b}`) }))}
           value={v.recurrenceBasedOn}
           onChange={(b) => set("recurrenceBasedOn", (b ?? "SCHEDULED_DATE") as PMValues["recurrenceBasedOn"])}
         />
@@ -113,7 +111,7 @@ export default function PMForm({ pm, template, onClose }: { pm?: PMRecord; templ
         <Select
           label={t("fields.priority")}
           allowDeselect={false}
-          data={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`) }))}
+          data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
           value={v.priority}
           onChange={(p) => set("priority", (p ?? "NONE") as Priority)}
         />

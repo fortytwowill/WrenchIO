@@ -8,10 +8,8 @@ export type Page<T> = { content: T[]; totalElements: number; totalPages: number;
 export type FilterField = {
   field: string;
   operation: string; // "eq" | "ne" | "cn" (contains) | "in" | "ge" | "le" | "nu" (is null) | "nn"
-  value: unknown;
+  value?: unknown;
   values?: unknown[];
-  joinType?: string;
-  enumName?: string;
   alternatives?: FilterField[];
 };
 
@@ -23,20 +21,30 @@ export type SearchCriteria = {
   direction?: "ASC" | "DESC";
 };
 
-/** POST {resource}/search */
-export function useSearch<T>(resource: string, criteria: SearchCriteria, enabled = true) {
+/** Case-insensitive "contains" over several fields, OR-ed by the server. */
+export function textFilter(q: string, [first, ...rest]: [string, ...string[]]): FilterField[] {
+  if (!q) return [];
+  const contains = (field: string): FilterField => ({ field, operation: "cn", value: q });
+  return [rest.length ? { ...contains(first), alternatives: rest.map(contains) } : contains(first)];
+}
+
+/** POST {resource}/search; `query` is an extra query string, such as "?enabledOnly=true". */
+export function useSearch<T>(resource: string, criteria: SearchCriteria, enabled = true, query = "") {
   return useQuery({
-    queryKey: [resource, "search", criteria],
-    queryFn: () => api.post<Page<T>>(`${resource}/search`, criteria),
+    queryKey: [resource, "search", criteria, query],
+    queryFn: () => api.post<Page<T>>(`${resource}/search${query}`, criteria),
     placeholderData: keepPreviousData,
     enabled,
   });
 }
 
-/** GET any path; `resource` is the first key segment used for invalidation. */
+/** The cache key of a GET. Its first segment is the resource, which is what writes refresh. */
+export const getKey = (path: string) => [path.split(/[/?]/)[0], "get", path];
+
+/** GET any path. */
 export function useGet<T>(path: string, enabled = true) {
   return useQuery({
-    queryKey: [path.split(/[/?]/)[0], "get", path],
+    queryKey: getKey(path),
     queryFn: () => api.get<T>(path),
     enabled,
   });

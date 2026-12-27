@@ -1,6 +1,6 @@
 // Response shape of GET /assets/{id} and POST /assets/search (AssetShowDTO).
 import type { CustomFieldValueShow } from "../../components/CustomFields";
-import type { AssetStatus } from "../../models/owns/asset";
+import type { AssetStatus } from "../../../server/lib/enums";
 
 type Mini = { id: number; name: string };
 
@@ -12,7 +12,6 @@ export interface AssetShowDTO {
   archived: boolean;
   area: string | null;
   barCode: string | null;
-  nfcId: string | null;
   model: string | null;
   manufacturer: string | null;
   serialNumber: string | null;
@@ -28,11 +27,10 @@ export interface AssetShowDTO {
   category: Mini | null;
   primaryUser: { id: number; firstName: string; lastName: string } | null;
   teams: Mini[];
-  vendors: Mini[];
+  vendors: { id: number; companyName: string }[];
   customers: Mini[];
   assignedTo: { id: number; firstName: string; lastName: string }[];
   parts: Mini[];
-  deprecation: { id: number } | null;
   image: { id: number; name: string; url: string } | null;
   files: { id: number; name: string; url: string }[];
   customFieldValues: CustomFieldValueShow[];

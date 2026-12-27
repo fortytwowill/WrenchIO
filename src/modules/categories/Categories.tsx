@@ -1,28 +1,27 @@
-import { Button, Card, Group, Stack, Tabs, Text, TextInput, Textarea } from "@mantine/core";
+import { Button, Card, Group, Stack, Text, TextInput, Textarea } from "@mantine/core";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router";
 import { useAuth } from "../../app/auth";
 import { useGet, useRemove, useSave } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { FormModal } from "../../components/FormModal";
-import { PageHeader } from "../../components/PageHeader";
+import { TabbedPage } from "../../components/TabbedPage";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty, Failed, Loading } from "../../components/States";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { byName } from "../../lib/format";
 
 /** One list per category type. Each maps to an API resource with the same CRUD shape. */
-const TYPES = [
-  { key: "asset", path: "asset-categories" },
-  { key: "cost", path: "cost-categories" },
-  { key: "meter", path: "meter-categories" },
-  { key: "part", path: "part-categories" },
-  { key: "purchaseOrder", path: "purchase-order-categories" },
-  { key: "time", path: "time-categories" },
-  { key: "workOrder", path: "work-order-categories" },
-] as const;
+const TYPES = {
+  asset: "asset-categories",
+  cost: "cost-categories",
+  meter: "meter-categories",
+  part: "part-categories",
+  purchaseOrder: "purchase-order-categories",
+  time: "time-categories",
+  workOrder: "work-order-categories",
+} as const;
 
 type Category = {
   id: number;
@@ -36,34 +35,16 @@ type CategoryValues = { name: string; description: string };
 export default function Categories() {
   const { t } = useTranslation("categories");
   const { canView } = useAuth();
-  const [params, setParams] = useSearchParams();
   if (!canView(PermissionEntity.CATEGORIES)) return <Forbidden />;
 
-  const current = TYPES.find((x) => x.key === params.get("type")) ?? TYPES[0]!;
-  const selectType = (value: string | null) =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set("type", value ?? TYPES[0]!.key);
-        return next;
-      },
-      { replace: true },
-    );
-
   return (
-    <Stack>
-      <PageHeader title={t("title")} />
-      <Tabs value={current.key} onChange={selectType}>
-        <Tabs.List style={{ flexWrap: "wrap" }}>
-          {TYPES.map((x) => (
-            <Tabs.Tab key={x.key} value={x.key}>
-              {t(`tabs.${x.key}`)}
-            </Tabs.Tab>
-          ))}
-        </Tabs.List>
-      </Tabs>
-      <CategoryList key={current.path} path={current.path} />
-    </Stack>
+    <TabbedPage
+      title={t("title")}
+      param="type"
+      tabs={Object.keys(TYPES) as (keyof typeof TYPES)[]}
+      label={(type) => t(`tabs.${type}`)}
+      render={(type) => <CategoryList key={type} path={TYPES[type]} />}
+    />
   );
 }
 

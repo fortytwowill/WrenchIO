@@ -6,7 +6,7 @@ import { useGet, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { FilePicker, type UploadedFile } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
-import { Empty, Failed, Loading } from "../../components/States";
+import { QueryState } from "../../components/States";
 import { formatNumber } from "../../lib/format";
 
 type FloorPlan = { id: number; name: string; area: number; image: { id: number; name: string; url: string } | null };
@@ -26,14 +26,8 @@ export function FloorPlans({ locationId, canCreate, canEdit }: { locationId: num
           </Button>
         </Group>
       )}
-      {query.isError && !query.data ? (
-        <Failed error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.data ? (
-        <Loading rows={2} />
-      ) : query.data.length === 0 ? (
-        <Empty message={t("floorPlans.empty")} />
-      ) : (
-        query.data.map((plan) => (
+      <QueryState query={query} rows={2} empty={t("floorPlans.empty")}>
+        {(plans) => plans.map((plan) => (
           <Card key={plan.id} padding="sm">
             <Stack gap="xs">
               <Group justify="space-between">
@@ -54,8 +48,8 @@ export function FloorPlans({ locationId, canCreate, canEdit }: { locationId: num
               )}
             </Stack>
           </Card>
-        ))
-      )}
+        ))}
+      </QueryState>
       {adding && <AddModal locationId={locationId} onClose={() => setAdding(false)} />}
     </Stack>
   );

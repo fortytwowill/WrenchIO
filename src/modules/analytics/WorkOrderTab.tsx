@@ -4,19 +4,18 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { formatHours, formatMoney, formatNumber, personName } from "../../lib/format";
 import { BarList, TrendChart } from "./charts";
-import { createdIn, equals, INCOMPLETE, priorityIs, Section, statusIn, Stats, useAnalytics, useStat } from "./shared";
+import { createdIn, equals, INCOMPLETE, PRIORITIES, priorityIs, Section, statusIn, Stats, useAnalytics, useStat } from "./shared";
+import type { Priority } from "../../../server/lib/enums";
 
 type Complete = { total: number; complete: number; compliant: number; avgCycleTime: number; mtta: number };
 type Incomplete = { total: number; averageAge: number };
 type Statuses = { open: number; onHold: number; inProgress: number; complete: number };
-type ByPriority = Record<"none" | "low" | "medium" | "high", { count: number; estimatedHours: number }>;
+type ByPriority = Record<Lowercase<Priority>, { count: number; estimatedHours: number }>;
 type Person = { id: number; firstName: string; lastName: string; count: number };
 type Category = { id: number; name: string; count: number };
 type AssetAge = { id: number; name: string; count: number; averageAge: number };
 type Costs = { total: number; average: number; additionalCost: number; laborCost: number; partCost: number; laborTime: number };
 
-const PRIORITIES = ["HIGH", "MEDIUM", "LOW", "NONE"] as const;
-const priorityKey = { HIGH: "high", MEDIUM: "medium", LOW: "low", NONE: "none" } as const;
 const byCount = <T extends { count: number }>(rows: T[]) => rows.filter((r) => r.count > 0).sort((a, b) => b.count - a.count);
 
 export function WorkOrderTab() {
@@ -44,9 +43,9 @@ function Status() {
       api.post<{ totalElements: number }>("work-orders/search", { filterFields: overdueFilters(), pageNum: 0, pageSize: 1 }),
   });
   const count = (key: keyof Statuses, status: string) => ({
-    label: t(`status.${status}`),
+    label: t(`common:statuses.${status}`),
     value: formatNumber(statuses.data?.[key]),
-    onClick: () => drill(t(`status.${status}`), [...createdIn(period), statusIn(status)]),
+    onClick: () => drill(t(`common:statuses.${status}`), [...createdIn(period), statusIn(status)]),
   });
 
   return (
@@ -67,13 +66,13 @@ function Status() {
         {(data) => (
           <BarList
             items={PRIORITIES.map((p) => {
-              const row = data[priorityKey[p]];
+              const row = data[p.toLowerCase() as Lowercase<Priority>];
               return {
                 key: p,
-                label: t(`priority.${p}`),
+                label: t(`common:priorities.${p}`),
                 value: row.count,
                 detail: `${formatNumber(row.count)} · ${formatHours(row.estimatedHours)}`,
-                onClick: () => drill(t(`priority.${p}`), [...createdIn(period), statusIn(...INCOMPLETE), priorityIs(p)]),
+                onClick: () => drill(t(`common:priorities.${p}`), [...createdIn(period), statusIn(...INCOMPLETE), priorityIs(p)]),
               };
             })}
           />
@@ -98,10 +97,10 @@ function Status() {
             stacked
             format={formatNumber}
             series={[
-              { key: "open", label: t("status.OPEN") },
-              { key: "inProgress", label: t("status.IN_PROGRESS") },
-              { key: "onHold", label: t("status.ON_HOLD") },
-              { key: "complete", label: t("status.COMPLETE") },
+              { key: "open", label: t("common:statuses.OPEN") },
+              { key: "inProgress", label: t("common:statuses.IN_PROGRESS") },
+              { key: "onHold", label: t("common:statuses.ON_HOLD") },
+              { key: "complete", label: t("common:statuses.COMPLETE") },
             ]}
           />
         )}
@@ -112,7 +111,7 @@ function Status() {
 
 const overdueFilters = () => [
   statusIn(...INCOMPLETE),
-  { field: "dueDate", operation: "le", value: new Date().toISOString(), enumName: "JS_DATE" },
+  { field: "dueDate", operation: "le", value: new Date().toISOString() },
 ];
 
 function Analysis() {
@@ -121,7 +120,7 @@ function Analysis() {
   const overview = useStat<Complete>("work-orders/complete/overview", period);
   const byPrimary = useStat<Person[]>("work-orders/complete/counts/primaryUser", period);
   const byCompleter = useStat<Person[]>("work-orders/complete/counts/completedBy", period);
-  const byPriority = useStat<Record<(typeof PRIORITIES)[number], number>>("work-orders/complete/counts/priority", period);
+  const byPriority = useStat<Record<Priority, number>>("work-orders/complete/counts/priority", period);
   const byCategory = useStat<Category[]>("work-orders/complete/counts/category", period);
   const weekly = useQuery({
     queryKey: ["analytics", "week"],
@@ -169,10 +168,10 @@ function Analysis() {
           <BarList
             items={PRIORITIES.map((p) => ({
               key: p,
-              label: t(`priority.${p}`),
+              label: t(`common:priorities.${p}`),
               value: d[p],
               detail: formatNumber(d[p]),
-              onClick: () => drill(t(`priority.${p}`), [...done(), priorityIs(p)]),
+              onClick: () => drill(t(`common:priorities.${p}`), [...done(), priorityIs(p)]),
             }))}
           />
         )}

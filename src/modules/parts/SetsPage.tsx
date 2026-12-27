@@ -7,7 +7,7 @@ import { useAuth } from "../../app/auth";
 import { useGet } from "../../api/hooks";
 import { type Column, DataList, SearchBox, useListParams } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import SetForm from "./SetForm";
 import { type SetRow } from "./types";
 import { formatMoney } from "../../lib/format";

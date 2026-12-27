@@ -3,8 +3,9 @@ import { keepPreviousData, useQuery, type UseQueryResult } from "@tanstack/react
 import { createContext, use, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { FilterField } from "../../api/hooks";
-import { Failed, Loading } from "../../components/States";
+import { QueryState } from "../../components/States";
 import type { Period } from "./period";
+import { Priority } from "../../../server/lib/enums";
 
 export type Drill = (title: string, filters: FilterField[]) => void;
 
@@ -29,13 +30,9 @@ export function Section<T>({ title, query, children }: { title: string; query: U
       <Title order={2} size="h4" mb="sm">
         {title}
       </Title>
-      {query.data !== undefined ? (
-        children(query.data)
-      ) : query.isError ? (
-        <Failed error={query.error} onRetry={() => void query.refetch()} />
-      ) : (
-        <Loading rows={2} />
-      )}
+      <QueryState query={query} rows={2}>
+        {children}
+      </QueryState>
     </Card>
   );
 }
@@ -73,7 +70,9 @@ export const createdIn = ({ start, end }: Period): FilterField[] => [
   { field: "createdAt", operation: "ge", value: start },
   { field: "createdAt", operation: "le", value: end },
 ];
-export const statusIn = (...values: string[]): FilterField => ({ field: "status", operation: "in", value: "", values, enumName: "STATUS" });
-export const priorityIs = (value: string): FilterField => ({ field: "priority", operation: "in", value: "", values: [value], enumName: "PRIORITY" });
+export const statusIn = (...values: string[]): FilterField => ({ field: "status", operation: "in", values });
+export const priorityIs = (value: string): FilterField => ({ field: "priority", operation: "in", values: [value] });
 export const equals = (field: string, value: number): FilterField => ({ field, operation: "eq", value });
+/** Most urgent first. */
+export const PRIORITIES = [...Priority].reverse();
 export const INCOMPLETE = ["OPEN", "IN_PROGRESS", "ON_HOLD"];

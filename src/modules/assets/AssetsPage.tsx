@@ -3,15 +3,15 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { useSearch, type FilterField } from "../../api/hooks";
+import { textFilter, type FilterField } from "../../api/hooks";
 import { useAuth } from "../../app/auth";
-import { DataList, SearchBox, useListParams } from "../../components/DataList";
+import { DataList, SearchBox, useListParams, useListSearch } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty } from "../../components/States";
-import { PermissionEntity } from "../../models/owns/role";
-import { StatusBadge } from "./AssetStatus";
+import { PermissionEntity } from "../../app/permissions";
+import { AssetStatusBadge } from "../../components/status";
 import { AssetFilters } from "./AssetFilters";
 import { AssetFormModal } from "./AssetForm";
 import { AssetTree } from "./AssetTree";
@@ -24,26 +24,15 @@ export default function AssetsPage() {
   const params = useListParams({ sort: "name", dir: "ASC" });
   const [creating, setCreating] = useState(false);
   const tree = params.get("view") === "tree";
-  const filterFields: FilterField[] = [];
-  if (params.q) filterFields.push({ field: "name", operation: "cn", value: params.q });
+  const filterFields: FilterField[] = textFilter(params.q, ["name"]);
   const statuses = params.get("status")?.split(",") ?? [];
-  if (statuses.length) filterFields.push({ field: "status", operation: "in", value: "", values: statuses });
+  if (statuses.length) filterFields.push({ field: "status", operation: "in", values: statuses });
   for (const field of ["location", "category", "primaryUser"]) {
     const id = Number(params.get(field));
     if (id) filterFields.push({ field, operation: "eq", value: id });
   }
   filterFields.push({ field: "archived", operation: "eq", value: params.get("archived") === "1" });
-  const query = useSearch<AssetShowDTO>(
-    "assets",
-    {
-      filterFields,
-      pageNum: params.page,
-      pageSize: 20,
-      sortField: params.sort,
-      direction: params.dir,
-    },
-    canView(PermissionEntity.ASSETS) && !tree,
-  );
+  const query = useListSearch<AssetShowDTO>("assets", params, filterFields, { enabled: canView(PermissionEntity.ASSETS) && !tree });
 
   if (!canView(PermissionEntity.ASSETS)) return <Forbidden />;
 
@@ -86,7 +75,7 @@ export default function AssetsPage() {
             empty={<Empty message={filterFields.length > 1 ? t("common:state.noResults") : t("noAssets")} />}
             columns={[
               { key: "name", label: t("fields.name"), render: (a) => a.name, sort: "name" },
-              { key: "status", label: t("fields.status"), render: (a) => <StatusBadge status={a.status} /> },
+              { key: "status", label: t("fields.status"), render: (a) => <AssetStatusBadge status={a.status} /> },
               { key: "location", label: t("fields.location"), render: (a) => a.location?.name ?? "—" },
               { key: "customId", label: t("fields.customId"), render: (a) => a.customId, sort: "customId" },
             ]}

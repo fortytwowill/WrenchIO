@@ -1,10 +1,11 @@
-import { Button, Checkbox, CopyButton, Modal, Select, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { Checkbox, Select, Textarea } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { useWrite } from "../../api/hooks";
 import { FormModal } from "../../components/FormModal";
-import type { Role } from "../../models/owns/role";
+import type { Role } from "../../app/permissions";
+import { SecretModal } from "../../components/SecretModal";
 
 type InviteBody = { role: { id: number }; emails: string[]; disableSendingEmail: boolean };
 /** Returned only for invitations that were not emailed. */
@@ -56,26 +57,12 @@ export function InviteDialog({ opened, onClose, roles }: { opened: boolean; onCl
         />
         <Checkbox label={t("skipEmail")} checked={skipEmail} onChange={(e) => setSkipEmail(e.currentTarget.checked)} />
       </FormModal>
-      <Modal opened={links.length > 0} onClose={() => setLinks([])} title={t("linksTitle")} closeOnClickOutside={false}>
-        <Stack>
-          <Text size="sm">{t("linksHelp")}</Text>
-          {links.map((link) => (
-            <Stack key={link.email} gap={4}>
-              <TextInput label={link.email} value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} />
-              {/* Browsers only allow copying from HTTPS or localhost. */}
-              {window.isSecureContext && (
-                <CopyButton value={link.url}>
-                  {({ copied, copy }) => (
-                    <Button variant="default" onClick={copy}>
-                      {copied ? t("copied") : t("copyLink")}
-                    </Button>
-                  )}
-                </CopyButton>
-              )}
-            </Stack>
-          ))}
-        </Stack>
-      </Modal>
+      <SecretModal
+        title={t("linksTitle")}
+        help={t("linksHelp")}
+        values={links.map((link) => ({ label: link.email, value: link.url }))}
+        onClose={() => setLinks([])}
+      />
     </>
   );
 }

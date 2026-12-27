@@ -2,7 +2,7 @@
 // exports a ModuleDef. It is picked up here without editing any shared file.
 import type { LucideIcon } from "lucide-react";
 import type { RouteObject } from "react-router";
-import type { PermissionEntity } from "../models/owns/role";
+import type { PermissionEntity } from "./permissions";
 
 export type NavItem = {
   to: string;

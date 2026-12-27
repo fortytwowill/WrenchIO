@@ -1,4 +1,4 @@
-// The API still writes the old app's addresses into emails and redirects. Map them to ours.
+// Mail already sent carries the old app's addresses. Map them to ours.
 const PAGES: [RegExp, string][] = [
   [/^\/app\/inventory\/parts/, "/parts"],
   [/^\/app\/people-teams.*/, "/people"],

@@ -1,7 +1,7 @@
 import { Anchor, Button, Group, Image, Select, Stack, Tabs, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Archive, ArchiveRestore, Copy, Pencil, QrCode } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { useGet, useRemove, useSave } from "../../api/hooks";
@@ -12,18 +12,19 @@ import { Field } from "../../components/Field";
 import { useCopiedFiles } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Empty, Failed, Loading, Rows } from "../../components/States";
 import { formatDate, formatMoney, personName } from "../../lib/format";
-import type { AssetStatus } from "../../models/owns/asset";
-import { PermissionEntity } from "../../models/owns/role";
-import { AssetFormModal, assetBody, toAssetForm, type AssetBody } from "./AssetForm";
-import { StatusBadge, statusOptions } from "./AssetStatus";
+import type { AssetStatus, Priority, StatusStatus } from "../../../server/lib/enums";
+import { PermissionEntity } from "../../app/permissions";
+import { AssetStatusBadge, useAssetStatusOptions, useWorkOrderSummary } from "../../components/status";
+import { notifyError } from "../../lib/notify";
+import { AssetFormModal, toAssetForm } from "./AssetForm";
 import { AssetLabelModal } from "./AssetLabel";
 import { Downtimes } from "./Downtimes";
 import { AssetAnalytics } from "../analytics/AssetAnalytics";
 import type { AssetShowDTO } from "./types";
 
-type WorkOrderRow = { id: number; title: string; status: string; priority: string; dueDate: string | null };
+type WorkOrderRow = { id: number; title: string; status: StatusStatus; priority: Priority; dueDate: string | null };
 type MeterRow = { id: number; name: string; unit: string };
 
 const P = PermissionEntity.ASSETS;
@@ -46,8 +47,10 @@ export default function AssetDetail() {
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/asset/${assetId}`, allowed);
   const subAssets = useGet<AssetShowDTO[]>(`assets/children/${assetId}`, allowed);
   const meters = useGet<MeterRow[]>(`meters/asset/${assetId}`, allowed && seesMeters);
-  const save = useSave<AssetBody, AssetShowDTO>("assets");
+  const save = useSave<{ status?: AssetStatus; archived?: boolean }>("assets");
   const remove = useRemove("assets");
+  const statusOptions = useAssetStatusOptions();
+  const summary = useWorkOrderSummary();
 
   if (!allowed) return <Forbidden />;
   if (asset.isPending) return <Loading />;
@@ -59,22 +62,13 @@ export default function AssetDetail() {
     return { ...form, image: copied(form.image), files: copied(form.files), name: t("copyName", { name: source.name }), barCode: "" };
   };
 
-  const changeStatus = async (status: AssetStatus) => {
-    try {
-      await save.mutateAsync({ id: a.id, values: assetBody({ ...toAssetForm(a), status }, a) });
-      notifications.show({ color: "green", message: t("statusChanged") });
-    } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("statusFailed") });
-    }
-  };
+  const changeStatus = (status: AssetStatus) =>
+    save
+      .mutateAsync({ id: a.id, values: { status } })
+      .then(() => notifications.show({ color: "green", message: t("statusChanged") }))
+      .catch(notifyError);
 
-  const toggleArchive = async () => {
-    try {
-      await save.mutateAsync({ id: a.id, values: { ...assetBody(toAssetForm(a), a), archived: !a.archived } });
-    } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("archiveFailed") });
-    }
-  };
+  const toggleArchive = () => save.mutateAsync({ id: a.id, values: { archived: !a.archived } }).catch(notifyError);
 
   return (
     <Stack>
@@ -124,7 +118,7 @@ export default function AssetDetail() {
             {t("fields.status")}
           </Text>
           <Group gap="xs">
-            <StatusBadge status={a.status} />
+            <AssetStatusBadge status={a.status} />
             {a.archived && <Text size="sm" c="dimmed">{t("archived")}</Text>}
           </Group>
         </Stack>
@@ -132,7 +126,7 @@ export default function AssetDetail() {
           <Select
             aria-label={t("fields.status")}
             allowDeselect={false}
-            data={statusOptions(t)}
+            data={statusOptions}
             value={a.status}
             disabled={save.isPending}
             onChange={(v) => v && v !== a.status && void changeStatus(v as AssetStatus)}
@@ -168,7 +162,7 @@ export default function AssetDetail() {
               {a.primaryUser && personName(a.primaryUser)}
             </Field>
             <Field label={t("fields.teams")}>{a.teams.map((x) => x.name).join(", ")}</Field>
-            <Field label={t("fields.vendors")}>{a.vendors.map((x) => x.name).join(", ")}</Field>
+            <Field label={t("fields.vendors")}>{a.vendors.map((x) => x.companyName).join(", ")}</Field>
             <Field label={t("fields.assignedTo")}>{a.assignedTo.map(personName).join(", ")}</Field>
             <Field label={t("fields.customers")}>{a.customers.map((x) => x.name).join(", ")}</Field>
             <Field label={t("fields.area")}>{a.area}</Field>
@@ -203,7 +197,21 @@ export default function AssetDetail() {
                 </Button>
               </Group>
             )}
-            <WorkOrderList rows={workOrders} />
+            <Rows
+              query={workOrders}
+              empty={t("noWorkOrders")}
+              render={(w) => (
+                <Stack gap={2}>
+                  <Anchor component={Link} to={`/work-orders/${w.id}`}>
+                    {w.title}
+                  </Anchor>
+                  <Text size="sm" c="dimmed">
+                    {summary(w)}
+                    {w.dueDate ? ` · ${formatDate(w.dueDate)}` : ""}
+                  </Text>
+                </Stack>
+              )}
+            />
           </Stack>
         </Tabs.Panel>
 
@@ -216,7 +224,7 @@ export default function AssetDetail() {
                 </Button>
               </Group>
             )}
-            <DataRows
+            <Rows
               query={subAssets}
               empty={t("noSubAssets")}
               render={(s) => (
@@ -233,7 +241,7 @@ export default function AssetDetail() {
         </Tabs.Panel>
 
         <Tabs.Panel value="meters" pt="md">
-          <DataRows
+          <Rows
             query={meters}
             empty={t("noMeters")}
             render={(m) => (
@@ -280,50 +288,6 @@ export default function AssetDetail() {
           onClose={() => setDuplicating(false)}
         />
       )}
-    </Stack>
-  );
-}
-
-type Query<T> = { data?: T[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
-
-function WorkOrderList({ rows }: { rows: Query<WorkOrderRow> }) {
-  const { t } = useTranslation("assets");
-  return (
-    <DataRows
-      query={rows}
-      empty={t("noWorkOrders")}
-      render={(w) => (
-        <Stack gap={2}>
-          <Anchor component={Link} to={`/work-orders/${w.id}`}>
-            {w.title}
-          </Anchor>
-          <Text size="sm" c="dimmed">
-            {t(`woStatus.${w.status}`)} · {t(`priority.${w.priority}`)}
-            {w.dueDate ? ` · ${formatDate(w.dueDate)}` : ""}
-          </Text>
-        </Stack>
-      )}
-    />
-  );
-}
-
-function DataRows<T extends { id: number }>({
-  query,
-  render,
-  empty,
-}: {
-  query: Query<T>;
-  render: (row: T) => ReactNode;
-  empty: string;
-}) {
-  if (query.isError && !query.data) return <Failed error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <Loading rows={2} />;
-  if (query.data.length === 0) return <Empty message={empty} />;
-  return (
-    <Stack gap="sm">
-      {query.data.map((row) => (
-        <div key={row.id}>{render(row)}</div>
-      ))}
     </Stack>
   );
 }

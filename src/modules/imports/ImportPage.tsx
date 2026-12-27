@@ -10,9 +10,10 @@ import { useGet } from "../../api/hooks";
 import type { CustomFieldDefinition } from "../../components/CustomFields";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
-import { localeFromTag } from "../../i18n/locales";
+import { failureText } from "../../api/client";
+import { languageCode } from "../../i18n/language";
 import { formatNumber } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { CSV_PERMISSION, type CsvEntity } from "../../app/permissions";
 import {
   columnsOf,
   decode,
@@ -20,20 +21,11 @@ import {
   guessMapping,
   mappingProblems,
   readSheet,
-  type ImportEntity,
   type Mapping,
   type Sheet,
 } from "./mapping";
-import { ImportError, sendImport } from "./send";
+import { importIssues, sendImport } from "./send";
 
-const PERMISSION: Record<ImportEntity, PermissionEntity> = {
-  "work-orders": PermissionEntity.WORK_ORDERS,
-  assets: PermissionEntity.ASSETS,
-  locations: PermissionEntity.LOCATIONS,
-  parts: PermissionEntity.PARTS_AND_MULTIPARTS,
-  meters: PermissionEntity.METERS,
-  "preventive-maintenances": PermissionEntity.PREVENTIVE_MAINTENANCES,
-};
 const PREVIEW_ROWS = 10;
 
 export default function ImportPage() {
@@ -41,7 +33,7 @@ export default function ImportPage() {
   const { canCreate } = useAuth();
   const navigate = useNavigate();
   const param = useParams().entity;
-  const allowed = (Object.keys(ENTITIES) as ImportEntity[]).filter((e) => canCreate(PERMISSION[e]));
+  const allowed = (Object.keys(CSV_PERMISSION) as CsvEntity[]).filter((e) => canCreate(CSV_PERMISSION[e]));
   const entity = allowed.find((e) => e === param) ?? allowed[0];
 
   if (!entity) return <Forbidden />;
@@ -62,7 +54,7 @@ export default function ImportPage() {
   );
 }
 
-function Wizard({ entity }: { entity: ImportEntity }) {
+function Wizard({ entity }: { entity: CsvEntity }) {
   const { t, i18n } = useTranslation("imports");
   const client = useQueryClient();
   const definitions = useGet<CustomFieldDefinition[]>("custom-fields");
@@ -83,6 +75,8 @@ function Wizard({ entity }: { entity: ImportEntity }) {
     onSuccess: () => client.invalidateQueries(),
   });
 
+  const issues = importIssues(send.error);
+
   const choose = async (chosen: File | null) => {
     if (!chosen) return;
     const sheet = readSheet(decode(await chosen.arrayBuffer()));
@@ -96,7 +90,7 @@ function Wizard({ entity }: { entity: ImportEntity }) {
   const blocked =
     !problems || [problems.duplicateHeaders, problems.duplicateFields, problems.missing].some((list) => list.length > 0);
   const mapped = file ? file.sheet.headers.flatMap((header, index) => (mapping[header] ? [{ header, index }] : [])) : [];
-  const template = `/api/import/download-template?language=${localeFromTag(i18n.language).slice(0, 2).toUpperCase()}&importEntity=${ENTITIES[entity]}`;
+  const template = `/api/import/download-template?language=${languageCode(i18n.language)}&importEntity=${ENTITIES[entity]}`;
 
   if (send.data) {
     return (
@@ -189,10 +183,10 @@ function Wizard({ entity }: { entity: ImportEntity }) {
         <Stack>
           <Text>{t("reviewHelp", { total: file.sheet.rows.length, shown: Math.min(PREVIEW_ROWS, file.sheet.rows.length) })}</Text>
           {send.error && (
-            <Alert color="red" role="alert" title={send.error.message || t("failed")}>
-              {send.error instanceof ImportError && (
+            <Alert color="red" role="alert" title={failureText(send.error)}>
+              {issues.length > 0 && (
                 <List size="sm">
-                  {send.error.issues.slice(0, 50).map((issue, i) => (
+                  {issues.slice(0, 50).map((issue, i) => (
                     <List.Item key={i}>
                       {[issue.row && t("row", { row: issue.row }), issue.column, issue.message].filter(Boolean).join(" · ")}
                     </List.Item>

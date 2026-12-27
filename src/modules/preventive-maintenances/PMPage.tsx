@@ -4,19 +4,20 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
-import { useGet, useRemove, useWrite } from "../../api/hooks";
+import { useGet, useRemove, useSave, useWrite } from "../../api/hooks";
 import { CustomFieldList } from "../../components/CustomFields";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Field } from "../../components/Field";
 import { FileList } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
-import { Failed, Loading } from "../../components/States";
-import { formatDate, personName } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import type { WorkOrderMini } from "../../models/owns/workOrder";
-import { TaskEditModal } from "../work-orders/TaskEditor";
+import { Failed, Loading, QueryState } from "../../components/States";
+import { formatDate, formatDay, personName } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
+import { TaskEditModal } from "../../components/TaskEditor";
 import PMForm from "./PMForm";
-import { pmToValues, usePMSave, weekdayName, type PMRecord } from "./lib";
+import { pmToValues, scheduleFields, weekdayName } from "./lib";
+import type { PreventiveMaintenance } from "./types";
+import { notifyError } from "../../lib/notify";
 
 export default function PMPage() {
   const { id } = useParams();
@@ -24,10 +25,10 @@ export default function PMPage() {
   const { t, i18n } = useTranslation("preventive-maintenances");
   const { canCreate, canEdit, canDelete } = useAuth();
   const navigate = useNavigate();
-  const query = useGet<PMRecord>(`preventive-maintenances/${pmId}`, Number.isFinite(pmId));
-  const recent = useGet<WorkOrderMini[]>(`preventive-maintenances/${pmId}/recent-work-orders`, Number.isFinite(pmId));
+  const query = useGet<PreventiveMaintenance>(`preventive-maintenances/${pmId}`, Number.isFinite(pmId));
+  const recent = useGet<{ id: number; title: string; createdAt: string }[]>(`preventive-maintenances/${pmId}/recent-work-orders`, Number.isFinite(pmId));
   const remove = useRemove("preventive-maintenances");
-  const save = usePMSave();
+  const save = useSave<{ schedule: ReturnType<typeof scheduleFields> }>("preventive-maintenances");
   const trigger = useWrite(
     (_: void) => api.post<{ id: number }>(`preventive-maintenances/${pmId}/trigger-work-order`, {}),
     "preventive-maintenances",
@@ -63,10 +64,9 @@ export default function PMPage() {
             {editable && (
               <Button
                 loading={trigger.isPending}
-                onClick={async () => {
-                  const workOrder = await trigger.mutateAsync();
-                  navigate(`/work-orders/${workOrder.id}`);
-                }}
+                onClick={() =>
+                  void trigger.mutateAsync().then(({ id }) => navigate(`/work-orders/${id}`)).catch(notifyError)
+                }
               >
                 {t("actions.trigger")}
               </Button>
@@ -75,7 +75,9 @@ export default function PMPage() {
               <Button
                 variant="light"
                 loading={save.isPending}
-                onClick={() => void save.mutateAsync({ pm, values: pmToValues(pm) })}
+                onClick={() =>
+                  void save.mutateAsync({ id: pm.id, values: { schedule: scheduleFields(pmToValues(pm)) } }).catch(notifyError)
+                }
               >
                 {t("actions.resume")}
               </Button>
@@ -113,8 +115,8 @@ export default function PMPage() {
             {t("everyUnit", { count: schedule.frequency, unit: t(`unit.${schedule.recurrenceType}`) })}
           </Field>
           <Field label={t("fields.basedOn")}>{t(`basedOn.${schedule.recurrenceBasedOn}`)}</Field>
-          <Field label={t("fields.startsOn")}>{formatDate(schedule.startsOn)}</Field>
-          <Field label={t("fields.endsOn")}>{formatDate(schedule.endsOn)}</Field>
+          <Field label={t("fields.startsOn")}>{formatDay(schedule.startsOn)}</Field>
+          <Field label={t("fields.endsOn")}>{formatDay(schedule.endsOn)}</Field>
           <Field label={t("fields.dueDateDelay")}>{schedule.dueDateDelay ?? null}</Field>
           <Field label={t("fields.days")}>
             {schedule.daysOfWeek?.length
@@ -127,7 +129,7 @@ export default function PMPage() {
         </Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Field label={t("fields.title")}>{pm.title}</Field>
-          <Field label={t("fields.priority")}>{t(`priority.${pm.priority}`)}</Field>
+          <Field label={t("fields.priority")}>{t(`common:priorities.${pm.priority}`)}</Field>
           <Field label={t("fields.asset")}>
             {pm.asset && (
               <Anchor component={Link} to={`/assets/${pm.asset.id}`}>
@@ -157,21 +159,21 @@ export default function PMPage() {
             </Button>
           )}
         </Group>
-        {tasks.isError && !tasks.data ? (
-          <Failed error={tasks.error} onRetry={() => void tasks.refetch()} />
-        ) : !tasks.data ? (
-          <Loading rows={2} />
-        ) : tasks.data.length ? (
-          <Stack gap={4}>
-            {tasks.data.map((task) => (
-              <Text key={task.id} size="sm">
-                • {task.taskBase.label}
-              </Text>
-            ))}
-          </Stack>
-        ) : (
-          <Text c="dimmed">{t("messages.noTasks")}</Text>
-        )}
+        <QueryState query={tasks} rows={2}>
+          {(data) =>
+            data.length ? (
+              <Stack gap={4}>
+                {data.map((task) => (
+                  <Text key={task.id} size="sm">
+                    • {task.taskBase.label}
+                  </Text>
+                ))}
+              </Stack>
+            ) : (
+              <Text c="dimmed">{t("messages.noTasks")}</Text>
+            )
+          }
+        </QueryState>
         {pm.files.length > 0 && (
           <Field label={t("fields.files")}>
             <FileList files={pm.files} />

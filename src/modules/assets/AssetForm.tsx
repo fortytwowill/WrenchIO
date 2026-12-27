@@ -2,18 +2,14 @@ import { NumberInput, Select, Stack, Text, Textarea, TextInput } from "@mantine/
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
-import {
-  CustomFieldInputs,
-  fromDateInput,
-  toCustomFieldInputs,
-  toDateInput,
-  type CustomFieldValueInput,
-} from "../../components/CustomFields";
-import { EntityMultiSelect, EntitySelect, ref, refs } from "../../components/EntitySelect";
+import { CustomFieldInputs, toCustomFieldInputs, type CustomFieldValueInput } from "../../components/CustomFields";
+import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import { FilePicker, type UploadedFile } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
-import type { AssetStatus } from "../../models/owns/asset";
-import { statusOptions } from "./AssetStatus";
+import type { AssetStatus } from "../../../server/lib/enums";
+import { useAssetStatusOptions } from "../../components/status";
+import { fromDateInput, toDateInput } from "../../lib/dates";
 import type { AssetShowDTO } from "./types";
 
 export type AssetFormValues = {
@@ -44,7 +40,7 @@ export type AssetFormValues = {
   files: UploadedFile[];
 };
 
-export const emptyAssetForm: AssetFormValues = {
+const emptyAssetForm: AssetFormValues = {
   name: "",
   description: "",
   location: null,
@@ -106,16 +102,9 @@ export type AssetBody = Record<string, unknown>;
 const day = (value: string, stored: string | null | undefined) =>
   value === toDateInput(stored) ? (stored ?? null) : fromDateInput(value) || null;
 
-/**
- * Body for POST (no record) or PATCH (record). The server copies every field it
- * receives, so PATCH carries the fields this form does not edit back from the record.
- */
-export function assetBody(form: AssetFormValues, record?: AssetShowDTO): AssetBody {
-  const carried: AssetBody = record
-    ? { archived: record.archived, nfcId: record.nfcId, deprecation: ref(record.deprecation?.id ?? null) }
-    : {};
+/** Body for POST (no record) or PATCH (record). */
+function assetBody(form: AssetFormValues, record?: AssetShowDTO): AssetBody {
   return {
-    ...carried,
     name: form.name,
     description: form.description || null,
     status: form.status,
@@ -138,7 +127,7 @@ export function assetBody(form: AssetFormValues, record?: AssetShowDTO): AssetBo
     assignedTo: refs(form.assignedTo),
     customers: refs(form.customers),
     parts: refs(form.parts),
-    image: form.image[0] ? { id: form.image[0].id } : null,
+    image: ref(form.image[0]?.id),
     files: refs(form.files.map((f) => f.id)),
     customFields: form.customFields,
   };
@@ -160,6 +149,7 @@ export function AssetFormModal({
 }) {
   const { t } = useTranslation(["assets", "common"]);
   const save = useSave<AssetBody, AssetShowDTO>("assets");
+  const statusOptions = useAssetStatusOptions();
   // Mounted only while open, so the state starts from the record each time.
   const [form, setForm] = useState<AssetFormValues>(() =>
     record ? toAssetForm(record) : { ...emptyAssetForm, ...defaults },
@@ -272,7 +262,7 @@ export function AssetFormModal({
         label={t("fields.status")}
         required
         allowDeselect={false}
-        data={statusOptions(t)}
+        data={statusOptions}
         value={form.status}
         onChange={(v) => v && set("status", v as AssetStatus)}
       />

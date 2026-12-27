@@ -24,8 +24,6 @@ const en = {
     chosen: "Chosen position", of: "Map of {{name}}", zoomIn: "Zoom in", zoomOut: "Zoom out", empty: "No location has coordinates yet.",
   },
   floorPlans: { add: "Add floor plan", empty: "No floor plans.", area: "Area (m²)", areaValue: "{{area}} m²" },
-  priority: { NONE: "No priority", LOW: "Low", MEDIUM: "Medium", HIGH: "High" },
-  woStatus: { OPEN: "Open", IN_PROGRESS: "In progress", ON_HOLD: "On hold", COMPLETE: "Complete" },
 };
 
 const fr: typeof en = {
@@ -54,8 +52,6 @@ const fr: typeof en = {
     chosen: "Position choisie", of: "Carte de {{name}}", zoomIn: "Zoom avant", zoomOut: "Zoom arrière", empty: "Aucun emplacement n'a encore de coordonnées.",
   },
   floorPlans: { add: "Ajouter un plan d'étage", empty: "Aucun plan d'étage.", area: "Superficie (m²)", areaValue: "{{area}} m²" },
-  priority: { NONE: "Sans priorité", LOW: "Faible", MEDIUM: "Moyenne", HIGH: "Haute" },
-  woStatus: { OPEN: "Ouvert", IN_PROGRESS: "En cours", ON_HOLD: "En attente", COMPLETE: "Terminé" },
 };
 
 const es: typeof en = {
@@ -84,8 +80,6 @@ const es: typeof en = {
     chosen: "Posición elegida", of: "Mapa de {{name}}", zoomIn: "Acercar", zoomOut: "Alejar", empty: "Ninguna ubicación tiene coordenadas todavía.",
   },
   floorPlans: { add: "Agregar plano", empty: "No hay planos.", area: "Área (m²)", areaValue: "{{area}} m²" },
-  priority: { NONE: "Sin prioridad", LOW: "Baja", MEDIUM: "Media", HIGH: "Alta" },
-  woStatus: { OPEN: "Abierta", IN_PROGRESS: "En curso", ON_HOLD: "En pausa", COMPLETE: "Completada" },
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };
