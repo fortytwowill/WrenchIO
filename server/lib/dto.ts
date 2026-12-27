@@ -4,7 +4,7 @@
  */
 import { inArray } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { db, type asset, type file, type location, type ownUser, type team } from "../db/index.ts";
+import { db, file, ownUser, type asset, type location, type part, type team } from "../db/index.ts";
 import { enumName, FileType } from "./enums.ts";
 import { signedUrl } from "./storage.ts";
 
@@ -86,3 +86,36 @@ export const vendorMini = (v: { id: number; companyName: string | null } | null 
   v ? { id: v.id, companyName: v.companyName } : null;
 
 export const customerMini = (c: { id: number; name: string | null } | null | undefined) => named(c);
+
+export const partMini = (p: typeof part.$inferSelect) => ({
+  id: p.id,
+  name: p.name,
+  description: p.description,
+  cost: p.cost,
+  unit: p.unit,
+  nonStock: p.nonStock,
+});
+
+/** A category of any kind. */
+export const categoryShow = (row: Parameters<typeof auditFields>[0] & { name: string; description: string | null; isDemo: boolean }) => ({
+  ...auditFields(row),
+  name: row.name,
+  description: row.description,
+  demo: row.isDemo,
+});
+
+export async function userMinis(ids: (number | null | undefined)[]): Promise<Map<number, UserMini>> {
+  const users = await byIds(ownUser, ids);
+  const images = await byIds(file, [...users.values()].map((u) => u.imageId));
+  return new Map([...users].map(([id, u]) => [id, userMini(u, images.get(u.imageId ?? 0))!]));
+}
+
+export function groupBy<T, K>(rows: T[], key: (row: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const row of rows) {
+    const group = groups.get(key(row));
+    if (group) group.push(row);
+    else groups.set(key(row), [row]);
+  }
+  return groups;
+}

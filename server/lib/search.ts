@@ -3,6 +3,7 @@ import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "../db/index.ts";
 import { Priority, StatusStatus } from "./enums.ts";
+import { byIds } from "./dto.ts";
 import { badRequest } from "./errors.ts";
 import { page, type Page } from "./page.ts";
 
@@ -12,7 +13,6 @@ export interface FilterField {
   values?: unknown[];
   operation: string;
   enumName?: string | null;
-  joinType?: string | null;
   alternatives?: FilterField[] | null;
 }
 
@@ -23,7 +23,6 @@ const filterField: z.ZodType<FilterField> = z.lazy(() =>
     values: z.array(z.unknown()).max(1000).optional(),
     operation: z.string(),
     enumName: z.string().nullish(),
-    joinType: z.string().nullish(),
     alternatives: z.array(filterField).max(20).nullish(),
   }),
 );
@@ -170,4 +169,18 @@ export async function searchPage(
     db.select({ n: count() }).from(table).where(where),
   ]);
   return page(rows.map((r) => r.id as number), total!.n, criteria);
+}
+
+/** `searchPage` with the rows of the page, in its order, as `show` gives them. */
+export async function searchRows<T extends PgTable & { id: PgColumn }, R>(
+  table: T,
+  fields: SearchFields,
+  criteria: SearchCriteria,
+  scope: SQL | undefined,
+  show: (rows: T["$inferSelect"][]) => R[] | Promise<R[]>,
+): Promise<Page<R>> {
+  const found = await searchPage(table, fields, criteria, scope);
+  const rows = await byIds(table, found.content);
+  // A row deleted since the first query is left out.
+  return { ...found, content: await show(found.content.filter((id) => rows.has(id)).map((id) => rows.get(id)!)) };
 }

@@ -13,3 +13,10 @@ export const withoutQueryValues = (error: unknown): unknown =>
 export function reportError(error: unknown): void {
   if (config.SENTRY_DSN) Sentry.captureException(withoutQueryValues(error));
 }
+
+/** For a failure the caller does not see: written to the log and sent to Sentry. */
+export function logFailure(error: unknown, context?: string): void {
+  const safe = withoutQueryValues(error);
+  console.error(...(context ? [context, safe] : [safe]));
+  reportError(safe);
+}

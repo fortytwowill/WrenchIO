@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, bigint, timestamp, doublePrecision, boolean, type AnyPgColumn, type PgTableExtraConfigValue, varchar, smallint, text, unique, integer, uuid, date, primaryKey, pgSequence } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, bigint, timestamp, doublePrecision, boolean, type PgTableExtraConfigValue, varchar, smallint, text, unique, integer, uuid, date, primaryKey, pgSequence } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 import { user } from "./auth-schema.ts"
 
@@ -77,9 +77,7 @@ export const userAppStatsSeq = pgSequence("user_app_stats_seq", {  startWith: "1
 export const partTransactionSeq = pgSequence("part_transaction_seq", {  startWith: "1", increment: "1", minValue: "1", maxValue: "9223372036854775807", cache: "1", cycle: false })
 
 export const tMultiPartsPartAssociations = pgTable("t_multi_parts_part_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idMultiParts: bigint("id_multi_parts", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_part_multi_parts_multi_parts_id").using("btree", table.idMultiParts.asc().nullsLast().op("int8_ops")),
@@ -97,9 +95,7 @@ export const tMultiPartsPartAssociations = pgTable("t_multi_parts_part_associati
 ]);
 
 export const tTeamUserAssociations = pgTable("t_team_user_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idUser: bigint("id_user", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idTeam: bigint("id_team", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_user_team_team_id").using("btree", table.idTeam.asc().nullsLast().op("int8_ops")),
@@ -117,9 +113,7 @@ export const tTeamUserAssociations = pgTable("t_team_user_associations", {
 ]);
 
 export const tPartCustomerAssociations = pgTable("t_part_customer_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idCustomer: bigint("id_customer", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_customer_part_customer_id").using("btree", table.idCustomer.asc().nullsLast().op("int8_ops")),
@@ -137,9 +131,7 @@ export const tPartCustomerAssociations = pgTable("t_part_customer_associations",
 ]);
 
 export const tAssetTeamAssociations = pgTable("t_asset_team_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idTeam: bigint("id_team", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_asset_team_asset_id").using("btree", table.idAsset.asc().nullsLast().op("int8_ops")),
@@ -157,9 +149,7 @@ export const tAssetTeamAssociations = pgTable("t_asset_team_associations", {
 ]);
 
 export const tAssetFileAssociations = pgTable("t_asset_file_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idFile: bigint("id_file", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_file_asset_asset_id").using("btree", table.idAsset.asc().nullsLast().op("int8_ops")),
@@ -177,22 +167,15 @@ export const tAssetFileAssociations = pgTable("t_asset_file_associations", {
 ]);
 
 export const partQuantity = pgTable("part_quantity", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('part_quantity_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	quantity: doublePrecision().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	partId: bigint("part_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	purchaseOrderId: bigint("purchase_order_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -220,9 +203,7 @@ export const partQuantity = pgTable("part_quantity", {
 ]);
 
 export const tLocationCustomerAssociations = pgTable("t_location_customer_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idLocation: bigint("id_location", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idCustomer: bigint("id_customer", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_customer_location_location_id").using("btree", table.idLocation.asc().nullsLast().op("int8_ops")),
@@ -240,9 +221,7 @@ export const tLocationCustomerAssociations = pgTable("t_location_customer_associ
 ]);
 
 export const tLocationUserAssociations = pgTable("t_location_user_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idLocation: bigint("id_location", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idUser: bigint("id_user", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_user_location_location_id").using("btree", table.idLocation.asc().nullsLast().op("int8_ops")),
@@ -260,20 +239,15 @@ export const tLocationUserAssociations = pgTable("t_location_user_associations",
 ]);
 
 export const file = pgTable("file", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('file_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
 	type: smallint(),
 	path: text().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	taskId: bigint("task_id", { mode: "number" }),
 	hidden: boolean().notNull(),
 	thumbnailPath: varchar("thumbnail_path", { length: 255 }),
@@ -292,9 +266,7 @@ export const file = pgTable("file", {
 ]);
 
 export const tPartUserAssociations = pgTable("t_part_user_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idUser: bigint("id_user", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_part_user_part_id").using("btree", table.idPart.asc().nullsLast().op("int8_ops")),
@@ -312,9 +284,7 @@ export const tPartUserAssociations = pgTable("t_part_user_associations", {
 ]);
 
 export const tPartVendorAssociations = pgTable("t_part_vendor_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idVendor: bigint("id_vendor", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_part_vendor_part_id").using("btree", table.idPart.asc().nullsLast().op("int8_ops")),
@@ -332,9 +302,7 @@ export const tPartVendorAssociations = pgTable("t_part_vendor_associations", {
 ]);
 
 export const tMeterUserAssociations = pgTable("t_meter_user_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idMeter: bigint("id_meter", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idUser: bigint("id_user", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_meter_user_meter_id").using("btree", table.idMeter.asc().nullsLast().op("int8_ops")),
@@ -352,9 +320,7 @@ export const tMeterUserAssociations = pgTable("t_meter_user_associations", {
 ]);
 
 export const tLocationVendorAssociations = pgTable("t_location_vendor_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idLocation: bigint("id_location", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idVendor: bigint("id_vendor", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_vendor_location_location_id").using("btree", table.idLocation.asc().nullsLast().op("int8_ops")),
@@ -372,9 +338,7 @@ export const tLocationVendorAssociations = pgTable("t_location_vendor_associatio
 ]);
 
 export const tPartTeamAssociations = pgTable("t_part_team_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idTeam: bigint("id_team", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_part_team_part_id").using("btree", table.idPart.asc().nullsLast().op("int8_ops")),
@@ -392,12 +356,10 @@ export const tPartTeamAssociations = pgTable("t_part_team_associations", {
 ]);
 
 export const verificationToken = pgTable("verification_token", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "verification_token_id_seq", startWith: 67, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	createdAt: timestamp("created_at", { mode: 'date' }).$defaultFn(() => new Date()),
 	expiryDate: timestamp("expiry_date", { mode: 'date' }),
 	token: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 	payload: varchar(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -409,9 +371,7 @@ export const verificationToken = pgTable("verification_token", {
 ]);
 
 export const checklistTaskBases = pgTable("checklist_task_bases", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	checklistId: bigint("checklist_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	taskBasesId: bigint("task_bases_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -428,9 +388,7 @@ export const checklistTaskBases = pgTable("checklist_task_bases", {
 ]);
 
 export const tWorkOrderFileAssociations = pgTable("t_work_order_file_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idFile: bigint("id_file", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idWorkOrder: bigint("id_work_order", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_file_work_order_file_id").using("btree", table.idFile.asc().nullsLast().op("int8_ops")),
@@ -448,9 +406,7 @@ export const tWorkOrderFileAssociations = pgTable("t_work_order_file_association
 ]);
 
 export const tLocationFileAssociations = pgTable("t_location_file_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idLocation: bigint("id_location", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idFile: bigint("id_file", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_file_location_file_id").using("btree", table.idFile.asc().nullsLast().op("int8_ops")),
@@ -468,9 +424,7 @@ export const tLocationFileAssociations = pgTable("t_location_file_associations",
 ]);
 
 export const tRequestFileAssociations = pgTable("t_request_file_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idFile: bigint("id_file", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idRequest: bigint("id_request", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_file_request_file_id").using("btree", table.idFile.asc().nullsLast().op("int8_ops")),
@@ -488,9 +442,7 @@ export const tRequestFileAssociations = pgTable("t_request_file_associations", {
 ]);
 
 export const tAssetCustomerAssociations = pgTable("t_asset_customer_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idCustomer: bigint("id_customer", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_customer_asset_asset_id").using("btree", table.idAsset.asc().nullsLast().op("int8_ops")),
@@ -508,9 +460,7 @@ export const tAssetCustomerAssociations = pgTable("t_asset_customer_associations
 ]);
 
 export const tAssetUserAssociations = pgTable("t_asset_user_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idUser: bigint("id_user", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_asset_user_user_id").using("btree", table.idUser.asc().nullsLast().op("int8_ops")),
@@ -528,9 +478,7 @@ export const tAssetUserAssociations = pgTable("t_asset_user_associations", {
 ]);
 
 export const tLocationTeamAssociations = pgTable("t_location_team_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idLocation: bigint("id_location", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idTeam: bigint("id_team", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_location_team_location_id").using("btree", table.idLocation.asc().nullsLast().op("int8_ops")),
@@ -548,9 +496,7 @@ export const tLocationTeamAssociations = pgTable("t_location_team_associations",
 ]);
 
 export const tAssetPartAssociations = pgTable("t_asset_part_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_asset_part_asset_id").using("btree", table.idAsset.asc().nullsLast().op("int8_ops")),
@@ -568,9 +514,7 @@ export const tAssetPartAssociations = pgTable("t_asset_part_associations", {
 ]);
 
 export const tPartFileAssociations = pgTable("t_part_file_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idPart: bigint("id_part", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idFile: bigint("id_file", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_file_part_file_id").using("btree", table.idFile.asc().nullsLast().op("int8_ops")),
@@ -588,9 +532,7 @@ export const tPartFileAssociations = pgTable("t_part_file_associations", {
 ]);
 
 export const tAssetVendorAssociations = pgTable("t_asset_vendor_associations", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idVendor: bigint("id_vendor", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	idAsset: bigint("id_asset", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_vendor_asset_asset_id").using("btree", table.idAsset.asc().nullsLast().op("int8_ops")),
@@ -608,10 +550,8 @@ export const tAssetVendorAssociations = pgTable("t_asset_vendor_associations", {
 ]);
 
 export const pushNotificationToken = pgTable("push_notification_token", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "push_notification_token_id_seq", startWith: 11, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	token: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -622,7 +562,6 @@ export const pushNotificationToken = pgTable("push_notification_token", {
 ]);
 
 export const currency = pgTable("currency", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('currency_seq')`),
 	code: varchar({ length: 255 }),
 	name: varchar({ length: 255 }).notNull(),
@@ -632,9 +571,7 @@ export const currency = pgTable("currency", {
 ]);
 
 export const workflowSecondaryConditions = pgTable("workflow_secondary_conditions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workflowId: bigint("workflow_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	secondaryConditionsId: bigint("secondary_conditions_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -651,14 +588,12 @@ export const workflowSecondaryConditions = pgTable("workflow_secondary_condition
 ]);
 
 export const checklist = pgTable("checklist", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('checklist_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
 	category: varchar({ length: 255 }),
 	description: text(),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -669,17 +604,11 @@ export const checklist = pgTable("checklist", {
 ]);
 
 export const companySettings = pgTable("company_settings", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('company_settings_seq')`),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderRequestConfigurationId: bigint("work_order_request_configuration_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	generalPreferencesId: bigint("general_preferences_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderConfigurationId: bigint("work_order_configuration_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	uiConfigurationId: bigint("ui_configuration_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_company_settings_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -711,13 +640,10 @@ export const companySettings = pgTable("company_settings", {
 ]);
 
 export const company = pgTable("company", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('company_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	address: varchar({ length: 255 }),
 	city: varchar({ length: 255 }),
@@ -728,11 +654,8 @@ export const company = pgTable("company", {
 	state: varchar({ length: 255 }),
 	website: varchar({ length: 255 }),
 	zipCode: varchar("zip_code", { length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	logoId: bigint("logo_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	subscriptionId: bigint("subscription_id", { mode: "number" }),
 	demo: boolean().default(false),
 	firstWorkOrderCreated: boolean("first_work_order_created").default(false).notNull(),
@@ -760,16 +683,12 @@ export const company = pgTable("company", {
 ]);
 
 export const assetCategory = pgTable("asset_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('asset_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -782,20 +701,14 @@ export const assetCategory = pgTable("asset_category", {
 ]);
 
 export const assetDowntime = pgTable("asset_downtime", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('asset_downtime_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	duration: bigint({ mode: "number" }).notNull(),
 	startsOn: timestamp("starts_on", { mode: 'date' }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_asset_downtime_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -812,23 +725,17 @@ export const assetDowntime = pgTable("asset_downtime", {
 ]);
 
 export const additionalCost = pgTable("additional_cost", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('additional_cost_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	cost: doublePrecision().notNull(),
 	date: timestamp({ mode: 'date' }),
 	description: text(),
 	includeToTotalCost: boolean("include_to_total_cost").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -850,16 +757,12 @@ export const additionalCost = pgTable("additional_cost", {
 ]);
 
 export const costCategory = pgTable("cost_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('cost_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -872,14 +775,10 @@ export const costCategory = pgTable("cost_category", {
 ]);
 
 export const floorPlan = pgTable("floor_plan", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('floor_plan_seq')`),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	area: bigint({ mode: "number" }).notNull(),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -895,23 +794,17 @@ export const floorPlan = pgTable("floor_plan", {
 ]);
 
 export const deprecation = pgTable("deprecation", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('deprecation_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	currentValue: bigint("current_value", { mode: "number" }).notNull(),
 	purchaseDate: timestamp("purchase_date", { mode: 'date' }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	purchasePrice: bigint("purchase_price", { mode: "number" }).notNull(),
 	rate: integer().notNull(),
 	residualValue: varchar("residual_value", { length: 255 }),
 	usefullife: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_deprecation_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -923,13 +816,10 @@ export const deprecation = pgTable("deprecation", {
 ]);
 
 export const customer = pgTable("customer", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('customer_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	address: varchar({ length: 255 }),
 	email: varchar({ length: 255 }),
@@ -941,11 +831,8 @@ export const customer = pgTable("customer", {
 	billingName: varchar("billing_name", { length: 255 }),
 	customerType: varchar("customer_type", { length: 255 }),
 	description: text(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	rate: bigint({ mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	billingCurrencyId: bigint("billing_currency_id", { mode: "number" }),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -963,9 +850,7 @@ export const customer = pgTable("customer", {
 ]);
 
 export const partPreventiveMaintenances = pgTable("part_preventive_maintenances", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	partId: bigint("part_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenancesId: bigint("preventive_maintenances_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -981,13 +866,10 @@ export const partPreventiveMaintenances = pgTable("part_preventive_maintenances"
 ]);
 
 export const purchaseOrder = pgTable("purchase_order", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('purchase_order_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	additionalInfoDate: timestamp("additional_info_date", { mode: 'date' }),
 	additionalInfoNotes: varchar("additional_info_notes", { length: 255 }),
@@ -1006,11 +888,8 @@ export const purchaseOrder = pgTable("purchase_order", {
 	shippingState: varchar("shipping_state", { length: 255 }),
 	shippingZipCode: varchar("shipping_zip_code", { length: 255 }),
 	status: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	vendorId: bigint("vendor_id", { mode: "number" }),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -1033,20 +912,15 @@ export const purchaseOrder = pgTable("purchase_order", {
 ]);
 
 export const notification = pgTable("notification", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('notification_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	message: varchar({ length: 255 }).notNull(),
 	notificationType: smallint("notification_type"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	resourceId: bigint("resource_id", { mode: "number" }),
 	seen: boolean().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1057,9 +931,7 @@ export const notification = pgTable("notification", {
 ]);
 
 export const requestCustomers = pgTable("request_customers", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestId: bigint("request_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customersId: bigint("customers_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1075,16 +947,12 @@ export const requestCustomers = pgTable("request_customers", {
 ]);
 
 export const multiParts = pgTable("multi_parts", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('multi_parts_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_multi_parts_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1096,9 +964,7 @@ export const multiParts = pgTable("multi_parts", {
 ]);
 
 export const preventiveMaintenanceFiles = pgTable("preventive_maintenance_files", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	filesId: bigint("files_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1114,9 +980,7 @@ export const preventiveMaintenanceFiles = pgTable("preventive_maintenance_files"
 ]);
 
 export const preventiveMaintenanceAssignedTo = pgTable("preventive_maintenance_assigned_to", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1132,13 +996,10 @@ export const preventiveMaintenanceAssignedTo = pgTable("preventive_maintenance_a
 ]);
 
 export const preventiveMaintenance = pgTable("preventive_maintenance", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('preventive_maintenance_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	description: text(),
 	dueDate: timestamp("due_date", { mode: 'date' }),
@@ -1147,21 +1008,13 @@ export const preventiveMaintenance = pgTable("preventive_maintenance", {
 	requiredSignature: boolean("required_signature").notNull(),
 	title: varchar({ length: 255 }).notNull(),
 	name: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	scheduleId: bigint("schedule_id", { mode: "number" }),
 	estimatedStartDate: timestamp("estimated_start_date", { mode: 'date' }),
 	customId: varchar("custom_id", { length: 255 }),
@@ -1211,9 +1064,7 @@ export const preventiveMaintenance = pgTable("preventive_maintenance", {
 ]);
 
 export const ownUserWorkOrders = pgTable("own_user_work_orders", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	ownUserId: bigint("own_user_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrdersId: bigint("work_orders_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1229,9 +1080,7 @@ export const ownUserWorkOrders = pgTable("own_user_work_orders", {
 ]);
 
 export const ownUserPreventiveMaintenances = pgTable("own_user_preventive_maintenances", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	ownUserId: bigint("own_user_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenancesId: bigint("preventive_maintenances_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1247,9 +1096,7 @@ export const ownUserPreventiveMaintenances = pgTable("own_user_preventive_mainte
 ]);
 
 export const requestFiles = pgTable("request_files", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestId: bigint("request_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	filesId: bigint("files_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1265,9 +1112,7 @@ export const requestFiles = pgTable("request_files", {
 ]);
 
 export const preventiveMaintenanceCustomers = pgTable("preventive_maintenance_customers", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customersId: bigint("customers_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1283,26 +1128,18 @@ export const preventiveMaintenanceCustomers = pgTable("preventive_maintenance_cu
 ]);
 
 export const meter = pgTable("meter", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('meter_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
 	unit: varchar({ length: 255 }),
 	updateFrequency: integer("update_frequency").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	meterCategoryId: bigint("meter_category_id", { mode: "number" }),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -1335,20 +1172,14 @@ export const meter = pgTable("meter", {
 ]);
 
 export const relation = pgTable("relation", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('relation_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	relationType: smallint("relation_type").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	childId: bigint("child_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentId: bigint("parent_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_relation_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1370,16 +1201,12 @@ export const relation = pgTable("relation", {
 ]);
 
 export const reading = pgTable("reading", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('reading_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	value: doublePrecision().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	meterId: bigint("meter_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1390,23 +1217,17 @@ export const reading = pgTable("reading", {
 ]);
 
 export const location = pgTable("location", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('location_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	address: varchar({ length: 255 }),
 	latitude: doublePrecision(),
 	longitude: doublePrecision(),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentLocationId: bigint("parent_location_id", { mode: "number" }),
 	customId: varchar("custom_id", { length: 255 }),
 	isDemo: boolean("is_demo").notNull(),
@@ -1431,13 +1252,10 @@ export const location = pgTable("location", {
 ]);
 
 export const request = pgTable("request", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('request_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	description: text(),
 	dueDate: timestamp("due_date", { mode: 'date' }),
@@ -1446,29 +1264,19 @@ export const request = pgTable("request", {
 	requiredSignature: boolean("required_signature").notNull(),
 	title: varchar({ length: 255 }).notNull(),
 	cancelled: boolean().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
 	cancellationReason: text("cancellation_reason"),
 	estimatedStartDate: timestamp("estimated_start_date", { mode: 'date' }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	audioDescriptionId: bigint("audio_description_id", { mode: "number" }),
 	customId: varchar("custom_id", { length: 255 }),
 	isDemo: boolean("is_demo").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestPortalId: bigint("request_portal_id", { mode: "number" }),
 	contact: varchar(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -1526,18 +1334,14 @@ export const request = pgTable("request", {
 ]);
 
 export const part = pgTable("part", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('part_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	additionalInfos: text("additional_infos"),
 	area: varchar({ length: 255 }),
 	barcode: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
 	cost: doublePrecision().notNull(),
 	description: text(),
@@ -1545,13 +1349,10 @@ export const part = pgTable("part", {
 	name: varchar({ length: 255 }).notNull(),
 	nonStock: boolean("non_stock").notNull(),
 	quantity: doublePrecision().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
 	unit: varchar(),
 	isDemo: boolean("is_demo").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	version: bigint({ mode: "number" }).default(0).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_part_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1574,16 +1375,12 @@ export const part = pgTable("part", {
 ]);
 
 export const userInvitation = pgTable("user_invitation", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('user_invitation_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	email: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	tokenHash: varchar("token_hash", { length: 64 }),
 	expiresAt: timestamp("expires_at", { mode: 'date' }),
@@ -1598,9 +1395,7 @@ export const userInvitation = pgTable("user_invitation", {
 ]);
 
 export const workOrderAssignedTo = pgTable("work_order_assigned_to", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -1616,16 +1411,12 @@ export const workOrderAssignedTo = pgTable("work_order_assigned_to", {
 ]);
 
 export const workOrderCategory = pgTable("work_order_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -1638,13 +1429,10 @@ export const workOrderCategory = pgTable("work_order_category", {
 ]);
 
 export const workOrder = pgTable("work_order", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	description: text(),
 	dueDate: timestamp("due_date", { mode: 'date' }),
@@ -1656,34 +1444,22 @@ export const workOrder = pgTable("work_order", {
 	completedOn: timestamp("completed_on", { mode: 'date' }),
 	feedback: text(),
 	status: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	completedById: bigint("completed_by_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentPreventiveMaintenanceId: bigint("parent_preventive_maintenance_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentRequestId: bigint("parent_request_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	signatureId: bigint("signature_id", { mode: "number" }),
 	firstTimeToReact: timestamp("first_time_to_react", { mode: 'date' }),
 	estimatedStartDate: timestamp("estimated_start_date", { mode: 'date' }),
 	customId: varchar("custom_id", { length: 255 }),
 	signature: text(),
 	isDemo: boolean("is_demo").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	timerStatusRevision: bigint("timer_status_revision", { mode: "number" }).default(0).notNull(),
 	/** The due date the overdue webhook was last sent for. */
 	overdueNotifiedFor: timestamp("overdue_notified_for", { mode: 'date' }),
@@ -1748,13 +1524,10 @@ export const workOrder = pgTable("work_order", {
 ]);
 
 export const vendor = pgTable("vendor", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('vendor_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	address: varchar({ length: 255 }),
 	email: varchar({ length: 255 }),
@@ -1763,10 +1536,8 @@ export const vendor = pgTable("vendor", {
 	website: varchar({ length: 255 }),
 	companyName: varchar("company_name", { length: 255 }).notNull(),
 	description: text(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	rate: bigint({ mode: "number" }).notNull(),
 	vendorType: varchar("vendor_type", { length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	isDemo: boolean("is_demo").notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -1779,23 +1550,16 @@ export const vendor = pgTable("vendor", {
 ]);
 
 export const taskBase = pgTable("task_base", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('task_base_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	label: varchar({ length: 255 }).notNull(),
 	taskType: smallint("task_type"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	meterId: bigint("meter_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_task_base_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1822,7 +1586,6 @@ export const taskBase = pgTable("task_base", {
 ]);
 
 export const userSettings = pgTable("user_settings", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('user_settings_seq')`),
 	emailNotified: boolean("email_notified").notNull(),
 	emailUpdatesForPurchaseOrders: boolean("email_updates_for_purchase_orders").notNull(),
@@ -1832,18 +1595,13 @@ export const userSettings = pgTable("user_settings", {
 });
 
 export const taskOption = pgTable("task_option", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('task_option_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	label: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	taskBaseId: bigint("task_base_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_task_option_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1860,25 +1618,17 @@ export const taskOption = pgTable("task_option", {
 ]);
 
 export const task = pgTable("task", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('task_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	notes: varchar({ length: 255 }),
 	value: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	taskBaseId: bigint("task_base_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	version: bigint({ mode: "number" }).default(0).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_task_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -1905,7 +1655,6 @@ export const task = pgTable("task", {
 ]);
 
 export const subscriptionPlan = pgTable("subscription_plan", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('subscription_plan_seq')`),
 	code: varchar({ length: 255 }),
 	monthlyCostPerUser: doublePrecision("monthly_cost_per_user").notNull(),
@@ -1916,19 +1665,15 @@ export const subscriptionPlan = pgTable("subscription_plan", {
 });
 
 export const schedule = pgTable("schedule", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('schedule_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	disabled: boolean().notNull(),
 	endsOn: timestamp("ends_on", { mode: 'date' }),
 	frequency: integer().notNull(),
 	startsOn: timestamp("starts_on", { mode: 'date' }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }),
 	dueDateDelay: integer("due_date_delay"),
 	recurrenceType: varchar("recurrence_type", { length: 255 }).notNull(),
@@ -1943,7 +1688,6 @@ export const schedule = pgTable("schedule", {
 ]);
 
 export const roleCreatePermissions = pgTable("role_create_permissions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	createPermissions: smallint("create_permissions"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -1955,16 +1699,12 @@ export const roleCreatePermissions = pgTable("role_create_permissions", {
 ]);
 
 export const timeCategory = pgTable("time_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('time_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -1977,20 +1717,16 @@ export const timeCategory = pgTable("time_category", {
 ]);
 
 export const subscription = pgTable("subscription", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('subscription_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	activated: boolean().notNull(),
 	endsOn: timestamp("ends_on", { mode: 'date' }),
 	monthly: boolean().notNull(),
 	startsOn: timestamp("starts_on", { mode: 'date' }),
 	usersCount: integer("users_count").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	subscriptionPlanId: bigint("subscription_plan_id", { mode: "number" }).notNull(),
 	downgradeNeeded: boolean("downgrade_needed").notNull(),
 	upgradeNeeded: boolean("upgrade_needed").notNull(),
@@ -2006,7 +1742,6 @@ export const subscription = pgTable("subscription", {
 ]);
 
 export const role = pgTable("role", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('role_seq')`),
 	code: smallint(),
 	description: text(),
@@ -2014,7 +1749,6 @@ export const role = pgTable("role", {
 	name: varchar({ length: 255 }).notNull(),
 	paid: boolean().notNull(),
 	roleType: smallint("role_type").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2025,7 +1759,6 @@ export const role = pgTable("role", {
 ]);
 
 export const roleEditOtherPermissions = pgTable("role_edit_other_permissions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	editOtherPermissions: smallint("edit_other_permissions"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2037,7 +1770,6 @@ export const roleEditOtherPermissions = pgTable("role_edit_other_permissions", {
 ]);
 
 export const roleViewPermissions = pgTable("role_view_permissions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	viewPermissions: smallint("view_permissions"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2049,7 +1781,6 @@ export const roleViewPermissions = pgTable("role_view_permissions", {
 ]);
 
 export const roleDeleteOtherPermissions = pgTable("role_delete_other_permissions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	deleteOtherPermissions: smallint("delete_other_permissions"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2061,7 +1792,6 @@ export const roleDeleteOtherPermissions = pgTable("role_delete_other_permissions
 ]);
 
 export const subscriptionPlanFeatures = pgTable("subscription_plan_features", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	subscriptionPlanId: bigint("subscription_plan_id", { mode: "number" }).notNull(),
 	features: smallint(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2073,9 +1803,7 @@ export const subscriptionPlanFeatures = pgTable("subscription_plan_features", {
 ]);
 
 export const workOrderMeterTriggerCustomers = pgTable("work_order_meter_trigger_customers", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderMeterTriggerId: bigint("work_order_meter_trigger_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customersId: bigint("customers_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2091,13 +1819,10 @@ export const workOrderMeterTriggerCustomers = pgTable("work_order_meter_trigger_
 ]);
 
 export const workOrderMeterTrigger = pgTable("work_order_meter_trigger", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_meter_trigger_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	description: text(),
 	dueDate: timestamp("due_date", { mode: 'date' }),
@@ -2110,21 +1835,13 @@ export const workOrderMeterTrigger = pgTable("work_order_meter_trigger", {
 	triggerCondition: smallint("trigger_condition").notNull(),
 	value: integer().notNull(),
 	waitBefore: integer("wait_before").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	meterId: bigint("meter_id", { mode: "number" }).notNull(),
 	estimatedStartDate: timestamp("estimated_start_date", { mode: 'date' }),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2172,17 +1889,13 @@ export const workOrderMeterTrigger = pgTable("work_order_meter_trigger", {
 ]);
 
 export const team = pgTable("team", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('team_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	description: text(),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_team_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -2194,9 +1907,7 @@ export const team = pgTable("team", {
 ]);
 
 export const workOrderConfiguration = pgTable("work_order_configuration", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_configuration_seq')`),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2207,9 +1918,7 @@ export const workOrderConfiguration = pgTable("work_order_configuration", {
 ]);
 
 export const workOrderMeterTriggerAssignedTo = pgTable("work_order_meter_trigger_assigned_to", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderMeterTriggerId: bigint("work_order_meter_trigger_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2225,9 +1934,7 @@ export const workOrderMeterTriggerAssignedTo = pgTable("work_order_meter_trigger
 ]);
 
 export const workOrderMeterTriggerFiles = pgTable("work_order_meter_trigger_files", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderMeterTriggerId: bigint("work_order_meter_trigger_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	filesId: bigint("files_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2243,9 +1950,7 @@ export const workOrderMeterTriggerFiles = pgTable("work_order_meter_trigger_file
 ]);
 
 export const workOrderRequestConfiguration = pgTable("work_order_request_configuration", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_request_configuration_seq')`),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2256,7 +1961,6 @@ export const workOrderRequestConfiguration = pgTable("work_order_request_configu
 ]);
 
 export const roleViewOtherPermissions = pgTable("role_view_other_permissions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
 	viewOtherPermissions: smallint("view_other_permissions"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2268,9 +1972,7 @@ export const roleViewOtherPermissions = pgTable("role_view_other_permissions", {
 ]);
 
 export const workOrderCustomers = pgTable("work_order_customers", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customersId: bigint("customers_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2286,9 +1988,7 @@ export const workOrderCustomers = pgTable("work_order_customers", {
 ]);
 
 export const workOrderFiles = pgTable("work_order_files", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	filesId: bigint("files_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2304,9 +2004,7 @@ export const workOrderFiles = pgTable("work_order_files", {
 ]);
 
 export const requestAssignedTo = pgTable("request_assigned_to", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestId: bigint("request_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2322,19 +2020,14 @@ export const requestAssignedTo = pgTable("request_assigned_to", {
 ]);
 
 export const workOrderHistory = pgTable("work_order_history", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('work_order_history_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	// Null once the author's account is deleted: the history stays.
 	userId: bigint("user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2350,11 +2043,8 @@ export const workOrderHistory = pgTable("work_order_history", {
 ]);
 
 export const superAccountRelation = pgTable("super_account_relation", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('super_account_relation_seq')`),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	superUserId: bigint("super_user_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	childUserId: bigint("child_user_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2370,16 +2060,12 @@ export const superAccountRelation = pgTable("super_account_relation", {
 ]);
 
 export const purchaseOrderCategory = pgTable("purchase_order_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('purchase_order_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -2392,13 +2078,10 @@ export const purchaseOrderCategory = pgTable("purchase_order_category", {
 ]);
 
 export const asset = pgTable("asset", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('asset_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	acquisitionCost: doublePrecision("acquisition_cost"),
 	additionalInfos: text("additional_infos"),
@@ -2412,19 +2095,12 @@ export const asset = pgTable("asset", {
 	serialNumber: varchar("serial_number", { length: 255 }),
 	status: smallint(),
 	warrantyExpirationDate: timestamp("warranty_expiration_date", { mode: 'date' }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	deprecationId: bigint("deprecation_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentAssetId: bigint("parent_asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
 	nfcId: varchar("nfc_id", { length: 255 }),
 	power: varchar(),
@@ -2475,20 +2151,16 @@ export const asset = pgTable("asset", {
 
 export const revinfo = pgTable("revinfo", {
 	rev: integer().primaryKey().generatedByDefaultAsIdentity({ name: "revinfo_revision_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: 2147483647, cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	revtstmp: bigint({ mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }),
 });
 
 export const uiConfiguration = pgTable("ui_configuration", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "ui_configuration_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	requests: boolean().default(true).notNull(),
 	locations: boolean().default(true).notNull(),
 	meters: boolean().default(true).notNull(),
 	vendorsAndCustomers: boolean("vendors_and_customers").default(true).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2499,17 +2171,13 @@ export const uiConfiguration = pgTable("ui_configuration", {
 ]);
 
 export const subscriptionChangeRequest = pgTable("subscription_change_request", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('subscription_change_request_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	code: varchar({ length: 255 }).notNull(),
 	monthly: boolean().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	usersCount: integer("users_count").default(3).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2522,16 +2190,12 @@ export const subscriptionChangeRequest = pgTable("subscription_change_request", 
 ]);
 
 export const partCategory = pgTable("part_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('part_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -2544,16 +2208,12 @@ export const partCategory = pgTable("part_category", {
 ]);
 
 export const meterCategory = pgTable("meter_category", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('meter_category_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	name: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
 	description: text(),
 	isDemo: boolean("is_demo").notNull(),
@@ -2566,19 +2226,12 @@ export const meterCategory = pgTable("meter_category", {
 ]);
 
 export const customSequence = pgTable("custom_sequence", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "custom_sequence_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderSequence: bigint("work_order_sequence", { mode: "number" }).default(1).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetSequence: bigint("asset_sequence", { mode: "number" }).default(1).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceSequence: bigint("preventive_maintenance_sequence", { mode: "number" }).default(1).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationSequence: bigint("location_sequence", { mode: "number" }).default(1).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestSequence: bigint("request_sequence", { mode: "number" }).default(1).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_custom_sequence_company_id").using("btree", table.companyId.asc().nullsLast().op("int8_ops")),
@@ -2590,20 +2243,14 @@ export const customSequence = pgTable("custom_sequence", {
 ]);
 
 export const partTransaction = pgTable("part_transaction", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('part_transaction_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	quantity: doublePrecision().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	partId: bigint("part_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
 	description: text(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2626,7 +2273,6 @@ export const partTransaction = pgTable("part_transaction", {
 ]);
 
 export const scheduleDaysOfWeek = pgTable("schedule_days_of_week", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	scheduleId: bigint("schedule_id", { mode: "number" }).notNull(),
 	daysOfWeek: integer("days_of_week"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -2639,13 +2285,10 @@ export const scheduleDaysOfWeek = pgTable("schedule_days_of_week", {
 
 export const ownUser = pgTable("own_user", {
 	authUserId: text("auth_user_id").unique().references(() => user.id, { onDelete: "set null" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('own_user_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	email: varchar({ length: 255 }).notNull(),
 	enabled: boolean().notNull(),
@@ -2654,18 +2297,12 @@ export const ownUser = pgTable("own_user", {
 	lastName: varchar("last_name", { length: 255 }).notNull(),
 	ownsCompany: boolean("owns_company").notNull(),
 	phone: varchar({ length: 255 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	rate: bigint({ mode: "number" }).notNull(),
 	username: varchar({ length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	roleId: bigint("role_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userSettingsId: bigint("user_settings_id", { mode: "number" }),
 	enabledInSubscription: boolean("enabled_in_subscription").notNull(),
 	lastLogin: timestamp("last_login", { mode: 'date' }),
@@ -2681,9 +2318,7 @@ export const ownUser = pgTable("own_user", {
 	fbclid: varchar({ length: 255 }),
 	referrer: text(),
 	paddleUserId: varchar("paddle_user_id"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	appStatsId: bigint("app_stats_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	shiftConfigurationId: bigint("shift_configuration_id", { mode: "number" }),
 	sessionInvalidatedAt: timestamp("session_invalidated_at", { mode: 'date' }),
 	language: integer(),
@@ -2729,26 +2364,18 @@ export const ownUser = pgTable("own_user", {
 ]);
 
 export const workflowCondition = pgTable("workflow_condition", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('workflow_condition_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	createdTimeEnd: integer("created_time_end"),
 	createdTimeStart: integer("created_time_start"),
 	priority: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }),
 	label: varchar({ length: 255 }),
 	numberValue: integer("number_value"),
@@ -2760,13 +2387,9 @@ export const workflowCondition = pgTable("workflow_condition", {
 	value: varchar({ length: 255 }),
 	workOrderCondition: smallint("work_order_condition"),
 	workOrderStatus: smallint("work_order_status"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	partId: bigint("part_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	purchaseOrderCategoryId: bigint("purchase_order_category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	vendorId: bigint("vendor_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderCategoryId: bigint("work_order_category_id", { mode: "number" }),
 	endDate: timestamp("end_date", { mode: 'date' }),
 	startDate: timestamp("start_date", { mode: 'date' }),
@@ -2820,26 +2443,17 @@ export const workflowCondition = pgTable("workflow_condition", {
 ]);
 
 export const workflowAction = pgTable("workflow_action", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('workflow_action_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	priority: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	checklistId: bigint("checklist_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }),
 	assetStatus: smallint("asset_status"),
 	partAction: smallint("part_action"),
@@ -2847,11 +2461,8 @@ export const workflowAction = pgTable("workflow_action", {
 	requestAction: smallint("request_action"),
 	taskAction: smallint("task_action"),
 	workOrderAction: smallint("work_order_action"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	purchaseOrderCategoryId: bigint("purchase_order_category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	vendorId: bigint("vendor_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderCategoryId: bigint("work_order_category_id", { mode: "number" }),
 	numberValue: integer("number_value"),
 	value: varchar({ length: 255 }),
@@ -2905,18 +2516,13 @@ export const workflowAction = pgTable("workflow_action", {
 ]);
 
 export const workflow = pgTable("workflow", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('workflow_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	mainCondition: smallint("main_condition").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	actionId: bigint("action_id", { mode: "number" }).notNull(),
 	title: varchar({ length: 255 }).notNull(),
 	enabled: boolean().notNull(),
@@ -2935,13 +2541,10 @@ export const workflow = pgTable("workflow", {
 ]);
 
 export const fieldConfiguration = pgTable("field_configuration", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('field_configuration_seq')`),
 	fieldName: varchar("field_name", { length: 255 }).notNull(),
 	fieldType: smallint("field_type"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderConfigurationId: bigint("work_order_configuration_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderRequestConfigurationId: bigint("work_order_request_configuration_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -2957,7 +2560,6 @@ export const fieldConfiguration = pgTable("field_configuration", {
 ]);
 
 export const generalPreferences = pgTable("general_preferences", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('general_preferences_seq')`),
 	askFeedBackOnwoclosed: boolean("ask_feed_back_onwoclosed").notNull(),
 	autoAssignRequests: boolean("auto_assign_requests").notNull(),
@@ -2969,9 +2571,7 @@ export const generalPreferences = pgTable("general_preferences", {
 	language: smallint(),
 	timeZone: varchar("time_zone", { length: 255 }).notNull(),
 	woUpdateForRequesters: boolean("wo_update_for_requesters").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	currencyId: bigint("currency_id", { mode: "number" }),
 	simplifiedWorkOrder: boolean("simplified_work_order").default(false).notNull(),
 	daysBeforePrevMaintNotification: integer("days_before_prev_maint_notification").default(1).notNull(),
@@ -2992,32 +2592,22 @@ export const generalPreferences = pgTable("general_preferences", {
 ]);
 
 export const labor = pgTable("labor", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('labor_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	duration: bigint({ mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	hourlyRate: bigint("hourly_rate", { mode: "number" }).notNull(),
 	includeToTotalTime: boolean("include_to_total_time").notNull(),
 	logged: boolean().notNull(),
 	startedAt: timestamp("started_at", { mode: 'date' }),
 	status: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assignedToId: bigint("assigned_to_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	timeCategoryId: bigint("time_category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 	isDemo: boolean("is_demo").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	version: bigint({ mode: "number" }).default(0).notNull(),
 	timerRunId: uuid("timer_run_id"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3045,18 +2635,14 @@ export const labor = pgTable("labor", {
 ]);
 
 export const requestPortal = pgTable("request_portal", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "request_portal_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	title: varchar({ length: 255 }).notNull(),
 	welcomeMessage: text("welcome_message"),
 	uuid: varchar({ length: 255 }).notNull(),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -3067,23 +2653,16 @@ export const requestPortal = pgTable("request_portal", {
 ]);
 
 export const requestPortalField = pgTable("request_portal_field", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "request_portal_field_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	type: varchar({ length: 50 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
 	required: boolean().default(false).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestPortalId: bigint("request_portal_id", { mode: "number" }).notNull(),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -3109,21 +2688,15 @@ export const requestPortalField = pgTable("request_portal_field", {
 ]);
 
 export const comment = pgTable("comment", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "comment_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	// Null once the author's account is deleted: the comment stays.
 	userId: bigint("user_id", { mode: "number" }),
 	content: text().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	sourceOperationId: uuid("source_operation_id"),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3146,7 +2719,6 @@ export const comment = pgTable("comment", {
 ]);
 
 export const webhookEndpointAssetStatuses = pgTable("webhook_endpoint_asset_statuses", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	webhookEndpointId: bigint("webhook_endpoint_id", { mode: "number" }).notNull(),
 	assetStatuses: varchar("asset_statuses", { length: 255 }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3158,7 +2730,6 @@ export const webhookEndpointAssetStatuses = pgTable("webhook_endpoint_asset_stat
 ]);
 
 export const webhookEndpointWorkOrderStatuses = pgTable("webhook_endpoint_work_order_statuses", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	webhookEndpointId: bigint("webhook_endpoint_id", { mode: "number" }).notNull(),
 	workOrderStatuses: varchar("work_order_statuses", { length: 255 }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3170,9 +2741,7 @@ export const webhookEndpointWorkOrderStatuses = pgTable("webhook_endpoint_work_o
 ]);
 
 export const webhookEndpointWorkOrderCategories = pgTable("webhook_endpoint_work_order_categories", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	webhookEndpointId: bigint("webhook_endpoint_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderCategoriesId: bigint("work_order_categories_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -3188,7 +2757,6 @@ export const webhookEndpointWorkOrderCategories = pgTable("webhook_endpoint_work
 ]);
 
 export const webhookEndpointWoFields = pgTable("webhook_endpoint_wo_fields", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	webhookEndpointId: bigint("webhook_endpoint_id", { mode: "number" }).notNull(),
 	woFields: varchar("wo_fields", { length: 255 }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3200,7 +2768,6 @@ export const webhookEndpointWoFields = pgTable("webhook_endpoint_wo_fields", {
 ]);
 
 export const webhookEndpointPartFields = pgTable("webhook_endpoint_part_fields", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	webhookEndpointId: bigint("webhook_endpoint_id", { mode: "number" }).notNull(),
 	partFields: varchar("part_fields", { length: 255 }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3212,7 +2779,6 @@ export const webhookEndpointPartFields = pgTable("webhook_endpoint_part_fields",
 ]);
 
 export const webhookEndpoint = pgTable("webhook_endpoint", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "webhook_endpoint_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	url: varchar({ length: 255 }).notNull(),
 	secret: varchar({ length: 255 }).notNull(),
@@ -3220,13 +2786,10 @@ export const webhookEndpoint = pgTable("webhook_endpoint", {
 	serialize: boolean().default(false),
 	event: varchar({ length: 255 }).notNull(),
 	lastTriggeredAt: timestamp("last_triggered_at", { mode: 'date' }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	approved: boolean(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3238,18 +2801,14 @@ export const webhookEndpoint = pgTable("webhook_endpoint", {
 ]);
 
 export const customField = pgTable("custom_field", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "company_custom_field_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	label: varchar({ length: 255 }).notNull(),
 	fieldType: varchar("field_type", { length: 50 }).notNull(),
 	entityType: varchar("entity_type", { length: 50 }).notNull(),
 	required: boolean().default(false).notNull(),
 	copyOnRepeat: boolean("copy_on_repeat").default(false).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companySettingsId: bigint("company_settings_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	createdAt: timestamp("created_at", { mode: 'date' }).$defaultFn(() => new Date()).defaultNow().notNull(),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).$defaultFn(() => new Date()).$onUpdate(() => new Date()).defaultNow().notNull(),
@@ -3266,7 +2825,6 @@ export const customField = pgTable("custom_field", {
 ]);
 
 export const companyCustomFieldOptions = pgTable("company_custom_field_options", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	fieldId: bigint("field_id", { mode: "number" }).notNull(),
 	optionValue: varchar("option_value", { length: 255 }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3279,48 +2837,31 @@ export const companyCustomFieldOptions = pgTable("company_custom_field_options",
 ]);
 
 export const shiftConfiguration = pgTable("shift_configuration", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "shift_configuration_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	enabled: boolean().notNull(),
 });
 
 export const customFieldValue = pgTable("custom_field_value", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "custom_field_value_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customFieldId: bigint("custom_field_id", { mode: "number" }).notNull(),
 	value: text(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	customerId: bigint("customer_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	vendorId: bigint("vendor_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	partId: bigint("part_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	meterId: bigint("meter_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	createdAt: timestamp("created_at", { mode: 'date' }).$defaultFn(() => new Date()).defaultNow().notNull(),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).$defaultFn(() => new Date()).$onUpdate(() => new Date()).defaultNow().notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	requestId: bigint("request_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderMeterTriggerId: bigint("work_order_meter_trigger_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_custom_field_value_asset").using("btree", table.assetId.asc().nullsLast().op("int8_ops")),
@@ -3391,7 +2932,6 @@ export const customFieldValue = pgTable("custom_field_value", {
 ]);
 
 export const keygenRequestTracker = pgTable("keygen_request_tracker", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "keygen_request_tracker_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	requestDate: date("request_date").notNull(),
 	requestCount: integer("request_count").notNull(),
@@ -3400,7 +2940,6 @@ export const keygenRequestTracker = pgTable("keygen_request_tracker", {
 ]);
 
 export const shiftConfigurationDays = pgTable("shift_configuration_days", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	shiftConfigurationId: bigint("shift_configuration_id", { mode: "number" }).notNull(),
 	dayOfWeek: varchar("day_of_week", { length: 20 }).notNull(),
 	availabilityMinutes: integer("availability_minutes").notNull(),
@@ -3414,7 +2953,6 @@ export const shiftConfigurationDays = pgTable("shift_configuration_days", {
 ]);
 
 export const shiftConfigurationExceptions = pgTable("shift_configuration_exceptions", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	shiftConfigurationId: bigint("shift_configuration_id", { mode: "number" }).notNull(),
 	exceptionDate: date("exception_date").notNull(),
 	availabilityMinutes: integer("availability_minutes").notNull(),
@@ -3428,13 +2966,10 @@ export const shiftConfigurationExceptions = pgTable("shift_configuration_excepti
 ]);
 
 export const userAppStats = pgTable("user_app_stats", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('user_app_stats_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	completedWorkOrders: integer("completed_work_orders").default(0).notNull(),
 	appSessions: integer("app_sessions").default(0).notNull(),
@@ -3446,10 +2981,8 @@ export const userAppStats = pgTable("user_app_stats", {
 });
 
 export const refreshToken = pgTable("refresh_token", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "refresh_token_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	tokenHash: varchar("token_hash", { length: 255 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 	expiresAt: timestamp("expires_at", { mode: 'date' }),
 	createdAt: timestamp("created_at", { mode: 'date' }).$defaultFn(() => new Date()),
@@ -3465,20 +2998,15 @@ export const refreshToken = pgTable("refresh_token", {
 ]);
 
 export const apiKey = pgTable("api_key", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "api_key_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
 	label: varchar({ length: 255 }).notNull(),
 	code: varchar({ length: 500 }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
 	lastUsed: timestamp("last_used", { mode: 'date' }),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
 	updatedAt: timestamp("updated_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()).$onUpdate(() => new Date()),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	createdBy: bigint("created_by", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	expiresAt: timestamp("expires_at", { mode: 'date' }),
 	revokedAt: timestamp("revoked_at", { mode: 'date' }),
@@ -3496,9 +3024,7 @@ export const apiKey = pgTable("api_key", {
 ]);
 
 export const commentFiles = pgTable("comment_files", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	commentId: bigint("comment_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	filesId: bigint("files_id", { mode: "number" }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
@@ -3515,24 +3041,18 @@ export const commentFiles = pgTable("comment_files", {
 ]);
 
 export const mobileOfflineDevice = pgTable("mobile_offline_device", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 	deviceId: uuid("device_id").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	revision: bigint({ mode: "number" }).default(0).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
 	primaryKey({ columns: [table.companyId, table.userId, table.deviceId], name: "mobile_offline_device_pkey"}),
 ]);
 
 export const mobileOfflinePreparation = pgTable("mobile_offline_preparation", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 	deviceId: uuid("device_id").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
 	preparedAt: timestamp("prepared_at", { withTimezone: true, mode: 'date' }).notNull(),
 }, (table): PgTableExtraConfigValue[] => [
@@ -3540,12 +3060,9 @@ export const mobileOfflinePreparation = pgTable("mobile_offline_preparation", {
 ]);
 
 export const mobileOfflineReceipt = pgTable("mobile_offline_receipt", {
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	companyId: bigint("company_id", { mode: "number" }).notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	userId: bigint("user_id", { mode: "number" }).notNull(),
 	operationId: uuid("operation_id").notNull(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	workOrderId: bigint("work_order_id", { mode: "number" }),
 	payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
 	receivedAt: timestamp("received_at", { withTimezone: true, mode: 'date' }).notNull(),
@@ -3563,27 +3080,18 @@ export const workOrderAud = pgTable("work_order_aud", {
 	description: text(),
 	title: varchar({ length: 255 }),
 	requiredSignature: boolean("required_signature"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	imageId: bigint("image_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	categoryId: bigint("category_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	locationId: bigint("location_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	teamId: bigint("team_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	primaryUserId: bigint("primary_user_id", { mode: "number" }),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	completedById: bigint("completed_by_id", { mode: "number" }),
 	completedOn: timestamp("completed_on", { mode: 'date' }),
 	status: smallint(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	signatureId: bigint("signature_id", { mode: "number" }),
 	archived: boolean(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentRequestId: bigint("parent_request_id", { mode: "number" }),
 	feedback: text(),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	parentPreventiveMaintenanceId: bigint("parent_preventive_maintenance_id", { mode: "number" }),
 	dueDateMod: boolean("due_date_mod"),
 	priorityMod: boolean("priority_mod"),
@@ -3604,10 +3112,8 @@ export const workOrderAud = pgTable("work_order_aud", {
 	parentRequestMod: boolean("parent_request_mod"),
 	feedbackMod: boolean("feedback_mod"),
 	parentPreventiveMaintenanceMod: boolean("parent_preventive_maintenance_mod"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	assetId: bigint("asset_id", { mode: "number" }),
 	assetMod: boolean("asset_mod"),
-	// You can use { mode: "bigint" } if numbers are exceeding js number limitations
 	id: bigint({ mode: "number" }).notNull(),
 	estimatedStartDate: timestamp("estimated_start_date", { mode: 'date' }),
 	estimatedStartDateMod: boolean("estimated_start_date_mod"),
