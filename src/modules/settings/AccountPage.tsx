@@ -3,7 +3,7 @@ import { useAuth } from "../../app/auth";
 import { AccountPassword, AccountProfile } from "./Account";
 import { NotificationPreferences } from "./NotificationPreferences";
 import { Sessions } from "./Sessions";
-import { TabbedPage } from "./TabbedPage";
+import { TabbedPage } from "../../components/TabbedPage";
 
 const TABS = ["profile", "notifications", "password", "sessions"] as const;
 

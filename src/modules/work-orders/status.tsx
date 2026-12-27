@@ -5,13 +5,15 @@ import { useRef, useState, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSendOrQueue } from "../../api/offline";
 import { FormModal } from "../../components/FormModal";
-import type { Status, WorkOrder } from "./api";
+import type { StatusStatus } from "../../../server/lib/enums";
+import { getKey } from "../../api/hooks";
+import type { WorkOrder } from "./api";
 
 export function useStatusChange(wo: WorkOrder) {
   const sendOrQueue = useSendOrQueue();
   const client = useQueryClient();
   // Works with no signal: the new status shows at once and is sent later.
-  return async (body: { status: Status; feedback?: string; signature?: string }) => {
+  return async (body: { status: StatusStatus; feedback?: string; signature?: string }) => {
     const path = `work-orders/${wo.id}`;
     const result = await sendOrQueue({
       method: "patch",
@@ -20,7 +22,7 @@ export function useStatusChange(wo: WorkOrder) {
       refresh: ["work-orders", "labors"],
     });
     if (result === "queued")
-      client.setQueryData<WorkOrder>(["work-orders", "get", path], (old) => old && { ...old, status: body.status });
+      client.setQueryData<WorkOrder>(getKey(path), (old) => old && { ...old, status: body.status });
   };
 }
 

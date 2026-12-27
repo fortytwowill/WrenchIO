@@ -1,6 +1,5 @@
 import { Group, NumberInput, Select, TextInput } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import { useGet } from "../../api/hooks";
 import { EntitySelect } from "../../components/EntitySelect";
 import { kindOf, type Draft, type Family } from "./model";
 
@@ -24,8 +23,6 @@ export function RuleValue({
     case "none":
       return null;
     case "entity":
-      if (kind.entity === "checklist")
-        return <ChecklistSelect value={draft.value as number | null} onChange={(value) => onChange({ value })} />;
       return (
         <EntitySelect
           key={kind.entity}
@@ -86,19 +83,4 @@ export function RuleValue({
         </Group>
       );
   }
-}
-
-function ChecklistSelect({ value, onChange }: { value: number | null; onChange: (id: number | null) => void }) {
-  const { t } = useTranslation("workflows");
-  const lists = useGet<{ id: number; name: string }[]>("checklists");
-  return (
-    <Select
-      label={t("value")}
-      required
-      searchable
-      data={(lists.data ?? []).map((l) => ({ value: String(l.id), label: l.name }))}
-      value={value === null ? null : String(value)}
-      onChange={(v) => onChange(v === null ? null : Number(v))}
-    />
-  );
 }

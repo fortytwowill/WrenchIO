@@ -14,8 +14,6 @@ const en = {
     dueBefore: "Due on or before", completedFrom: "Completed from", completedTo: "Completed to",
     archived: "Show archived only", reset: "Reset filters",
   },
-  status: { OPEN: "Open", IN_PROGRESS: "In progress", ON_HOLD: "On hold", COMPLETE: "Complete" },
-  priorities: { NONE: "None", LOW: "Low", MEDIUM: "Medium", HIGH: "High" },
   actions: {
     duplicate: "Duplicate", new: "New work order", edit: "Edit", start: "Start", resume: "Resume", complete: "Complete", reopen: "Reopen",
     archive: "Archive", unarchive: "Unarchive", remove: "Remove",
@@ -75,22 +73,6 @@ const en = {
     },
   },
   form: { missing: "Fill in the required fields: {{fields}}." },
-  errors: {
-    REQUIRED_FEEDBACK: "Feedback is required before completing.",
-    REQUIRED_SIGNATURE: "A signature is required before completing.",
-    SIGNATURE_CAPTURE_REQUIRED: "Signature capture is not included in your plan or licence.",
-    INVALID_SIGNATURE: "The signature could not be read. Draw it again.",
-    STATUS_REVISION_CONFLICT: "Someone changed this work order. Reload and try again.",
-    STATUS_TIMER_RUNS_CHANGED: "Timers changed while you were working. Reload and try again.",
-    STATUS_TIMER_RUNS_REQUIRED: "Timer state is missing. Reload and try again.",
-    ALREADY_COMPLETED: "This work order is already complete.",
-    ACCESS_REVOKED: "You no longer have access to this work order.",
-    required_files_on_completion: "Attach a file before completing.",
-    required_tasks_on_completion: "Fill in every checklist task before completing.",
-    required_labor_on_completion: "Log time before completing.",
-    required_part_on_completion: "Add a part before completing.",
-    required_cost_on_completion: "Add a cost before completing.",
-  },
 };
 
 const fr: typeof en = {
@@ -109,8 +91,6 @@ const fr: typeof en = {
     dueBefore: "Échéance au plus tard le", completedFrom: "Terminé à partir du", completedTo: "Terminé jusqu'au",
     archived: "Afficher seulement les archivés", reset: "Réinitialiser les filtres",
   },
-  status: { OPEN: "Ouvert", IN_PROGRESS: "En cours", ON_HOLD: "En pause", COMPLETE: "Terminé" },
-  priorities: { NONE: "Aucune", LOW: "Basse", MEDIUM: "Moyenne", HIGH: "Haute" },
   actions: {
     duplicate: "Dupliquer", new: "Nouvel ordre de travail", edit: "Modifier", start: "Démarrer", resume: "Reprendre", complete: "Terminer",
     reopen: "Rouvrir", archive: "Archiver", unarchive: "Désarchiver", remove: "Retirer",
@@ -171,22 +151,6 @@ const fr: typeof en = {
     },
   },
   form: { missing: "Remplissez les champs obligatoires : {{fields}}." },
-  errors: {
-    REQUIRED_FEEDBACK: "Un commentaire est requis avant de terminer.",
-    REQUIRED_SIGNATURE: "Une signature est requise avant de terminer.",
-    SIGNATURE_CAPTURE_REQUIRED: "La capture de signature n'est pas incluse dans votre forfait ou licence.",
-    INVALID_SIGNATURE: "La signature n'a pas pu être lue. Signez à nouveau.",
-    STATUS_REVISION_CONFLICT: "Quelqu'un a modifié cet ordre de travail. Rechargez et réessayez.",
-    STATUS_TIMER_RUNS_CHANGED: "Les chronos ont changé pendant votre travail. Rechargez et réessayez.",
-    STATUS_TIMER_RUNS_REQUIRED: "L'état des chronos manque. Rechargez et réessayez.",
-    ALREADY_COMPLETED: "Cet ordre de travail est déjà terminé.",
-    ACCESS_REVOKED: "Vous n'avez plus accès à cet ordre de travail.",
-    required_files_on_completion: "Ajoutez un fichier avant de terminer.",
-    required_tasks_on_completion: "Remplissez toutes les tâches avant de terminer.",
-    required_labor_on_completion: "Saisissez du temps avant de terminer.",
-    required_part_on_completion: "Ajoutez une pièce avant de terminer.",
-    required_cost_on_completion: "Ajoutez un coût avant de terminer.",
-  },
 };
 
 const es: typeof en = {
@@ -205,8 +169,6 @@ const es: typeof en = {
     dueBefore: "Vence a más tardar el", completedFrom: "Completada desde", completedTo: "Completada hasta",
     archived: "Mostrar solo archivadas", reset: "Restablecer filtros",
   },
-  status: { OPEN: "Abierta", IN_PROGRESS: "En curso", ON_HOLD: "En pausa", COMPLETE: "Completada" },
-  priorities: { NONE: "Ninguna", LOW: "Baja", MEDIUM: "Media", HIGH: "Alta" },
   actions: {
     duplicate: "Duplicar", new: "Nueva orden de trabajo", edit: "Editar", start: "Iniciar", resume: "Reanudar",
     complete: "Completar", reopen: "Reabrir", archive: "Archivar", unarchive: "Desarchivar", remove: "Quitar",
@@ -266,22 +228,6 @@ const es: typeof en = {
     },
   },
   form: { missing: "Completa los campos obligatorios: {{fields}}." },
-  errors: {
-    REQUIRED_FEEDBACK: "Agrega comentarios antes de completar.",
-    REQUIRED_SIGNATURE: "Se requiere una firma antes de completar.",
-    SIGNATURE_CAPTURE_REQUIRED: "La captura de firma no está incluida en tu plan o licencia.",
-    INVALID_SIGNATURE: "No se pudo leer la firma. Vuelve a dibujarla.",
-    STATUS_REVISION_CONFLICT: "Alguien cambió esta orden de trabajo. Vuelve a cargar e inténtalo de nuevo.",
-    STATUS_TIMER_RUNS_CHANGED: "Los cronómetros cambiaron mientras trabajabas. Vuelve a cargar e inténtalo de nuevo.",
-    STATUS_TIMER_RUNS_REQUIRED: "Falta el estado de los cronómetros. Vuelve a cargar e inténtalo de nuevo.",
-    ALREADY_COMPLETED: "Esta orden de trabajo ya está completada.",
-    ACCESS_REVOKED: "Ya no tienes acceso a esta orden de trabajo.",
-    required_files_on_completion: "Adjunta un archivo antes de completar.",
-    required_tasks_on_completion: "Completa todas las tareas antes de terminar.",
-    required_labor_on_completion: "Registra tiempo antes de completar.",
-    required_part_on_completion: "Agrega un repuesto antes de completar.",
-    required_cost_on_completion: "Agrega un costo antes de completar.",
-  },
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

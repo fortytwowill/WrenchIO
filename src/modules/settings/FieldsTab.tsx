@@ -1,47 +1,15 @@
 import { Card, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
-import { useGet, useWrite } from "../../api/hooks";
+import { useWrite } from "../../api/hooks";
 import { Empty, Failed, Loading } from "../../components/States";
-
-type FieldType = "OPTIONAL" | "HIDDEN" | "REQUIRED";
-type FieldConfiguration = { id: number; fieldName: string; fieldType: FieldType };
-type CompanyWithSettings = {
-  companySettings: {
-    workOrderConfiguration: { workOrderFieldConfigurations: FieldConfiguration[] };
-    workOrderRequestConfiguration: { fieldConfigurations: FieldConfiguration[] };
-  };
-};
-
-const TYPES: FieldType[] = ["OPTIONAL", "REQUIRED", "HIDDEN"];
-/** Fields the forms let an administrator hide or require, in form order. */
-const WORK_ORDER_FIELDS = [
-  "description",
-  "priority",
-  "images",
-  "asset",
-  "primaryUser",
-  "assignedTo",
-  "team",
-  "location",
-  "dueDate",
-  "category",
-  "purchaseOrder",
-  "files",
-  "signature",
-  "completeFiles",
-  "completeTasks",
-  "completeTime",
-  "completeParts",
-  "completeCost",
-];
-const REQUEST_FIELDS = ["asset", "location", "primaryUser", "dueDate", "category", "team"];
+import { FieldType } from "../../../server/lib/enums";
+import { REQUEST_FORM_FIELDS, WORK_ORDER_FORM_FIELDS } from "../../../server/lib/form-fields";
+import { useCompany, type FieldConfiguration } from "../../api/company";
+import { notifyError } from "../../lib/notify";
 
 export default function FieldsTab() {
-  const { user } = useAuth();
-  const company = useGet<CompanyWithSettings>(`companies/${user?.companyId}`, !!user);
+  const company = useCompany();
   const { t } = useTranslation("settings");
   if (company.isError) return <Failed error={company.error} onRetry={() => void company.refetch()} />;
   if (!company.data) return <Loading />;
@@ -51,19 +19,19 @@ export default function FieldsTab() {
     <Stack>
       <FieldGroup
         title={t("features.workOrders")}
-        names={WORK_ORDER_FIELDS}
+        names={WORK_ORDER_FORM_FIELDS}
         configurations={settings.workOrderConfiguration.workOrderFieldConfigurations}
       />
       <FieldGroup
         title={t("features.requests")}
-        names={REQUEST_FIELDS}
+        names={REQUEST_FORM_FIELDS}
         configurations={settings.workOrderRequestConfiguration.fieldConfigurations}
       />
     </Stack>
   );
 }
 
-function FieldGroup({ title, names, configurations }: { title: string; names: string[]; configurations: FieldConfiguration[] }) {
+function FieldGroup({ title, names, configurations }: { title: string; names: readonly string[]; configurations: FieldConfiguration[] }) {
   const { t } = useTranslation("settings");
   const save = useWrite(
     ({ id, fieldType }: { id: number; fieldType: FieldType }) => api.patch(`field-configurations/${id}`, { fieldType }),
@@ -85,11 +53,11 @@ function FieldGroup({ title, names, configurations }: { title: string; names: st
               aria-label={t(`fields.${row.fieldName}`)}
               value={save.isPending && save.variables.id === row.id ? save.variables.fieldType : row.fieldType}
               disabled={save.isPending}
-              data={TYPES.map((value) => ({ value, label: t(`fieldTypes.${value}`) }))}
+              data={FieldType.map((value) => ({ value, label: t(`fieldTypes.${value}`) }))}
               onChange={(v) =>
                 save.mutate(
                   { id: row.id, fieldType: v as FieldType },
-                  { onError: (error) => notifications.show({ color: "red", message: error.message || t("common:state.error") }) },
+                  { onError: notifyError },
                 )
               }
             />

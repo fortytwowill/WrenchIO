@@ -10,11 +10,6 @@ const en = {
     category: "Category", files: "Files", contact: "Contact", createdAt: "Created",
     portal: "Sent through portal", reason: "Reason for rejection", workOrder: "Work order",
   },
-  priority: { NONE: "None", LOW: "Low", MEDIUM: "Medium", HIGH: "High" },
-  assetStatus: {
-    OPERATIONAL: "Operational", MODERNIZATION: "Modernization", DOWN: "Down", STANDBY: "Standby",
-    INSPECTION_SCHEDULED: "Inspection scheduled", COMMISSIONING: "Commissioning", EMERGENCY_SHUTDOWN: "Emergency shutdown",
-  },
   actions: {
     approve: "Approve", reject: "Reject", edit: "Edit request", deleteRequest: "Delete request",
     copy: "Copy link", copied: "Link copied",
@@ -39,7 +34,7 @@ const en = {
     captchaFailed: "The anti-robot check failed. Try again.", notFound: "This request form is not available.", send: "Send request", sent: "Thank you. Your request was sent.",
     addPhoto: "Add a photo", addFiles: "Add files", remove: "Remove", pickAsset: "Choose an asset",
     pickLocation: "Choose a location", fixedAsset: "Asset: {{name}}", fixedLocation: "Location: {{name}}",
-    needPhoto: "Add a photo.", needFile: "Add a file.", failed: "The request could not be sent.",
+    needPhoto: "Add a photo.", needFile: "Add a file.",
   },
 };
 
@@ -54,11 +49,6 @@ const fr: typeof en = {
     dueDate: "Échéance", asset: "Équipement", location: "Emplacement", primaryUser: "Assigné à", team: "Équipe",
     category: "Catégorie", files: "Fichiers", contact: "Contact", createdAt: "Créée le",
     portal: "Envoyée par le portail", reason: "Motif du refus", workOrder: "Ordre de travail",
-  },
-  priority: { NONE: "Aucune", LOW: "Basse", MEDIUM: "Moyenne", HIGH: "Haute" },
-  assetStatus: {
-    OPERATIONAL: "En service", MODERNIZATION: "Modernisation", DOWN: "Hors service", STANDBY: "En veille",
-    INSPECTION_SCHEDULED: "Inspection planifiée", COMMISSIONING: "Mise en service", EMERGENCY_SHUTDOWN: "Arrêt d'urgence",
   },
   actions: {
     approve: "Approuver", reject: "Refuser", edit: "Modifier la demande", deleteRequest: "Supprimer la demande",
@@ -87,7 +77,7 @@ const fr: typeof en = {
     sent: "Merci. Votre demande a été envoyée.", addPhoto: "Ajouter une photo", addFiles: "Ajouter des fichiers",
     remove: "Retirer", pickAsset: "Choisir un équipement", pickLocation: "Choisir un emplacement",
     fixedAsset: "Équipement : {{name}}", fixedLocation: "Emplacement : {{name}}",
-    needPhoto: "Ajoutez une photo.", needFile: "Ajoutez un fichier.", failed: "La demande n'a pas pu être envoyée.",
+    needPhoto: "Ajoutez une photo.", needFile: "Ajoutez un fichier.",
   },
 };
 
@@ -102,11 +92,6 @@ const es: typeof en = {
     dueDate: "Fecha límite", asset: "Activo", location: "Ubicación", primaryUser: "Asignado a", team: "Equipo",
     category: "Categoría", files: "Archivos", contact: "Contacto", createdAt: "Creada",
     portal: "Enviada por el portal", reason: "Motivo del rechazo", workOrder: "Orden de trabajo",
-  },
-  priority: { NONE: "Ninguna", LOW: "Baja", MEDIUM: "Media", HIGH: "Alta" },
-  assetStatus: {
-    OPERATIONAL: "Operativo", MODERNIZATION: "En modernización", DOWN: "Fuera de servicio", STANDBY: "En espera",
-    INSPECTION_SCHEDULED: "Inspección programada", COMMISSIONING: "Puesta en marcha", EMERGENCY_SHUTDOWN: "Parada de emergencia",
   },
   actions: {
     approve: "Aprobar", reject: "Rechazar", edit: "Editar solicitud", deleteRequest: "Eliminar solicitud",
@@ -138,7 +123,7 @@ const es: typeof en = {
     sent: "Gracias. Tu solicitud fue enviada.", addPhoto: "Agregar foto", addFiles: "Agregar archivos",
     remove: "Quitar", pickAsset: "Elige un activo", pickLocation: "Elige una ubicación",
     fixedAsset: "Activo: {{name}}", fixedLocation: "Ubicación: {{name}}",
-    needPhoto: "Agrega una foto.", needFile: "Agrega un archivo.", failed: "No se pudo enviar la solicitud.",
+    needPhoto: "Agrega una foto.", needFile: "Agrega un archivo.",
   },
 };
 

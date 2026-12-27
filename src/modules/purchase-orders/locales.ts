@@ -44,8 +44,6 @@ const en = {
   rejected: "Purchase order rejected.",
   linesInvalid: "Add at least one part. Each line needs a part and a quantity above zero.",
   linesDuplicate: "Add each part only once.",
-  linesUpdateFailed: "The purchase order was saved, but its parts were not: {{message}}",
-  approveFailed: "The purchase order was created, but approval failed: {{message}}",
   noAccess: "You don't have access to purchase orders.",
 };
 
@@ -96,8 +94,6 @@ const fr: typeof en = {
   linesInvalid:
     "Ajoutez au moins une pièce. Chaque ligne exige une pièce et une quantité supérieure à zéro.",
   linesDuplicate: "Ajoutez chaque pièce une seule fois.",
-  linesUpdateFailed: "La commande d'achat a été enregistrée, mais pas ses pièces : {{message}}",
-  approveFailed: "La commande d'achat a été créée, mais l'approbation a échoué : {{message}}",
   noAccess: "Vous n'avez pas accès aux commandes d'achat.",
 };
 
@@ -147,8 +143,6 @@ const es: typeof en = {
   rejected: "Orden de compra rechazada.",
   linesInvalid: "Agrega al menos un repuesto. Cada línea necesita un repuesto y una cantidad mayor que cero.",
   linesDuplicate: "Agrega cada repuesto una sola vez.",
-  linesUpdateFailed: "La orden de compra se guardó, pero sus repuestos no: {{message}}",
-  approveFailed: "La orden de compra se creó, pero la aprobación falló: {{message}}",
   noAccess: "No tienes acceso a las órdenes de compra.",
 };
 

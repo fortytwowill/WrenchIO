@@ -2,8 +2,8 @@ import { lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "../../app/auth";
-import { PermissionEntity } from "../../models/owns/role";
-import { TabbedPage } from "./TabbedPage";
+import { PermissionEntity } from "../../app/permissions";
+import { TabbedPage } from "../../components/TabbedPage";
 
 const CompanyTab = lazy(() => import("./CompanyTab"));
 const PreferencesTab = lazy(() => import("./PreferencesTab"));

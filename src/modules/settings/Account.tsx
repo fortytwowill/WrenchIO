@@ -1,5 +1,4 @@
 import { Avatar, Button, Card, FileButton, Grid, Group, NumberInput, PasswordInput, Select, Stack, Text, TextInput, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Me } from "../../app/auth";
@@ -7,11 +6,12 @@ import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { uploadFiles } from "../../components/Files";
 import { Failed, Loading } from "../../components/States";
-import { localeFromTag } from "../../i18n/locales";
+import { localeFromTag } from "../../../server/i18n/locales";
 import { formatNumber } from "../../lib/format";
-import { languageOptions } from "./languages";
-import { SaveForm } from "./SaveForm";
+import { languageOptions } from "../../i18n/language";
+import { SaveForm } from "../../components/SaveForm";
 import { usePasswordMin } from "../auth/password-rule";
+import { notifyError } from "../../lib/notify";
 
 type Profile = {
   id: number;
@@ -38,17 +38,6 @@ export function AccountProfile({ me }: { me: Me }) {
 
 const blankToNull = (s: string) => s.trim() || null;
 
-/** The API sets omitted fields to null, so every write sends the whole profile. */
-const profileBody = (p: Profile) => ({
-  firstName: p.firstName,
-  lastName: p.lastName,
-  phone: p.phone ?? null,
-  jobTitle: p.jobTitle ?? null,
-  rate: p.rate,
-  language: p.language,
-  image: p.image ? { id: p.image.id } : null,
-});
-
 function ProfileForm({ profile }: { profile: Profile }) {
   const { t, i18n } = useTranslation("settings");
   // Invalidates the signed-in user too, so the account menu shows the new name.
@@ -66,9 +55,9 @@ function ProfileForm({ profile }: { profile: Profile }) {
     setUploading(true);
     try {
       const [uploaded] = await uploadFiles([file], "IMAGE");
-      await save.mutateAsync({ ...profileBody(profile), image: { id: uploaded!.id } });
+      await save.mutateAsync({ image: { id: uploaded!.id } });
     } catch (e) {
-      notifications.show({ color: "red", message: (e instanceof Error && e.message) || t("common:state.error") });
+      notifyError(e);
     }
     setUploading(false);
   };
@@ -94,7 +83,6 @@ function ProfileForm({ profile }: { profile: Profile }) {
             jobTitle: blankToNull(jobTitle),
             rate: Number(rate) || 0,
             language,
-            image: profile.image ? { id: profile.image.id } : null,
           });
           if (language !== profile.language) await i18n.changeLanguage(localeFromTag(language));
         }}

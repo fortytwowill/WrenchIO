@@ -551,10 +551,10 @@ Creates a work order when a reading passes a value.
 | `required_signature` | boolean | Yes | |
 | `title` | varchar(255) | Yes | |
 | `name` | varchar(255) | Yes | |
-| `recurrent` | boolean | Yes | |
+| `recurrent` | boolean | Yes | unused; kept from Atlas CMMS |
 | `trigger_condition` | smallint | Yes | position in `WorkOrderMeterTriggerCondition` |
 | `value` | integer | Yes | |
-| `wait_before` | integer | Yes | |
+| `wait_before` | integer | Yes | unused; kept from Atlas CMMS |
 | `company_id` | bigint | Yes | `company` |
 | `asset_id` | bigint | No | `asset` |
 | `category_id` | bigint | No | `work_order_category` |
@@ -892,13 +892,15 @@ whatever its other letters say.
 | Request | V with O; or V and created it or is on it | E, created it, or is on it | D or created it |
 | Asset | V with O; or V and created it or is assigned | E, created it or is assigned | D or created it |
 | Location, meter | V with O; or V and created it or is assigned | E, created it or is assigned | D or created it |
-| Part | V with O; or V and created it | E, created it or is assigned | D or created it |
+| Part | V with O; or V and created it or is assigned | E, created it or is assigned | D or created it |
 | Set, purchase order, vendor, customer, category | V with O; or V and created it | E or created it | D or created it |
 | File | V with O; or V and created it | E or created it | D or created it |
 | Comment | Anyone who may view the work order | Its author, while they may comment | Its author, while they may comment |
 | Task, time, cost, part used, link | As the work order | As editing the work order | As editing the work order |
 
 "Is on it" means primary user, additional assignee or member of the team.
+
+Search lists show exactly the records the View column allows.
 
 | Action | Who |
 | --- | --- |

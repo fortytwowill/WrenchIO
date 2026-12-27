@@ -11,7 +11,7 @@ import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
 import { formatMoney } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import VendorForm from "./VendorForm";
 import type { PurchaseOrderMini, VendorRow } from "./types";
 

@@ -20,8 +20,6 @@ const en = {
   billingAddress: "Billing address",
   billingAddress2: "Billing address line 2",
   billingCurrency: "Billing currency",
-  currencyNotReturned:
-    "The server does not return the billing currency. Choose it again, or saving clears it.",
   addVendorTitle: "Add vendor",
   editVendorTitle: "Edit vendor",
   addCustomerTitle: "Add customer",
@@ -52,8 +50,6 @@ const fr: typeof en = {
   billingAddress: "Adresse de facturation",
   billingAddress2: "Adresse de facturation, ligne 2",
   billingCurrency: "Devise de facturation",
-  currencyNotReturned:
-    "Le serveur ne renvoie pas la devise de facturation. Choisissez-la à nouveau, sinon l'enregistrement la efface.",
   addVendorTitle: "Ajouter un fournisseur",
   editVendorTitle: "Modifier le fournisseur",
   addCustomerTitle: "Ajouter un client",
@@ -84,7 +80,6 @@ const es: typeof en = {
   billingAddress: "Dirección de facturación",
   billingAddress2: "Dirección de facturación, línea 2",
   billingCurrency: "Moneda de facturación",
-  currencyNotReturned: "El servidor no devuelve la moneda de facturación. Elígela de nuevo o, al guardar, se borrará.",
   addVendorTitle: "Agregar proveedor",
   editVendorTitle: "Editar proveedor",
   addCustomerTitle: "Agregar cliente",

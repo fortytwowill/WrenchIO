@@ -10,7 +10,8 @@ import { DataList, useListParams, type Column } from "../../components/DataList"
 import { FormModal } from "../../components/FormModal";
 import { formatDate, personName } from "../../lib/format";
 import { API_DOCS_URL } from "../../lib/links";
-import { SecretModal } from "./SecretModal";
+import { SecretModal } from "../../components/SecretModal";
+import { dayEnd } from "../../lib/dates";
 
 type ApiKey = {
   id: number;
@@ -84,7 +85,7 @@ export default function ApiKeysTab() {
           const key = await create.mutateAsync({
             label: label.trim(),
             // The end of the chosen day, where the user is.
-            expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : undefined,
+            expiresAt: expires ? dayEnd(expires) : undefined,
           });
           setSecret(key.code ?? null);
           setLabel("");
@@ -94,7 +95,7 @@ export default function ApiKeysTab() {
         <TextInput label={t("apiKeys.label")} required value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
         <TextInput type="date" label={t("apiKeys.expiresOptional")} value={expires} onChange={(e) => setExpires(e.currentTarget.value)} />
       </FormModal>
-      <SecretModal title={t("apiKeys.secretTitle")} help={t("apiKeys.secretHelp")} value={secret} onClose={() => setSecret(null)} />
+      <SecretModal title={t("apiKeys.secretTitle")} help={t("apiKeys.secretHelp")} values={secret ? [{ value: secret }] : []} onClose={() => setSecret(null)} />
     </Stack>
   );
 }

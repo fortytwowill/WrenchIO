@@ -11,7 +11,7 @@ import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
 import { formatMoney } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import CustomerForm from "./CustomerForm";
 import type { CustomerRow } from "./types";
 
@@ -65,6 +65,7 @@ export default function CustomerPage() {
       <Text fw={600}>{t("billingInfo")}</Text>
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <Field label={t("billingName")}>{c.billingName}</Field>
+        <Field label={t("billingCurrency")}>{c.billingCurrency?.name}</Field>
         <Field label={t("billingAddress")}>{c.billingAddress}</Field>
         <Field label={t("billingAddress2")}>{c.billingAddress2}</Field>
       </SimpleGrid>
