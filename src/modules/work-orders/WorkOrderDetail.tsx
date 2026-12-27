@@ -1,6 +1,5 @@
 import { Anchor, Button, Card, Group, Image, Paper, SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
-import { notifications } from "@mantine/notifications";
+import { usePhone } from "../../lib/use-phone";
 import { Archive, ArchiveRestore, Copy, FileText, ListChecks, Pencil, Send } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,30 +14,22 @@ import { FileList, FilePicker, type UploadedFile } from "../../components/Files"
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Failed, Loading } from "../../components/States";
-import { formatDateTime } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import {
-  explain,
-  formBody,
-  formFrom,
-  isOnWorkOrder,
-  labelOf,
-  useWorkOrder,
-  type Status,
-  type WOBody,
-  type WorkOrder,
-} from "./api";
+import { formatDateTime, nameOf } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
+import { isOnWorkOrder, useWorkOrder, type WorkOrder } from "./api";
+import type { StatusStatus } from "../../../server/lib/enums";
+import { WorkOrderStatusBadge } from "../../components/status";
+import { notifyError } from "../../lib/notify";
 import { LinksCard } from "./Links";
 import { DownloadReport, SendReport } from "./Report";
-import { TaskEditModal } from "./TaskEditor";
-import { StatusBadge } from "./WorkOrderList";
+import { TaskEditModal } from "../../components/TaskEditor";
 import { CompleteForm, useStatusChange } from "./status";
 import { WorkOrderForm } from "./WorkOrderForm";
 import { CommentsCard, CostsCard, PartsCard, TasksCard, TimeCard } from "./Sections";
 
 /** One main action per status, plus the other allowed moves. Completing opens the completion dialog. */
-const MAIN: Record<Status, Status> = { OPEN: "IN_PROGRESS", ON_HOLD: "IN_PROGRESS", IN_PROGRESS: "COMPLETE", COMPLETE: "OPEN" };
-const OTHERS: Record<Status, Status[]> = { OPEN: ["ON_HOLD"], ON_HOLD: ["COMPLETE"], IN_PROGRESS: ["ON_HOLD"], COMPLETE: [] };
+const MAIN: Record<StatusStatus, StatusStatus> = { OPEN: "IN_PROGRESS", ON_HOLD: "IN_PROGRESS", IN_PROGRESS: "COMPLETE", COMPLETE: "OPEN" };
+const OTHERS: Record<StatusStatus, StatusStatus[]> = { OPEN: ["ON_HOLD"], ON_HOLD: ["COMPLETE"], IN_PROGRESS: ["ON_HOLD"], COMPLETE: [] };
 
 export default function WorkOrderDetail() {
   const { id } = useParams();
@@ -46,9 +37,9 @@ export default function WorkOrderDetail() {
   const { t } = useTranslation("work-orders");
   const { canView, canCreate, canEdit, canDelete, user } = useAuth();
   const navigate = useNavigate();
-  const phone = useMediaQuery("(max-width: 48em)");
+  const phone = usePhone();
   const wo = useWorkOrder(woId);
-  const save = useSave<WOBody>("work-orders");
+  const save = useSave<{ archived: boolean }>("work-orders");
   const remove = useRemove("work-orders");
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<"duplicate" | "report" | "send" | "tasks" | null>(null);
@@ -63,9 +54,7 @@ export default function WorkOrderDetail() {
   const canComment = editable || (!!user && w.parentRequest?.createdBy === user.id);
 
   const toggleArchive = () =>
-    save
-      .mutateAsync({ id: w.id, values: formBody({ ...formFrom(w), archived: !w.archived }) })
-      .catch((e: unknown) => notifications.show({ color: "red", autoClose: false, message: explain(e, t) }));
+    save.mutateAsync({ id: w.id, values: { archived: !w.archived } }).catch(notifyError);
 
   return (
     <Stack>
@@ -115,9 +104,9 @@ export default function WorkOrderDetail() {
       />
 
       <Group gap="xs">
-        <StatusBadge status={w.status} />
+        <WorkOrderStatusBadge status={w.status} />
         <Text size="sm" c="dimmed">
-          {t(`priorities.${w.priority}`)}
+          {t(`common:priorities.${w.priority}`)}
         </Text>
         {w.archived && <Text size="sm" c="dimmed">{t("fields.archived")}</Text>}
       </Group>
@@ -135,25 +124,25 @@ export default function WorkOrderDetail() {
           <Field label={t("fields.asset")}>
             {w.asset && (
               <Anchor component={Link} to={`/assets/${w.asset.id}`}>
-                {labelOf(w.asset)}
+                {nameOf(w.asset)}
               </Anchor>
             )}
           </Field>
           <Field label={t("fields.location")}>
             {w.location && (
               <Anchor component={Link} to={`/locations/${w.location.id}`}>
-                {labelOf(w.location)}
+                {nameOf(w.location)}
               </Anchor>
             )}
           </Field>
-          <Field label={t("fields.team")}>{labelOf(w.team)}</Field>
-          <Field label={t("fields.primaryUser")}>{labelOf(w.primaryUser)}</Field>
-          <Field label={t("fields.assignees")}>{w.assignedTo.map(labelOf).join(", ")}</Field>
-          <Field label={t("fields.category")}>{labelOf(w.category)}</Field>
+          <Field label={t("fields.team")}>{nameOf(w.team)}</Field>
+          <Field label={t("fields.primaryUser")}>{nameOf(w.primaryUser)}</Field>
+          <Field label={t("fields.assignees")}>{w.assignedTo.map(nameOf).join(", ")}</Field>
+          <Field label={t("fields.category")}>{nameOf(w.category)}</Field>
           <Field label={t("fields.customers")}>
             {w.customers.map((c) => (
               <Anchor key={c.id} component={Link} to={`/customers/${c.id}`} mr="xs">
-                {labelOf(c)}
+                {nameOf(c)}
               </Anchor>
             ))}
           </Field>
@@ -167,7 +156,7 @@ export default function WorkOrderDetail() {
       {w.status === "COMPLETE" && (
         <Card>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <Field label={t("fields.completedBy")}>{labelOf(w.completedBy)}</Field>
+            <Field label={t("fields.completedBy")}>{nameOf(w.completedBy)}</Field>
             <Field label={t("fields.completedOn")}>{formatDateTime(w.completedOn)}</Field>
             <Field label={t("fields.feedback")}>{w.feedback}</Field>
             <Field label={t("fields.signature")}>
@@ -226,8 +215,7 @@ function FilesCard({ wo, editable }: { wo: WorkOrder; editable: boolean }) {
             value={wo.files}
             onChange={(files) =>
               void save
-                .mutateAsync(files)
-                .catch((e: unknown) => notifications.show({ color: "red", autoClose: false, message: explain(e, t) }))
+                .mutateAsync(files).catch(notifyError)
             }
           />
         ) : (
@@ -242,15 +230,13 @@ function StatusBar({ wo, phone }: { wo: WorkOrder; phone: boolean }) {
   const { t } = useTranslation("work-orders");
   const [completing, setCompleting] = useState(false);
   const change = useStatusChange(wo);
-  const move = (status: Status) =>
+  const move = (status: StatusStatus) =>
     status === "COMPLETE"
       ? setCompleting(true)
-      : change({ status }).catch((e: unknown) =>
-          notifications.show({ color: "red", autoClose: false, message: explain(e, t) }),
-        );
+      : change({ status }).catch(notifyError);
 
   const main = MAIN[wo.status];
-  const mainLabel: Record<Status, string> = {
+  const mainLabel: Record<StatusStatus, string> = {
     OPEN: t("actions.start"),
     ON_HOLD: t("actions.resume"),
     IN_PROGRESS: t("actions.complete"),
@@ -263,7 +249,7 @@ function StatusBar({ wo, phone }: { wo: WorkOrder; phone: boolean }) {
         withBorder
         shadow="md"
         p="xs"
-        style={phone ? { position: "fixed", left: 0, right: 0, bottom: 72, zIndex: 100 } : undefined}
+        style={phone ? { position: "fixed", left: 0, right: 0, bottom: "calc(var(--tabbar-height) + 12px)", zIndex: 100 } : undefined}
       >
         <Group gap="xs" wrap="nowrap">
           {OTHERS[wo.status].map((to) => (

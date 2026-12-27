@@ -16,8 +16,8 @@ import { bugReport, db, ownUser } from "../db/index.ts";
 import { sendMail } from "../lib/emails.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { tryConsume } from "../lib/rate-limit.ts";
-import { reportError, withoutQueryValues } from "../lib/sentry.ts";
+import { orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { putObject, signedUrl } from "../lib/storage.ts";
 import { localeOf } from "../i18n/index.ts";
 
@@ -89,7 +89,7 @@ publicRouter.get("/bug-reports/limits", limitPublicRead, inSystem, (_req, res) =
 });
 
 publicRouter.post("/bug-reports", inSystem, async (req, res, next) => {
-  if (!(await tryConsume("publicMini", `bug:${addressKey(req.ip)}`))) throw new HttpError(429, "errors.tooManyRequests");
+  await orTooManyRequests(tryConsume("publicMini", `bug:${addressKey(req.ip)}`));
   upload(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
       return next(
@@ -151,10 +151,7 @@ async function save(req: Request): Promise<string> {
         content: image.bytes,
         contentType: image.type,
       })),
-    }).catch((error) => {
-      console.error(withoutQueryValues(error));
-      reportError(error);
-    });
+    }).catch((error) => logFailure(error));
   }
   return id;
 }

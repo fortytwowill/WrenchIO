@@ -6,15 +6,16 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
-import { useRemove, useSearch, useWrite } from "../../api/hooks";
+import { useRemove, textFilter, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
-import { type Column, DataList, SearchBox, useListParams } from "../../components/DataList";
+import { type Column, DataList, SearchBox, useListParams, useListSearch } from "../../components/DataList";
 import { uploadFiles } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { formatDateTime } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
+import { notifyError } from "../../lib/notify";
 
 type FileRow = { id: number; name: string; url: string; type: "IMAGE" | "OTHER"; createdBy: number | null; createdAt: string };
 
@@ -24,19 +25,7 @@ export default function FilesPage() {
   const { canView, canCreate, canEdit, canDelete } = useAuth();
   const params = useListParams({ sort: "createdAt", dir: "DESC" });
   const [renaming, setRenaming] = useState<FileRow | null>(null);
-  const query = useSearch<FileRow>(
-    "files",
-    {
-      filterFields: params.q ? [{ field: "name", operation: "cn", value: params.q }] : [],
-      pageNum: params.page,
-      pageSize: 20,
-      sortField: params.sort,
-      direction: params.dir,
-    },
-    canView(PermissionEntity.FILES),
-  );
-  const failed = (e: unknown) =>
-    notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || tc("state.error") });
+  const query = useListSearch<FileRow>("files", params, textFilter(params.q, ["name"]), { enabled: canView(PermissionEntity.FILES) });
   // One request per type: the server records the type per upload.
   const upload = useWrite(async (files: File[]) => {
     const images = files.filter((f) => f.type.startsWith("image/"));
@@ -89,7 +78,7 @@ export default function FilesPage() {
                 files.length &&
                 upload.mutate(files, {
                   onSuccess: () => notifications.show({ color: "green", message: t("uploaded") }),
-                  onError: failed,
+                  onError: notifyError,
                 })
               }
             >

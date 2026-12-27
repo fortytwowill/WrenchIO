@@ -7,7 +7,8 @@ import { EntitySelect } from "../../components/EntitySelect";
 import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomFields";
 import { FormModal } from "../../components/FormModal";
 import { customerBody, type CustomerBody, type CustomerDraft } from "./body";
-import { num, type CustomerRow } from "./types";
+import { num } from "../../lib/refs";
+import type { CustomerRow } from "./types";
 
 const draftOf = (c: CustomerRow | undefined): CustomerDraft => ({
   name: c?.name ?? "",
@@ -22,8 +23,7 @@ const draftOf = (c: CustomerRow | undefined): CustomerDraft => ({
   billingName: c?.billingName ?? "",
   billingAddress: c?.billingAddress ?? "",
   billingAddress2: c?.billingAddress2 ?? "",
-  // The API never returns the billing currency, so an edit starts empty.
-  billingCurrency: null,
+  billingCurrency: c?.billingCurrency?.id ?? null,
 });
 
 export default function CustomerForm({
@@ -40,15 +40,14 @@ export default function CustomerForm({
   const set = <K extends keyof CustomerDraft>(key: K, value: CustomerDraft[K]) =>
     setD((prev) => ({ ...prev, [key]: value }));
   const save = useSave<CustomerBody, CustomerRow>("customers");
-  const create = !customer;
 
   return (
     <FormModal
       opened
       onClose={onClose}
-      title={create ? t("addCustomerTitle") : t("editCustomerTitle")}
+      title={customer ? t("editCustomerTitle") : t("addCustomerTitle")}
       onSubmit={async () => {
-        const saved = await save.mutateAsync({ id: customer?.id, values: customerBody(d, customer?.id) });
+        const saved = await save.mutateAsync({ id: customer?.id, values: customerBody(d) });
         onSaved?.(saved);
       }}
     >
@@ -58,17 +57,7 @@ export default function CustomerForm({
         <TextInput label={t("email")} type="email" value={d.email} onChange={(e) => set("email", e.currentTarget.value)} />
         <TextInput label={t("address")} value={d.address} onChange={(e) => set("address", e.currentTarget.value)} />
         <TextInput label={t("website")} value={d.website} onChange={(e) => set("website", e.currentTarget.value)} />
-        {customer ? (
-          <Text size="sm" c="dimmed">
-            {t("customerType")}: {customer.customerType || "—"}
-          </Text>
-        ) : (
-          <TextInput
-            label={t("customerType")}
-            value={d.customerType}
-            onChange={(e) => set("customerType", e.currentTarget.value)}
-          />
-        )}
+        <TextInput label={t("customerType")} value={d.customerType} onChange={(e) => set("customerType", e.currentTarget.value)} />
         <NumberInput
           label={t("hourlyRate")}
           min={0}
@@ -96,7 +85,6 @@ export default function CustomerForm({
           label={t("billingCurrency")}
           value={d.billingCurrency}
           onChange={(v) => set("billingCurrency", v)}
-          description={create ? undefined : t("currencyNotReturned")}
         />
         <TextInput
           label={t("billingAddress")}

@@ -6,13 +6,14 @@ import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomF
 import { EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
 import { FilePicker } from "../../components/Files";
-import type Request from "../../models/owns/request";
-import { useFieldConfig } from "../work-orders/config";
-import type { Priority } from "../../models/owns/workOrder";
-import { carryRequestFields, dateInput, PRIORITIES, toRequestBody, type RequestFormValues, type RequestRecord } from "./lib";
+import type { Request } from "./types";
+import { Priority } from "../../../server/lib/enums";
+import { useFieldConfig } from "../../components/field-config";
+import { dayInput } from "../../lib/dates";
+import { toRequestBody, type RequestFormValues } from "./lib";
 
 /** Mount it only while open: its state starts from `request` on each mount. */
-export default function RequestForm({ request, onClose }: { request?: RequestRecord; onClose: () => void }) {
+export default function RequestForm({ request, onClose }: { request?: Request; onClose: () => void }) {
   const { t } = useTranslation("requests");
   const save = useSave<Record<string, unknown>, Request>("requests");
   const config = useFieldConfig("request");
@@ -25,7 +26,7 @@ export default function RequestForm({ request, onClose }: { request?: RequestRec
     primaryUser: request?.primaryUser?.id ?? null,
     team: request?.team?.id ?? null,
     category: request?.category?.id ?? null,
-    dueDate: dateInput(request?.dueDate),
+    dueDate: dayInput(request?.dueDate),
     files: request?.files ?? [],
     image: request?.image ? [request.image] : [],
     customFields: toCustomFieldInputs(request?.customFieldValues),
@@ -50,8 +51,7 @@ export default function RequestForm({ request, onClose }: { request?: RequestRec
           ["dueDate", t("fields.dueDate"), v.dueDate],
         ]);
         if (missing.length) throw new Error(t("messages.missing", { fields: missing.join(", ") }));
-        if (request) await save.mutateAsync({ id: request.id, values: { ...carryRequestFields(request), ...body } });
-        else await save.mutateAsync({ values: body });
+        await save.mutateAsync({ id: request?.id, values: body });
       }}
     >
       <TextInput label={t("fields.title")} required value={v.title} onChange={(e) => set("title", e.currentTarget.value)} />
@@ -66,7 +66,7 @@ export default function RequestForm({ request, onClose }: { request?: RequestRec
         <Select
           label={t("fields.priority")}
           allowDeselect={false}
-          data={PRIORITIES.map((p) => ({ value: p, label: t(`priority.${p}`) }))}
+          data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
           value={v.priority}
           onChange={(p) => set("priority", (p ?? "NONE") as Priority)}
         />

@@ -1,6 +1,5 @@
 // Workload for a week: who has how many hours each day, and what still has to be scheduled.
 import { ActionIcon, Anchor, Badge, Button, Card, Group, NumberInput, Paper, Progress, SimpleGrid, Stack, Text, TextInput, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
@@ -12,15 +11,30 @@ import { useWrite } from "../../api/hooks";
 import type { ListParams } from "../../components/DataList";
 import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
-import { Empty, Failed, Loading } from "../../components/States";
-import { formatDate, formatHours } from "../../lib/format";
-import type {
-  UnscheduledWorkOrdersDTO,
-  WorkloadOverviewDTO,
-  WorkloadWorkOrderDTO,
-} from "../../models/owns/workload";
+import { Empty, QueryState } from "../../components/States";
+import { formatDate, formatDay, formatHours } from "../../lib/format";
+import type { StatusStatus } from "../../../server/lib/enums";
+import { notifyError } from "../../lib/notify";
 
-type Target = { wo: WorkloadWorkOrderDTO; date: string; userId: number | null };
+type WorkOrderRow = {
+  id: number;
+  title: string;
+  status: StatusStatus;
+  estimatedDuration: number;
+  dueDate: string | null;
+};
+type Overview = {
+  teamCapacityMinutes: number;
+  teamAllocatedMinutes: number;
+  days: {
+    date: string;
+    teamCapacityMinutes: number;
+    teamAllocatedMinutes: number;
+    users: { userId: number; fullName: string; capacityMinutes: number; allocatedMinutes: number; workOrders: WorkOrderRow[] }[];
+  }[];
+};
+
+type Target = { wo: WorkOrderRow; date: string; userId: number | null };
 
 export default function Workload({ params }: { params: ListParams }) {
   const { t } = useTranslation("work-orders");
@@ -31,16 +45,16 @@ export default function Workload({ params }: { params: ListParams }) {
   // Keys start with "work-orders", so scheduling and status changes refresh both.
   const overview = useQuery({
     queryKey: ["work-orders", "workload", query],
-    queryFn: () => api.get<WorkloadOverviewDTO>(`workload/overview?${query}`),
+    queryFn: () => api.get<Overview>(`workload/overview?${query}`),
   });
   const unscheduled = useQuery({
     queryKey: ["work-orders", "workload", "unscheduled"],
-    queryFn: () => api.get<UnscheduledWorkOrdersDTO>("workload/unscheduled"),
+    queryFn: () => api.get<{ workOrders: WorkOrderRow[] }>("workload/unscheduled"),
   });
   const [target, setTarget] = useState<Target | null>(null);
   const go = (weeks: number) => params.set({ date: start.add(weeks, "week").format("YYYY-MM-DD") });
 
-  const card = (wo: WorkloadWorkOrderDTO, date: string, userId: number | null) => (
+  const card = (wo: WorkOrderRow, date: string, userId: number | null) => (
     <Card key={wo.id} withBorder p={6}>
       <Group justify="space-between" wrap="nowrap" gap={4} align="flex-start">
         <Stack gap={0} style={{ minWidth: 0 }}>
@@ -48,7 +62,7 @@ export default function Workload({ params }: { params: ListParams }) {
             {wo.title}
           </Anchor>
           <Text size="xs" c="dimmed">
-            {t(`status.${wo.status}`)} · {formatHours(wo.estimatedDuration)}
+            {t(`common:statuses.${wo.status}`)} · {formatHours(wo.estimatedDuration)}
             {wo.dueDate && ` · ${formatDate(wo.dueDate)}`}
           </Text>
         </Stack>
@@ -105,53 +119,49 @@ export default function Workload({ params }: { params: ListParams }) {
         />
       </Group>
 
-      {overview.isError && !overview.data ? (
-        <Failed error={overview.error} onRetry={() => void overview.refetch()} />
-      ) : !overview.data ? (
-        <Loading rows={6} />
-      ) : (
-        <>
-          {load(overview.data.teamAllocatedMinutes, overview.data.teamCapacityMinutes)}
-          <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
-            {overview.data.days.map((day) => (
-              <Paper key={day.date} withBorder p="xs" component="section" style={{ minWidth: 0 }}>
-                <Stack gap="xs">
-                  <Title order={2} size="h5">
-                    {formatDate(dayjs(day.date).toDate())}
-                  </Title>
-                  {load(day.teamAllocatedMinutes, day.teamCapacityMinutes)}
-                  {day.users
-                    .filter((u) => u.workOrders.length || users.includes(u.userId))
-                    .map((u) => (
-                      <Stack key={u.userId} gap={4}>
-                        <Text size="sm" fw={600}>
-                          {u.fullName}
-                        </Text>
-                        {load(u.allocatedMinutes, u.capacityMinutes)}
-                        {u.workOrders.map((wo) => card(wo, day.date, u.userId))}
-                      </Stack>
-                    ))}
-                </Stack>
-              </Paper>
-            ))}
-          </SimpleGrid>
-        </>
-      )}
+      <QueryState query={overview} rows={6}>
+        {(data) => (
+          <>
+            {load(data.teamAllocatedMinutes, data.teamCapacityMinutes)}
+            <SimpleGrid cols={{ base: 1, md: 2, xl: 4 }}>
+              {data.days.map((day) => (
+                <Paper key={day.date} withBorder p="xs" component="section" style={{ minWidth: 0 }}>
+                  <Stack gap="xs">
+                    <Title order={2} size="h5">
+                      {formatDay(day.date)}
+                    </Title>
+                    {load(day.teamAllocatedMinutes, day.teamCapacityMinutes)}
+                    {day.users
+                      .filter((u) => u.workOrders.length || users.includes(u.userId))
+                      .map((u) => (
+                        <Stack key={u.userId} gap={4}>
+                          <Text size="sm" fw={600}>
+                            {u.fullName}
+                          </Text>
+                          {load(u.allocatedMinutes, u.capacityMinutes)}
+                          {u.workOrders.map((wo) => card(wo, day.date, u.userId))}
+                        </Stack>
+                      ))}
+                  </Stack>
+                </Paper>
+              ))}
+            </SimpleGrid>
+          </>
+        )}
+      </QueryState>
 
       <Title order={2} size="h4">
         {t("workload.unscheduled")}
       </Title>
-      {unscheduled.isError && !unscheduled.data ? (
-        <Failed error={unscheduled.error} onRetry={() => void unscheduled.refetch()} />
-      ) : !unscheduled.data ? (
-        <Loading rows={2} />
-      ) : unscheduled.data.workOrders.length === 0 ? (
-        <Empty message={t("workload.noneUnscheduled")} />
-      ) : (
-        <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-          {unscheduled.data.workOrders.map((wo) => card(wo, startDate, null))}
-        </SimpleGrid>
-      )}
+      <QueryState query={unscheduled} rows={2}>
+        {({ workOrders }) =>
+          workOrders.length === 0 ? (
+            <Empty message={t("workload.noneUnscheduled")} />
+          ) : (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>{workOrders.map((wo) => card(wo, startDate, null))}</SimpleGrid>
+          )
+        }
+      </QueryState>
       {target && <ScheduleForm target={target} onClose={() => setTarget(null)} />}
     </Stack>
   );
@@ -194,13 +204,7 @@ function ScheduleForm({ target, onClose }: { target: Target; onClose: () => void
             void schedule
               .mutateAsync({ localDate: null, primaryUserId: null })
               .then(onClose)
-              .catch((e: unknown) =>
-                notifications.show({
-                  color: "red",
-                  autoClose: false,
-                  message: (e as Error).message || t("common:state.error"),
-                }),
-              )
+              .catch(notifyError)
           }
         >
           {t("workload.unschedule")}

@@ -1,13 +1,13 @@
 // Work order filters. They live in the URL and apply to the list, board and calendar.
 import { Button, Drawer, Group, MultiSelect, Stack, Switch, TextInput } from "@mantine/core";
-import dayjs from "dayjs";
 import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { FilterField } from "../../api/hooks";
+import { textFilter, type FilterField } from "../../api/hooks";
 import { SearchBox, type ListParams } from "../../components/DataList";
 import { EntitySelect, type EntityKind } from "../../components/EntitySelect";
-import { PRIORITIES, STATUSES } from "./api";
+import { Priority, StatusStatus } from "../../../server/lib/enums";
+import { dayEnd, dayStart } from "../../lib/dates";
 
 /** URL key, label key, picker, server field, server operation. */
 const ENTITY_FILTERS: [string, string, EntityKind, string, "in" | "inm"][] = [
@@ -37,30 +37,22 @@ export function workOrderFilters(params: ListParams, { status = true } = {}): Fi
   const list = (key: string) => params.get(key)?.split(",") ?? [];
   const fields: FilterField[] = [{ field: "archived", operation: "eq", value: params.get("archived") === "1" }];
   if (status && list("status").length)
-    fields.push({ field: "status", operation: "in", values: list("status"), value: "", enumName: "STATUS" });
+    fields.push({ field: "status", operation: "in", values: list("status") });
   if (list("priority").length)
-    fields.push({ field: "priority", operation: "in", values: list("priority"), value: "", enumName: "PRIORITY" });
+    fields.push({ field: "priority", operation: "in", values: list("priority") });
   for (const [key, , , field, operation] of ENTITY_FILTERS) {
     const id = Number(params.get(urlKey(key)));
-    if (id) fields.push({ field, operation, values: [id], value: "" });
+    if (id) fields.push({ field, operation, values: [id] });
   }
   for (const [key, , field, operation] of DATE_FILTERS) {
     const day = params.get(key);
     if (!day) continue;
-    const at = operation === "ge" ? dayjs(day).startOf("day") : dayjs(day).endOf("day");
-    fields.push({ field, operation, value: at.toISOString(), enumName: "JS_DATE" });
+    fields.push({ field, operation, value: operation === "ge" ? dayStart(day) : dayEnd(day) });
   }
-  if (params.q)
-    fields.push({
-      field: "title",
-      operation: "cn",
-      value: params.q,
-      alternatives: [{ field: "customId", operation: "cn", value: params.q }],
-    });
-  return fields;
+  return [...fields, ...textFilter(params.q, ["title", "customId"])];
 }
 
-export function FilterBar({ params, status = true }: { params: ListParams; status?: boolean }) {
+export function FilterBar({ params }: { params: ListParams }) {
   const { t } = useTranslation("work-orders");
   const [open, setOpen] = useState(false);
   const list = (key: string) => params.get(key)?.split(",") ?? [];
@@ -70,22 +62,20 @@ export function FilterBar({ params, status = true }: { params: ListParams; statu
   return (
     <Group align="flex-end" wrap="wrap">
       <SearchBox params={params} />
-      {status && (
-        <MultiSelect
-          aria-label={t("filters.status")}
-          placeholder={t("filters.status")}
-          clearable
-          data={STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))}
-          value={list("status")}
-          onChange={(v) => params.set({ status: v.join(",") })}
-          style={{ minWidth: 160 }}
-        />
-      )}
+      <MultiSelect
+        aria-label={t("filters.status")}
+        placeholder={t("filters.status")}
+        clearable
+        data={StatusStatus.map((s) => ({ value: s, label: t(`common:statuses.${s}`) }))}
+        value={list("status")}
+        onChange={(v) => params.set({ status: v.join(",") })}
+        style={{ minWidth: 160 }}
+      />
       <MultiSelect
         aria-label={t("filters.priority")}
         placeholder={t("filters.priority")}
         clearable
-        data={PRIORITIES.map((p) => ({ value: p, label: t(`priorities.${p}`) }))}
+        data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
         value={list("priority")}
         onChange={(v) => params.set({ priority: v.join(",") })}
         style={{ minWidth: 160 }}

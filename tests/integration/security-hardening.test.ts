@@ -208,7 +208,7 @@ describe.skipIf(!TEST_DATABASE_URL)("security hardening", () => {
       expect((await fetch(`${server.url}/health-check`)).status).toBe(200);
       expect((await fetch(`${server.url}/api/instance-config`)).status).toBe(200);
 
-      config.RATE_LIMIT_ENABLED = "true";
+      config.RATE_LIMIT_ENABLED = true;
       try {
         let served = 0;
         let refused = false;
@@ -222,7 +222,7 @@ describe.skipIf(!TEST_DATABASE_URL)("security hardening", () => {
         expect(served).toBeGreaterThanOrEqual(250);
         for (const path of paths) expect((await fetch(`${server.url}${path}`)).status, path).toBe(429);
       } finally {
-        config.RATE_LIMIT_ENABLED = "false";
+        config.RATE_LIMIT_ENABLED = false;
       }
     });
   });

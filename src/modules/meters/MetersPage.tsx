@@ -3,15 +3,15 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { useSearch } from "../../api/hooks";
+import { textFilter } from "../../api/hooks";
 import { useAuth } from "../../app/auth";
-import { DataList, SearchBox, useListParams } from "../../components/DataList";
+import { DataList, SearchBox, useListParams, useListSearch } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { Empty } from "../../components/States";
 import { formatDate } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { MeterFormModal } from "./MeterForm";
 import type { MeterShowDTO } from "./types";
 
@@ -23,17 +23,7 @@ export default function MetersPage() {
   const [creating, setCreating] = useState(false);
   const allowed = canView(PermissionEntity.METERS);
 
-  const query = useSearch<MeterShowDTO>(
-    "meters",
-    {
-      filterFields: params.q ? [{ field: "name", operation: "cn", value: params.q }] : [],
-      pageNum: params.page,
-      pageSize: 20,
-      sortField: params.sort,
-      direction: params.dir,
-    },
-    allowed,
-  );
+  const query = useListSearch<MeterShowDTO>("meters", params, textFilter(params.q, ["name"]), { enabled: allowed });
 
   if (!allowed) return <Forbidden />;
 

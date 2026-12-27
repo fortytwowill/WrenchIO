@@ -1,13 +1,15 @@
 // PDF report: pick what goes in it, then download it or e-mail it to customers / contractors.
 import { Button, Checkbox, Fieldset, Modal, SimpleGrid, Stack, Textarea } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
+import { usePhone } from "../../lib/use-phone";
 import { notifications } from "@mantine/notifications";
 import { Download, Send } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "../../api/client";
-import { EntityMultiSelect, refs } from "../../components/EntitySelect";
+import { api, send } from "../../api/client";
+import { EntityMultiSelect } from "../../components/EntitySelect";
+import { refs } from "../../lib/refs";
 import { FormModal } from "../../components/FormModal";
+import { notifyError } from "../../lib/notify";
 
 const FIELDS = [
   "workOrderInformation",
@@ -26,18 +28,8 @@ type ReportConfig = Record<(typeof FIELDS)[number], boolean>;
 
 const allFields = () => Object.fromEntries(FIELDS.map((f) => [f, true])) as ReportConfig;
 
-/** The API client only reads JSON; the report is a PDF. */
-async function download(woId: number, config: ReportConfig, language: string, fileName: string) {
-  const res = await fetch(`/api/work-orders/report/${woId}/stream`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-locale": language },
-    credentials: "same-origin",
-    body: JSON.stringify(config),
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new ApiError(res.status, typeof data?.message === "string" ? data.message : "");
-  }
+async function download(woId: number, config: ReportConfig, fileName: string) {
+  const res = await send("POST", `work-orders/report/${woId}/stream`, config);
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
@@ -66,17 +58,17 @@ function ReportFields({ value, onChange }: { value: ReportConfig; onChange: (val
 }
 
 export function DownloadReport({ woId, fileName, onClose }: { woId: number; fileName: string; onClose: () => void }) {
-  const { t, i18n } = useTranslation("work-orders");
-  const phone = useMediaQuery("(max-width: 48em)");
+  const { t } = useTranslation("work-orders");
+  const phone = usePhone();
   const [config, setConfig] = useState(allFields);
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      await download(woId, config, i18n.language, fileName);
+      await download(woId, config, fileName);
       onClose();
     } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e as Error).message || t("common:state.error") });
+      notifyError(e);
     } finally {
       setBusy(false);
     }

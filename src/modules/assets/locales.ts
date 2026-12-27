@@ -8,17 +8,6 @@ const en = {
   qrLabel: "QR label",
   printLabel: "Print label",
   labelHelp: "Scan this code to open the asset.",
-  status: {
-    OPERATIONAL: "Operational",
-    MODERNIZATION: "Modernization",
-    DOWN: "Down",
-    STANDBY: "Standby",
-    INSPECTION_SCHEDULED: "Inspection scheduled",
-    COMMISSIONING: "Commissioning",
-    EMERGENCY_SHUTDOWN: "Emergency shutdown",
-  },
-  priority: { HIGH: "High", MEDIUM: "Medium", LOW: "Low", NONE: "None" },
-  woStatus: { OPEN: "Open", IN_PROGRESS: "In progress", ON_HOLD: "On hold", COMPLETE: "Complete" },
   fields: {
     customId: "Asset number",
     name: "Name",
@@ -77,12 +66,10 @@ const en = {
   archive: "Archive",
   unarchive: "Unarchive",
   archived: "Archived",
-  archiveFailed: "Could not change whether this asset is archived.",
   expand: "Show sub-assets of {{name}}",
   collapse: "Hide sub-assets of {{name}}",
   view: { label: "View", list: "List", tree: "Hierarchy" },
   statusChanged: "Status updated",
-  statusFailed: "Could not change the status.",
 };
 
 const fr: typeof en = {
@@ -95,17 +82,6 @@ const fr: typeof en = {
   qrLabel: "Étiquette QR",
   printLabel: "Imprimer l'étiquette",
   labelHelp: "Scannez ce code pour ouvrir l'actif.",
-  status: {
-    OPERATIONAL: "En service",
-    MODERNIZATION: "Modernisation",
-    DOWN: "En panne",
-    STANDBY: "En attente",
-    INSPECTION_SCHEDULED: "Inspection prévue",
-    COMMISSIONING: "Mise en service",
-    EMERGENCY_SHUTDOWN: "Arrêt d'urgence",
-  },
-  priority: { HIGH: "Élevée", MEDIUM: "Moyenne", LOW: "Faible", NONE: "Aucune" },
-  woStatus: { OPEN: "Ouvert", IN_PROGRESS: "En cours", ON_HOLD: "En pause", COMPLETE: "Terminé" },
   fields: {
     customId: "Numéro d'actif",
     name: "Nom",
@@ -164,12 +140,10 @@ const fr: typeof en = {
   archive: "Archiver",
   unarchive: "Désarchiver",
   archived: "Archivé",
-  archiveFailed: "Impossible de changer l'archivage de cet actif.",
   expand: "Afficher les sous-actifs de {{name}}",
   collapse: "Masquer les sous-actifs de {{name}}",
   view: { label: "Affichage", list: "Liste", tree: "Hiérarchie" },
   statusChanged: "Statut mis à jour",
-  statusFailed: "Impossible de changer le statut.",
 };
 
 const es: typeof en = {
@@ -182,17 +156,6 @@ const es: typeof en = {
   qrLabel: "Etiqueta QR",
   printLabel: "Imprimir etiqueta",
   labelHelp: "Escanea este código para abrir el activo.",
-  status: {
-    OPERATIONAL: "Operativo",
-    MODERNIZATION: "En modernización",
-    DOWN: "Fuera de servicio",
-    STANDBY: "En espera",
-    INSPECTION_SCHEDULED: "Inspección programada",
-    COMMISSIONING: "En puesta en marcha",
-    EMERGENCY_SHUTDOWN: "Paro de emergencia",
-  },
-  priority: { HIGH: "Alta", MEDIUM: "Media", LOW: "Baja", NONE: "Ninguna" },
-  woStatus: { OPEN: "Abierta", IN_PROGRESS: "En curso", ON_HOLD: "En pausa", COMPLETE: "Completada" },
   fields: {
     customId: "Número de activo",
     name: "Nombre",
@@ -251,12 +214,10 @@ const es: typeof en = {
   archive: "Archivar",
   unarchive: "Desarchivar",
   archived: "Archivado",
-  archiveFailed: "No se pudo cambiar el archivado de este activo.",
   expand: "Mostrar los subactivos de {{name}}",
   collapse: "Ocultar los subactivos de {{name}}",
   view: { label: "Vista", list: "Lista", tree: "Jerarquía" },
   statusChanged: "Estado actualizado",
-  statusFailed: "No se pudo cambiar el estado.",
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

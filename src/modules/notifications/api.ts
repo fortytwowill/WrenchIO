@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router";
 import { useSearch, useWrite } from "../../api/hooks";
 import { api } from "../../api/client";
+import { notifyError } from "../../lib/notify";
 
 export type Notification = {
   id: number;
@@ -48,4 +49,7 @@ export function useOpenNotification() {
   };
 }
 
-export const useReadAll = () => useWrite(() => api.get("notifications/read-all"), "notifications");
+export function useReadAll() {
+  const { mutate, isPending } = useWrite(() => api.get("notifications/read-all"), "notifications");
+  return { isPending, readAll: () => mutate(undefined, { onError: notifyError }) };
+}

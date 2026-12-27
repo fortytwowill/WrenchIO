@@ -1,14 +1,6 @@
 /** Work order search fields, the per-person restriction of results, and the calendar. */
 import { and, count, eq, exists, gte, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
-import {
-  db,
-  request,
-  workOrder,
-  workOrderAssignedTo,
-  workOrderCustomers,
-  workOrderFiles,
-} from "../db/index.ts";
-import { actor } from "../lib/context.ts";
+import { db, request, workOrder } from "../db/index.ts";
 import { Priority, StatusStatus } from "../lib/enums.ts";
 import { forbidden } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
@@ -16,37 +8,16 @@ import { searchWhere, type FilterField, type SearchCriteria, type SearchFields }
 import { pmCalendarEvents } from "./preventive-maintenances.ts";
 import { assignedToMe, viewableWhere } from "./work-order-access.ts";
 import { baseMiniOf } from "./work-order-dto.ts";
+import { baseLinks } from "./planning-base.ts";
+import { joined } from "./links.ts";
+import { listedCompanies } from "../lib/tenant.ts";
 
-const assignedTo = {
-  column: workOrderAssignedTo.assignedToId,
-  exists: (condition: SQL) =>
-    exists(
-      db
-        .select({ x: sql`1` })
-        .from(workOrderAssignedTo)
-        .where(and(eq(workOrderAssignedTo.workOrderId, workOrder.id), condition)),
-    ),
-};
-const customers = {
-  column: workOrderCustomers.customersId,
-  exists: (condition: SQL) =>
-    exists(
-      db
-        .select({ x: sql`1` })
-        .from(workOrderCustomers)
-        .where(and(eq(workOrderCustomers.workOrderId, workOrder.id), condition)),
-    ),
-};
-const files = {
-  column: workOrderFiles.filesId,
-  exists: (condition: SQL) =>
-    exists(
-      db
-        .select({ x: sql`1` })
-        .from(workOrderFiles)
-        .where(and(eq(workOrderFiles.workOrderId, workOrder.id), condition)),
-    ),
-};
+const links = Object.fromEntries(
+  Object.entries(baseLinks.workOrder).flatMap(([name, link]) => {
+    const field = joined(link, workOrder.id);
+    return [[name, field], [`${name}.id`, field]];
+  }),
+);
 
 const requestedBy = {
   column: request.createdBy,
@@ -92,26 +63,15 @@ export const workOrderFields: SearchFields = {
   company: workOrder.companyId,
   ...references,
   ...Object.fromEntries(Object.entries(references).map(([name, column]) => [`${name}.id`, column])),
-  assignedTo,
-  "assignedTo.id": assignedTo,
-  customers,
-  "customers.id": customers,
-  files,
-  "files.id": files,
+  ...links,
   "parentRequest.createdBy": requestedBy,
-};
-
-/** Super accounts see their child companies, everyone else their own. */
-const companyIds = (): number[] => {
-  const me = actor();
-  return me.childCompanyIds.length ? me.childCompanyIds : [me.companyId];
 };
 
 /** Adds what this person may see; `assignedToUser` is the client's "only mine" switch, honoured for full viewers. */
 async function restriction(filters: FilterField[]): Promise<{ scope: SQL | undefined; filters: FilterField[] }> {
   const onlyMine = filters.some((f) => f.field === "assignedToUser") && can("viewOther", "WORK_ORDERS");
   const rest = filters.filter((f) => f.field !== "assignedToUser");
-  const scope = and(inArray(workOrder.companyId, companyIds()), viewableWhere(), onlyMine ? assignedToMe() : undefined);
+  const scope = and(inArray(workOrder.companyId, listedCompanies()), viewableWhere(), onlyMine ? assignedToMe() : undefined);
   return { scope, filters: rest };
 }
 
@@ -159,7 +119,7 @@ export interface DateRange {
 /** `POST /work-orders/events`: scheduled work orders plus upcoming preventive maintenance runs. */
 export async function calendarEvents(range: DateRange, companyId: number | null): Promise<unknown[]> {
   if (!can("view", "WORK_ORDERS")) throw forbidden();
-  let companies = companyIds();
+  let companies = listedCompanies();
   if (companyId !== null) {
     if (!companies.includes(companyId)) throw forbidden();
     companies = [companyId];

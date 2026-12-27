@@ -5,18 +5,18 @@ import { requireClient } from "../auth/require-actor.ts";
 import { asset, assetDowntime, db } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { badRequest, forbidden, HttpError } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
 import { findOwned } from "../lib/tenant.ts";
-import { zDate, zRef } from "../services/asset-schemas.ts";
 import { canEditAsset, canViewAsset, viewableAsset } from "../services/assets.ts";
 import { assertNoOverlap, downtimeShow } from "../services/downtimes.ts";
+import { zRef, zDate } from "../lib/inputs.ts";
 
 export const router = Router();
 
 const duration = z.number().int().min(0).max(2_000_000_000).nullish().transform((v) => v ?? 0);
 const createBody = z.object({ asset: zRef, startsOn: zDate, duration });
-const patchBody = z.object({ startsOn: zDate, duration });
+const downtimePatch = z.object({ startsOn: zDate, duration });
 
 async function withAsset(id: number) {
   const row = await findOwned(assetDowntime, id);
@@ -62,9 +62,10 @@ router.post("/asset-downtimes", requireClient, async (req, res) => {
 router.patch("/asset-downtimes/:id", requireClient, async (req, res) => {
   const { row, owner } = await withAsset(intParam(req));
   if (!(await canEditAsset(owner))) throw new HttpError(406, "errors.forbidden");
-  const input = body(req, patchBody);
-  if (!input.startsOn) throw badRequest("errors.invalidField", { field: "startsOn" });
-  await assertNoOverlap(db, owner.id, input.startsOn, input.duration, row.id);
+  const input = patchBody(req, downtimePatch);
+  if (input.startsOn === null) throw badRequest("errors.invalidField", { field: "startsOn" });
+  const startsOn = input.startsOn ?? row.startsOn;
+  if (startsOn) await assertNoOverlap(db, owner.id, startsOn, input.duration ?? row.duration, row.id);
   const [updated] = await db
     .update(assetDowntime)
     .set({ startsOn: input.startsOn, duration: input.duration, ...updatedByActor() })

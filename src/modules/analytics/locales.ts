@@ -96,18 +96,6 @@ const en = {
     received: "Received",
     resolved: "Resolved",
   },
-  status: {
-    OPEN: "Open",
-    IN_PROGRESS: "In progress",
-    ON_HOLD: "On hold",
-    COMPLETE: "Complete",
-  },
-  priority: {
-    NONE: "No priority",
-    LOW: "Low",
-    MEDIUM: "Medium",
-    HIGH: "High",
-  },
   chart: {
     max: "Highest value: {{value}}",
     table: "Show data table",
@@ -226,18 +214,6 @@ const fr: typeof en = {
     received: "Reçues",
     resolved: "Résolues",
   },
-  status: {
-    OPEN: "Ouvert",
-    IN_PROGRESS: "En cours",
-    ON_HOLD: "En attente",
-    COMPLETE: "Terminé",
-  },
-  priority: {
-    NONE: "Sans priorité",
-    LOW: "Basse",
-    MEDIUM: "Moyenne",
-    HIGH: "Haute",
-  },
   chart: {
     max: "Valeur la plus élevée : {{value}}",
     table: "Afficher le tableau des données",
@@ -355,18 +331,6 @@ const es: typeof en = {
     cancelled: "Canceladas",
     received: "Recibidas",
     resolved: "Resueltas",
-  },
-  status: {
-    OPEN: "Abierta",
-    IN_PROGRESS: "En curso",
-    ON_HOLD: "En espera",
-    COMPLETE: "Terminada",
-  },
-  priority: {
-    NONE: "Sin prioridad",
-    LOW: "Baja",
-    MEDIUM: "Media",
-    HIGH: "Alta",
   },
   chart: {
     max: "Valor más alto: {{value}}",

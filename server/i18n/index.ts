@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import { LOCALES, type Locale, localeFromTag } from "../../src/i18n/locales.ts";
+import { LOCALES, type Locale, localeFromTag } from "./locales.ts";
 
 export type Catalog = Record<string, Record<string, string>>;
 export type Catalogs = Record<Locale, Catalog>;
@@ -8,7 +8,6 @@ export type Catalogs = Record<Locale, Catalog>;
 const messages: Catalogs = { "en-CA": {}, "fr-CA": {}, "es-419": {} };
 const dir = new URL("./messages/", import.meta.url).pathname;
 for (const file of new Bun.Glob("*.ts").scanSync(dir)) {
-  if (file.startsWith(".")) continue;
   const namespace = file.slice(0, -3);
   const catalog = ((await import(/* @vite-ignore */ `./messages/${file}`)) as { default: Record<Locale, Record<string, string>> })
     .default;

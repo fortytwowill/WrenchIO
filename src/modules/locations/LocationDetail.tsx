@@ -1,6 +1,6 @@
 import { Anchor, Button, Group, Image, Stack, Tabs } from "@mantine/core";
 import { Copy, Pencil } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { useGet, useRemove } from "../../api/hooks";
@@ -11,18 +11,19 @@ import { Field } from "../../components/Field";
 import { FileList, useCopiedFiles } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Empty, Failed, Loading, Rows } from "../../components/States";
 import { formatDate, personName } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { FloorPlans } from "./FloorPlans";
 import { LocationFormModal, toLocationForm } from "./LocationForm";
 import type { LocationShowDTO } from "./types";
+import type { Priority, StatusStatus } from "../../../server/lib/enums";
+import { useWorkOrderSummary } from "../../components/status";
 
 const MapView = lazy(() => import("./MapView"));
 
-type Query<T> = { data?: T[]; isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
 type AssetRow = { id: number; name: string; customId: string };
-type WorkOrderRow = { id: number; title: string; status: string; priority: string; dueDate: string | null };
+type WorkOrderRow = { id: number; title: string; status: StatusStatus; priority: Priority; dueDate: string | null };
 
 const P = PermissionEntity.LOCATIONS;
 
@@ -42,6 +43,7 @@ export default function LocationDetail() {
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/location/${locationId}`, allowed);
   const children = useGet<LocationShowDTO[]>(`locations/children/${locationId}`, allowed);
   const remove = useRemove("locations");
+  const summary = useWorkOrderSummary();
 
   if (!allowed) return <Forbidden />;
   if (location.isPending) return <Loading />;
@@ -141,7 +143,7 @@ export default function LocationDetail() {
                     {w.title}
                   </Anchor>
                   <span>
-                    {t(`woStatus.${w.status}`)} · {t(`priority.${w.priority}`)}
+                    {summary(w)}
                     {w.dueDate ? ` · ${formatDate(w.dueDate)}` : ""}
                   </span>
                 </Stack>
@@ -170,7 +172,7 @@ export default function LocationDetail() {
           <Stack>
             <Field label={t("fields.workers")}>{l.workers.map(personName).join(", ")}</Field>
             <Field label={t("fields.teams")}>{l.teams.map((x) => x.name).join(", ")}</Field>
-            <Field label={t("fields.vendors")}>{l.vendors.map((x) => x.name).join(", ")}</Field>
+            <Field label={t("fields.vendors")}>{l.vendors.map((x) => x.companyName).join(", ")}</Field>
             <Field label={t("fields.customers")}>{l.customers.map((x) => x.name).join(", ")}</Field>
           </Stack>
         </Tabs.Panel>
@@ -184,19 +186,6 @@ export default function LocationDetail() {
           onClose={() => setDuplicating(false)}
         />
       )}
-    </Stack>
-  );
-}
-
-function Rows<T extends { id: number }>({ query, render, empty }: { query: Query<T>; render: (row: T) => ReactNode; empty: string }) {
-  if (query.isError && !query.data) return <Failed error={query.error} onRetry={() => void query.refetch()} />;
-  if (!query.data) return <Loading rows={2} />;
-  if (query.data.length === 0) return <Empty message={empty} />;
-  return (
-    <Stack gap="sm">
-      {query.data.map((row) => (
-        <div key={row.id}>{render(row)}</div>
-      ))}
     </Stack>
   );
 }

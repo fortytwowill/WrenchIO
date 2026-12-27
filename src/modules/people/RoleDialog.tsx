@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/auth";
 import { useSave } from "../../api/hooks";
 import { FormModal } from "../../components/FormModal";
-import { PermissionEntity, type PermissionRoot, type Role } from "../../models/owns/role";
+import { PermissionEntity, type PermissionRoot, type Role } from "../../app/permissions";
 
 const KINDS: PermissionRoot[] = [
   "viewPermissions",

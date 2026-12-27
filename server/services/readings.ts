@@ -9,82 +9,63 @@ import { emitWebhook } from "../lib/webhooks.ts";
 import { dayOf, startOfDay } from "./days.ts";
 import { meterUserIds, type MeterRow } from "./meters.ts";
 import { workOrderInput } from "./triggers.ts";
-import { afterWorkOrderCreated, createWorkOrder } from "./work-orders.ts";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { createWorkOrder } from "./work-orders.ts";
 
 type ReadingRow = typeof reading.$inferSelect;
 type TriggerRow = typeof workOrderMeterTrigger.$inferSelect;
 
-interface Fired {
-  trigger: TriggerRow;
-  workOrderId: number;
-}
+const announce = (meter: MeterRow, trigger: TriggerRow, value: number, workOrderId: number): AfterCommit => async () => {
+  const condition = WorkOrderMeterTriggerCondition[trigger.triggerCondition]!;
+  await notify({
+    userIds: await meterUserIds(meter.id),
+    type: "METER",
+    resourceId: meter.id,
+    messageKey: condition === "LESS_THAN" ? "reading_less_than" : "reading_more_than",
+    params: { name: meter.name, value: trigger.value, unit: meter.unit ?? "" },
+  });
+  await emitWebhook(actor().companyId, "METER_TRIGGER_STATUS_CHANGE", {
+    meterId: meter.id,
+    meterName: meter.name,
+    meterTriggerId: trigger.id,
+    meterTriggerName: trigger.name,
+    readingValue: value,
+    triggerValue: trigger.value,
+    triggerCondition: condition,
+    workOrderId,
+  });
+};
 
-async function fire(tx: Tx, meterId: number, value: number): Promise<Fired[]> {
+/** Creates the work order of every trigger this value sets off. */
+async function fire(tx: Tx, meter: MeterRow, value: number, effects: AfterCommit[]): Promise<void> {
   const triggers = await tx
     .select()
     .from(workOrderMeterTrigger)
-    .where(eq(workOrderMeterTrigger.meterId, meterId))
+    .where(eq(workOrderMeterTrigger.meterId, meter.id))
     .orderBy(asc(workOrderMeterTrigger.id));
-  const fired: Fired[] = [];
   for (const trigger of triggers) {
     const lessThan = WorkOrderMeterTriggerCondition[trigger.triggerCondition] === "LESS_THAN";
-    if (lessThan ? value < trigger.value : value > trigger.value) {
-      fired.push({ trigger, workOrderId: await createWorkOrder({ ...(await workOrderInput(trigger, tx)), tx }) });
-    }
-  }
-  return fired;
-}
-
-async function announce(meter: MeterRow, value: number, fired: Fired[]): Promise<void> {
-  if (!fired.length) return;
-  const userIds = await meterUserIds(meter.id);
-  for (const { trigger, workOrderId } of fired) {
-    const condition = WorkOrderMeterTriggerCondition[trigger.triggerCondition]!;
-    if (userIds.length) {
-      await notify({
-        userIds,
-        type: "METER",
-        resourceId: meter.id,
-        messageKey: condition === "LESS_THAN" ? "reading_less_than" : "reading_more_than",
-        params: { name: meter.name, value: trigger.value, unit: meter.unit ?? "" },
-      });
-    }
-    await afterWorkOrderCreated(workOrderId);
-    await emitWebhook(actor().companyId, "METER_TRIGGER_STATUS_CHANGE", {
-      meterId: meter.id,
-      meterName: meter.name,
-      meterTriggerId: trigger.id,
-      meterTriggerName: trigger.name,
-      readingValue: value,
-      triggerValue: trigger.value,
-      triggerCondition: condition,
-      workOrderId,
-    });
+    if (lessThan ? value >= trigger.value : value <= trigger.value) continue;
+    const workOrderId = await createWorkOrder(tx, await workOrderInput(trigger, tx), effects);
+    effects.push(announce(meter, trigger, value, workOrderId));
   }
 }
 
-export async function recordReading(meter: MeterRow, value: number): Promise<ReadingRow> {
-  const { row, fired } = await db.transaction(async (tx) => {
-    const fired = await fire(tx, meter.id, value);
-    const [row] = await tx.insert(reading).values({ meterId: meter.id, value, ...createdByActor() }).returning();
-    return { row: row!, fired };
+async function saveReading(meter: MeterRow, value: number, write: (tx: Tx) => Promise<ReadingRow[]>): Promise<ReadingRow> {
+  const effects: AfterCommit[] = [];
+  const row = await db.transaction(async (tx) => {
+    await fire(tx, meter, value, effects);
+    return (await write(tx))[0]!;
   });
-  await announce(meter, value, fired);
+  await afterCommit(effects);
   return row;
 }
 
-export async function reviseReading(meter: MeterRow, id: number, value: number): Promise<ReadingRow> {
-  const { row, fired } = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(reading)
-      .set({ value, ...updatedByActor() })
-      .where(eq(reading.id, id))
-      .returning();
-    return { row: row!, fired: await fire(tx, meter.id, value) };
-  });
-  await announce(meter, value, fired);
-  return row;
-}
+export const recordReading = (meter: MeterRow, value: number) =>
+  saveReading(meter, value, (tx) => tx.insert(reading).values({ meterId: meter.id, value, ...createdByActor() }).returning());
+
+export const reviseReading = (meter: MeterRow, id: number, value: number) =>
+  saveReading(meter, value, (tx) => tx.update(reading).set({ value, ...updatedByActor() }).where(eq(reading.id, id)).returning());
 
 /** At most 30 buckets of whole days in the company's zone; each gives the mean of its readings. */
 export async function histogram(meterId: number, start: Date, end: Date, zone: string) {

@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { Client, type Entry } from "ldapts";
+import { Client, type Entry, InvalidCredentialsError } from "ldapts";
 import { config } from "../config.ts";
 import { db, ownUser, user } from "../db/index.ts";
 import { createSignIn, endSessions } from "../auth/credentials.ts";
@@ -7,11 +7,11 @@ import { hashPassword } from "../auth/password.ts";
 import type { UserRow } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
-import { resetLogin, tryLogin } from "../lib/rate-limit.ts";
+import { orTooManyRequests, resetLogin, tryLogin } from "../lib/rate-limit.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 import { insertPerson } from "./signup.ts";
-import { withoutQueryValues } from "../lib/sentry.ts";
+import { logFailure } from "../lib/sentry.ts";
 
 const USERNAME = config.LDAP_ATTR_USERNAME;
 const OBJECT_CLASS = config.LDAP_OBJECT_CLASS;
@@ -148,10 +148,11 @@ export async function ldapAuthenticate(input: string, password: string, address:
     if (matches.length !== 1) return null;
     // Counted on the entry found, not the typed text: a directory reads many spellings as one name.
     const attempts = `ldap:${matches[0]!.dn.toLowerCase()}`;
-    if (!(await tryLogin(attempts, address))) throw new HttpError(429, "errors.tooManyRequests");
+    await orTooManyRequests(tryLogin(attempts, address));
     try {
       await client.bind(matches[0]!.dn, password);
-    } catch {
+    } catch (error) {
+      if (!(error instanceof InvalidCredentialsError)) throw error;
       return null;
     }
     await resetLogin(attempts, address);
@@ -183,8 +184,8 @@ export async function syncLdapUsers(): Promise<void> {
   if (!config.LDAP_SYNC_ENABLED || !config.LDAP_URL) return;
   const companyId = await ldapCompanyId();
   if (!companyId) return;
-  const create = config.LDAP_SYNC_CREATE !== "false";
-  const update = config.LDAP_SYNC_UPDATE !== "false";
+  const create = config.LDAP_SYNC_CREATE;
+  const update = config.LDAP_SYNC_UPDATE;
   const disable = config.LDAP_SYNC_DISABLE;
 
   // A directory error throws here: an empty answer must never disable everyone.
@@ -228,7 +229,7 @@ export async function syncLdapUsers(): Promise<void> {
     for (const [name, entry] of directory) {
       if (known.has(name)) continue;
       // One clash (an address already in use) must not stop the rest.
-      await createLdapPerson(name, entry, companyId).catch((error: unknown) => console.error(`LDAP sync: could not add ${name}`, withoutQueryValues(error)));
+      await createLdapPerson(name, entry, companyId).catch((error: unknown) => logFailure(error, `LDAP sync: could not add ${name}`));
     }
   }
 }

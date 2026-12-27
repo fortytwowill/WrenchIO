@@ -1,5 +1,7 @@
 /** Part lines of work orders and purchase orders. */
-import { eq, inArray } from "drizzle-orm";
+import { zRequiredRef, zRef } from "../lib/inputs.ts";
+import { markReacted } from "../services/work-order-audit.ts";
+import { eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, type Tx, part, partQuantity, purchaseOrder, workOrder } from "../db/index.ts";
@@ -7,12 +9,14 @@ import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { can } from "../lib/permissions.ts";
+import { can, canEdit } from "../lib/permissions.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
-import { canEdit, canView, must, ref, requireClient } from "../services/inventory.ts";
-import { type AfterCommit, afterCommit, consumePart, partQuantitiesShow, type PartQuantityRow } from "../services/parts.ts";
-import { emitPurchaseOrderWebhook, lockUnapproved } from "../services/purchase-orders.ts";
+import { canView, must } from "../services/inventory.ts";
+import { consumePart, partQuantitiesShow, type PartQuantityRow } from "../services/parts.ts";
+import { emitPurchaseOrderWebhook, lockUnapproved, orderLines, saveOrderLines } from "../services/purchase-orders.ts";
 import { canEditWorkOrder, canViewWorkOrder } from "../services/work-order-access.ts";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { requireClient } from "../auth/require-actor.ts";
 
 export const router = Router();
 const PO = "PURCHASE_ORDERS";
@@ -71,8 +75,7 @@ router.patch("/part-quantities/work-order/:id", requireClient, async (req, res) 
   const effects = await db.transaction(async (tx) => {
     // Serialises concurrent edits of this work order's parts.
     await tx.select({ id: workOrder.id }).from(workOrder).where(eq(workOrder.id, order.id)).for("update");
-    if (!order.firstTimeToReact)
-      await tx.update(workOrder).set({ firstTimeToReact: new Date() }).where(eq(workOrder.id, order.id));
+    await markReacted(tx, order);
     // Locked, so a concurrent change or delete of one line cannot make stock come back wrong or twice.
     await tx.select({ id: partQuantity.id }).from(partQuantity).where(eq(partQuantity.workOrderId, order.id)).for("update");
     const lines = await linesOf(partQuantity.workOrderId, order.id, tx);
@@ -95,33 +98,10 @@ router.patch("/part-quantities/work-order/:id", requireClient, async (req, res) 
 });
 
 router.patch("/part-quantities/purchase-order/:id", requireClient, async (req, res) => {
-  const wanted = body(req, z.array(z.object({ quantity, part: z.object({ id: z.number().int() }) })));
+  const wanted = body(req, orderLines);
   const order = await editablePurchaseOrder(intParam(req));
   await assertRefs(part, "part", wanted.map((w) => w.part));
-  const changed = await db.transaction(async (tx) => {
-    await lockUnapproved(tx, order.id);
-    const lines = await linesOf(partQuantity.purchaseOrderId, order.id, tx);
-    for (const item of wanted) {
-      const existing = lines.find((l) => l.partId === item.part.id);
-      if (existing)
-        await tx
-          .update(partQuantity)
-          .set({ quantity: item.quantity, ...updatedByActor() })
-          .where(eq(partQuantity.id, existing.id));
-      else
-        await tx.insert(partQuantity).values({
-          companyId: order.companyId,
-          partId: item.part.id,
-          purchaseOrderId: order.id,
-          quantity: item.quantity,
-          isDemo: false,
-          ...createdByActor(),
-        });
-    }
-    const removed = lines.filter((l) => !wanted.some((w) => w.part.id === l.partId)).map((l) => l.id);
-    if (removed.length) await tx.delete(partQuantity).where(inArray(partQuantity.id, removed));
-    return removed.length > 0 || wanted.some((w) => lines.find((l) => l.partId === w.part.id)?.quantity !== w.quantity);
-  });
+  const changed = await db.transaction(async (tx) => saveOrderLines(tx, await lockUnapproved(tx, order.id), wanted));
   if (changed) await afterCommit([() => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", order.id)]);
   res.json(await partQuantitiesShow(await linesOf(partQuantity.purchaseOrderId, order.id)));
 });
@@ -132,21 +112,21 @@ router.get("/part-quantities/:id", async (req, res) => {
 });
 
 router.post("/part-quantities", requireClient, async (req, res) => {
-  const input = body(req, z.object({ quantity, part: z.object({ id: z.number().int() }), workOrder: ref, purchaseOrder: ref }));
-  const order = input.purchaseOrder ? await editablePurchaseOrder(input.purchaseOrder.id) : undefined;
-  const work = input.workOrder ? await editableWorkOrder(input.workOrder.id) : undefined;
+  const input = body(req, z.object({ quantity, part: zRequiredRef, workOrder: zRef, purchaseOrder: zRef }));
+  const order = input.purchaseOrder ? await editablePurchaseOrder(input.purchaseOrder) : undefined;
+  const work = input.workOrder ? await editableWorkOrder(input.workOrder) : undefined;
   await assertRefs(part, "part", input.part);
   const { row, effect } = await db.transaction(async (tx) => {
     if (order) await lockUnapproved(tx, order.id);
-    const after = work ? await consumePart(tx, { partId: input.part.id, quantity: input.quantity, workOrder: work }) : async () => {};
+    const after = work ? await consumePart(tx, { partId: input.part, quantity: input.quantity, workOrder: work }) : async () => {};
     const [row] = await tx
       .insert(partQuantity)
       .values({
         // A super account may be editing a child company's order.
         companyId: work?.companyId ?? order?.companyId ?? actor().companyId,
-        partId: input.part.id,
-        workOrderId: input.workOrder?.id ?? null,
-        purchaseOrderId: input.purchaseOrder?.id ?? null,
+        partId: input.part,
+        workOrderId: input.workOrder,
+        purchaseOrderId: input.purchaseOrder,
         quantity: input.quantity,
         isDemo: false,
         ...createdByActor(),

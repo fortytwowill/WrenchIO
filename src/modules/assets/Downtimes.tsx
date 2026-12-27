@@ -6,11 +6,11 @@ import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { useAuth } from "../../app/auth";
 import { ConfirmButton } from "../../components/ConfirmButton";
-import { fromDateInput, toDateInput } from "../../components/CustomFields";
+import { fromDateInput, toDateInput } from "../../lib/dates";
 import { FormModal } from "../../components/FormModal";
-import { Empty, Failed, Loading } from "../../components/States";
+import { QueryState } from "../../components/States";
 import { formatDateTime, formatHours } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 
 type Downtime = { id: number; startsOn: string; duration: number; createdBy?: number | null };
 
@@ -33,29 +33,25 @@ export function Downtimes({ assetId }: { assetId: number }) {
           </Button>
         </Group>
       )}
-      {query.isError && !query.data ? (
-        <Failed error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.data ? (
-        <Loading rows={2} />
-      ) : query.data.length === 0 ? (
-        <Empty message={t("downtime.empty")} />
-      ) : (
-        query.data.map((d) => (
-          <Group key={d.id} justify="space-between">
-            <Text size="sm">
-              {formatDateTime(d.startsOn)} · {t("downtime.duration")}: {formatHours(d.duration / 3600)}
-            </Text>
-            <Group gap="xs">
-              {canEdit(P, d) && (
-                <ActionIcon variant="default" size={44} aria-label={t("downtime.edit")} onClick={() => setOpen(d)}>
-                  <Pencil aria-hidden size={16} />
-                </ActionIcon>
-              )}
-              {canDelete(P, d) && <ConfirmButton onConfirm={() => remove.mutateAsync(d.id)} />}
+      <QueryState query={query} empty={t("downtime.empty")} rows={2}>
+        {(data) =>
+          data.map((d) => (
+            <Group key={d.id} justify="space-between">
+              <Text size="sm">
+                {formatDateTime(d.startsOn)} · {t("downtime.duration")}: {formatHours(d.duration / 3600)}
+              </Text>
+              <Group gap="xs">
+                {canEdit(P, d) && (
+                  <ActionIcon variant="default" size={44} aria-label={t("downtime.edit")} onClick={() => setOpen(d)}>
+                    <Pencil aria-hidden size={16} />
+                  </ActionIcon>
+                )}
+                {canDelete(P, d) && <ConfirmButton onConfirm={() => remove.mutateAsync(d.id)} />}
+              </Group>
             </Group>
-          </Group>
-        ))
-      )}
+          ))
+        }
+      </QueryState>
       {open && <DowntimeModal assetId={assetId} record={open} onClose={() => setOpen(null)} />}
     </Stack>
   );

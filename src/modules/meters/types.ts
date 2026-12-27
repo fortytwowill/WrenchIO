@@ -1,4 +1,5 @@
 // Response shapes of GET /meters/{id}, GET /meters/search and GET /readings/meter/{id}.
+import type { Priority, WorkOrderMeterTriggerCondition } from "../../../server/lib/enums";
 import type { CustomFieldValueShow } from "../../components/CustomFields";
 
 type Mini = { id: number; name: string };
@@ -30,16 +31,12 @@ export interface ReadingRow {
 export interface TriggerShowDTO {
   id: number;
   name: string;
-  triggerCondition: "LESS_THAN" | "MORE_THAN";
+  triggerCondition: WorkOrderMeterTriggerCondition;
   value: number;
-  waitBefore: number;
-  recurrent: boolean;
   title: string;
   description: string | null;
-  priority: "NONE" | "LOW" | "MEDIUM" | "HIGH";
+  priority: Priority;
   estimatedDuration: number;
-  estimatedStartDate: string | null;
-  dueDate: string | null;
   requiredSignature: boolean;
   category: Mini | null;
   location: Mini | null;
@@ -49,6 +46,5 @@ export interface TriggerShowDTO {
   assignedTo: { id: number }[];
   customers: Mini[];
   files: { id: number; name: string; url: string }[];
-  image: { id: number } | null;
   customFieldValues: CustomFieldValueShow[];
 }

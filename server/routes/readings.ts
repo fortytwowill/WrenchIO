@@ -8,10 +8,10 @@ import { auditFields } from "../lib/dto.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { findOwned } from "../lib/tenant.ts";
-import { zDate, zRef } from "../services/asset-schemas.ts";
-import { accessibleMeter, lastReadings, meterEditable } from "../services/meters.ts";
+import { accessibleMeter, lastReadings, meterEditable, nextReadingDay } from "../services/meters.ts";
 import { histogram, recordReading, reviseReading } from "../services/readings.ts";
 import { dayOf } from "../services/days.ts";
+import { zRef, zDate } from "../lib/inputs.ts";
 
 export const router = Router();
 
@@ -42,8 +42,8 @@ router.post("/readings", requireClient, async (req, res) => {
   const found = await accessibleMeter(input.meter, "edit");
   const last = (await lastReadings([found.id])).get(found.id);
   if (last) {
-    const today = dayOf(new Date(), actor().preferences.timeZone);
-    if (today < dayOf(last, "UTC") + found.updateFrequency) throw new HttpError(406, "assets.frequencyNotRespected");
+    const zone = actor().preferences.timeZone;
+    if (dayOf(new Date(), zone) < nextReadingDay(last, found.updateFrequency, zone)) throw new HttpError(406, "assets.frequencyNotRespected");
   }
   res.json(readingShow(await recordReading(found, input.value)));
 });

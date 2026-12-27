@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
 import { localeOf, t } from "../i18n/index.ts";
-import { reportError, withoutQueryValues } from "./sentry.ts";
+import { logFailure } from "./sentry.ts";
 
 /** An error the caller should see. `key` is a server i18n key; unknown keys are sent as they are. */
 export class HttpError extends Error {
@@ -45,8 +45,6 @@ export function errorHandler(error: unknown, req: Request, res: Response, next: 
   if (code === "23505") return send(409, t(locale, "errors.duplicate"));
   if (code === "23503") return send(409, t(locale, "errors.inUse"));
 
-  const safe = withoutQueryValues(error);
-  console.error(safe);
-  reportError(safe);
+  logFailure(error);
   send(500, t(locale, "errors.unexpected"));
 }

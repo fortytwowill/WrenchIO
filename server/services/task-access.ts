@@ -4,16 +4,13 @@ import { actor } from "../lib/context.ts";
 import { forbidden } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
 import { findOwned } from "../lib/tenant.ts";
-import { workers } from "./planning-base.ts";
-import { assignedByPm, canViewPm, type PmRow } from "./preventive-maintenances.ts";
+import { canViewPm, pmWorkers, type PmRow } from "./preventive-maintenances.ts";
 import type { TaskRow } from "./tasks.ts";
 import { canEditWorkOrder, canViewWorkOrder, findWorkOrder } from "./work-order-access.ts";
 
 export async function canEditPm(row: PmRow): Promise<boolean> {
   const me = actor().id;
-  if (can("editOther", "PREVENTIVE_MAINTENANCES") || row.createdBy === me) return true;
-  const assigned = (await assignedByPm([row.id])).get(row.id) ?? [];
-  return (await workers(row, assigned)).includes(me);
+  return can("editOther", "PREVENTIVE_MAINTENANCES") || row.createdBy === me || (await pmWorkers(row)).includes(me);
 }
 
 /** A task follows the access rules of the record it hangs on. */

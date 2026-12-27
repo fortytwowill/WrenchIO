@@ -1,5 +1,6 @@
+import { zRefs, zBool } from "../lib/inputs.ts";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
@@ -17,13 +18,13 @@ import {
 import { t } from "../i18n/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds } from "../lib/dto.ts";
+import { auditFields, byIds, categoryShow } from "../lib/dto.ts";
 import { AssetStatus, PartField, StatusStatus, WebhookEvent, WOField } from "../lib/enums.ts";
-import { badRequest } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { setLinks, type Link } from "../services/links.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { open, seal } from "../lib/secret-seal.ts";
-import { findOwned, inCompany, refId } from "../lib/tenant.ts";
+import { findOwned, inCompany, assertSettingsRefs } from "../lib/tenant.ts";
 import { assertWebhookUrl, endpointFilters } from "../lib/webhooks.ts";
 
 export const router = Router();
@@ -48,10 +49,7 @@ async function show(rows: Endpoint[]) {
       lastTriggeredAt: row.lastTriggeredAt,
       assetStatuses: f.assetStatuses,
       workOrderStatuses: f.workOrderStatuses,
-      workOrderCategories: f.categoryIds.map((id) => {
-        const c = categories.get(id)!;
-        return { ...auditFields(c), name: c.name, description: c.description, demo: c.isDemo };
-      }),
+      workOrderCategories: f.categoryIds.map((id) => categoryShow(categories.get(id)!)),
       woFields: f.woFields,
       partFields: f.partFields,
       approved: row.approved,
@@ -60,67 +58,39 @@ async function show(rows: Endpoint[]) {
   });
 }
 
-const list = <const T extends readonly [string, ...string[]]>(values: T) => z.array(z.enum(values)).nullish();
+const list = <const T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .array(z.enum(values))
+    .nullish()
+    .transform((chosen) => [...new Set(chosen ?? [])]);
 
 const input = z.object({
   url: z.string().max(255),
   event: z.enum(WebhookEvent),
   assetStatuses: list(AssetStatus),
   workOrderStatuses: list(StatusStatus),
-  workOrderCategories: z.array(z.union([z.number(), z.object({ id: z.number() })])).nullish(),
+  workOrderCategories: zRefs,
   woFields: list(WOField),
   partFields: list(PartField),
-  approved: z.boolean().nullish(),
-  serialize: z.boolean().nullish(),
+  approved: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? null),
+  serialize: zBool,
 });
 type Input = z.infer<typeof input>;
 
-/** POST and PATCH answer with the lists as sent: Java echoes an omitted one as null, not []. */
-async function showSaved(row: Endpoint, data: Input) {
-  const [shown] = await show([row]);
-  return {
-    ...shown!,
-    assetStatuses: data.assetStatuses == null ? null : shown!.assetStatuses,
-    workOrderStatuses: data.workOrderStatuses == null ? null : shown!.workOrderStatuses,
-    workOrderCategories: data.workOrderCategories == null ? null : shown!.workOrderCategories,
-    woFields: data.woFields == null ? null : shown!.woFields,
-    partFields: data.partFields == null ? null : shown!.partFields,
-  };
-}
+/** Change events always carry the record. */
+const serialized = (event: WebhookEvent, wanted: boolean) => event.includes("_CHANGE") || wanted;
 
-/** Categories hang off the company settings, not the company. */
-async function categoryIds(data: Input): Promise<number[]> {
-  const ids = [...new Set((data.workOrderCategories ?? []).map((c) => refId(c)!))];
-  if (!ids.length) return ids;
-  const found = await db
-    .select({ id: workOrderCategory.id })
-    .from(workOrderCategory)
-    .where(and(inArray(workOrderCategory.id, ids), eq(workOrderCategory.companySettingsId, actor().companySettings.id)));
-  if (found.length !== ids.length) throw badRequest("errors.invalidReference", { field: "workOrderCategories" });
-  return ids;
-}
-
-/** Replaces the endpoint's filter lists. */
-async function saveFilters(tx: Tx, id: number, data: Input, categories: number[]) {
-  const children = [
-    webhookEndpointAssetStatuses,
-    webhookEndpointWorkOrderStatuses,
-    webhookEndpointWoFields,
-    webhookEndpointPartFields,
-    webhookEndpointWorkOrderCategories,
-  ];
-  for (const child of children) await tx.delete(child).where(eq(child.webhookEndpointId, id));
-  const webhookEndpointId = id;
-  if (data.assetStatuses?.length)
-    await tx.insert(webhookEndpointAssetStatuses).values(data.assetStatuses.map((assetStatuses) => ({ webhookEndpointId, assetStatuses })));
-  if (data.workOrderStatuses?.length)
-    await tx.insert(webhookEndpointWorkOrderStatuses).values(data.workOrderStatuses.map((workOrderStatuses) => ({ webhookEndpointId, workOrderStatuses })));
-  if (data.woFields?.length)
-    await tx.insert(webhookEndpointWoFields).values(data.woFields.map((woFields) => ({ webhookEndpointId, woFields })));
-  if (data.partFields?.length)
-    await tx.insert(webhookEndpointPartFields).values(data.partFields.map((partFields) => ({ webhookEndpointId, partFields })));
-  if (categories.length)
-    await tx.insert(webhookEndpointWorkOrderCategories).values(categories.map((workOrderCategoriesId) => ({ webhookEndpointId, workOrderCategoriesId })));
+/** Replaces the filter lists the input names. */
+async function saveFilters(tx: Tx, id: number, data: Partial<Input>) {
+  const filter = (table: Link["table"], ref: string): Link => ({ table, owner: "webhookEndpointId", ref });
+  await setLinks(filter(webhookEndpointAssetStatuses, "assetStatuses"), id, data.assetStatuses, tx);
+  await setLinks(filter(webhookEndpointWorkOrderStatuses, "workOrderStatuses"), id, data.workOrderStatuses, tx);
+  await setLinks(filter(webhookEndpointWoFields, "woFields"), id, data.woFields, tx);
+  await setLinks(filter(webhookEndpointPartFields, "partFields"), id, data.partFields, tx);
+  await setLinks(filter(webhookEndpointWorkOrderCategories, "workOrderCategoriesId"), id, data.workOrderCategories, tx);
 }
 
 const newSecret = () => `whsec_${randomBytes(32).toString("hex")}`;
@@ -134,7 +104,7 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
   const data = body(req, input);
   assertSettings();
   await assertWebhookUrl(data.url);
-  const categories = await categoryIds(data);
+  await assertSettingsRefs(workOrderCategory, "workOrderCategories", data.workOrderCategories);
   const secret = newSecret();
   const saved = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -143,17 +113,16 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
         url: data.url,
         event: data.event,
         secret: seal(secret),
-        // Change events always carry the record.
-        serialize: data.event.includes("_CHANGE") || (data.serialize ?? false),
-        approved: data.approved ?? null,
+        serialize: serialized(data.event, data.serialize),
+        approved: data.approved,
         companyId: actor().companyId,
         ...createdByActor(),
       })
       .returning();
-    await saveFilters(tx, row!.id, data, categories);
+    await saveFilters(tx, row!.id, data);
     return row!;
   });
-  res.json({ ...(await showSaved(saved, data)), secret });
+  res.json({ ...(await show([saved]))[0]!, secret });
 });
 
 router.get("/webhook-endpoints", requireClient, async (_req, res) => {
@@ -174,29 +143,28 @@ router.patch("/webhook-endpoints/:id/rotate-secret", requireClient, async (req, 
   res.json(ok(secret));
 });
 
-/** As in Java, a PATCH replaces every field it can carry. */
 router.patch("/webhook-endpoints/:id", requireClient, async (req, res) => {
-  const data = body(req, input);
+  const data = patchBody(req, input);
   assertSettings();
   const row = await findOwned(webhookEndpoint, intParam(req));
-  await assertWebhookUrl(data.url);
-  const categories = await categoryIds(data);
+  if (data.url !== undefined) await assertWebhookUrl(data.url);
+  await assertSettingsRefs(workOrderCategory, "workOrderCategories", data.workOrderCategories);
   const saved = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(webhookEndpoint)
       .set({
         url: data.url,
         event: data.event,
-        serialize: data.serialize ?? false,
-        approved: data.approved ?? null,
+        serialize: serialized(data.event ?? (row.event as WebhookEvent), data.serialize ?? row.serialize ?? false),
+        approved: data.approved,
         ...updatedByActor(),
       })
       .where(eq(webhookEndpoint.id, row.id))
       .returning();
-    await saveFilters(tx, row.id, data, categories);
+    await saveFilters(tx, row.id, data);
     return updated!;
   });
-  res.json(await showSaved(saved, data));
+  res.json((await show([saved]))[0]);
 });
 
 router.delete("/webhook-endpoints/:id", requireClient, async (req, res) => {

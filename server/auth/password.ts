@@ -7,12 +7,12 @@ export const MIN_PASSWORD_LENGTH = config.PASSWORD_MIN_LENGTH;
 export const MAX_PASSWORD_LENGTH = config.PASSWORD_MAX_LENGTH;
 
 const common = new Set(
-  config.PASSWORD_CHECK_COMMON === "false"
-    ? []
-    : readFileSync(new URL("./common-passwords.txt", import.meta.url), "utf8")
+  config.PASSWORD_CHECK_COMMON
+    ? readFileSync(new URL("./common-passwords.txt", import.meta.url), "utf8")
         .split("\n")
         .map((line) => line.trim().toLowerCase())
-        .filter(Boolean),
+        .filter(Boolean)
+    : [],
 );
 
 export function passwordProblem(password: string): { key: string; params?: Record<string, unknown> } | null {

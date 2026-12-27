@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Stack, TextInput } from "@mantine/core";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { api, failureText } from "../../api/client";
 import { AuthCard } from "./AuthCard";
 
 export default function RecoverPassword() {
@@ -24,7 +24,7 @@ export default function RecoverPassword() {
       setResult({ ok: true, text: t("resetSent") });
     } catch (e) {
       // For example: the server has no mail settings.
-      setResult({ ok: false, text: (e instanceof Error && e.message) || t("common:state.error") });
+      setResult({ ok: false, text: failureText(e) });
     }
     setBusy(false);
   };

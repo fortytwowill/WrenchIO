@@ -1,5 +1,5 @@
 /** Turns a CSV file or a JSON array into typed import rows, collecting problems per row. */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import Papa from "papaparse";
 import { z } from "zod";
 import { companyCustomFieldOptions, customField, db } from "../db/index.ts";
@@ -51,14 +51,15 @@ export type CustomFieldDef = { id: number; label: string; fieldType: string; req
 
 export async function customFieldDefinitions(entity: ImportEntity): Promise<CustomFieldDef[]> {
   const type = entity === "PREVENTIVE_MAINTENANCE" ? "WORK_ORDER" : entity;
-  const rows = await db.query.customField.findMany({
-    where: (f, { and }) => and(eq(f.companySettingsId, actor().companySettings.id), eq(f.entityType, type)),
-    orderBy: [customField.fieldOrder, customField.id],
-  });
+  const rows = await db
+    .select()
+    .from(customField)
+    .where(and(eq(customField.companySettingsId, actor().companySettings.id), eq(customField.entityType, type)))
+    .orderBy(customField.fieldOrder, customField.id);
   if (!rows.length) return [];
   const options = await db.select().from(companyCustomFieldOptions);
   return rows.map((f) => ({
-    id: f.id!,
+    id: f.id,
     label: f.label,
     fieldType: f.fieldType,
     required: f.required,
@@ -124,9 +125,6 @@ export function assertRowCount(rows: RawRow[]): void {
   if (rows.length > MAX_ROWS) throw new HttpError(400, "data.tooManyRows", { max: MAX_ROWS });
 }
 
-const NUMBERS = new Set(["id", "estimatedDuration", "updateFrequency", "cost", "quantity", "minQuantity", "acquisitionCost", "longitude", "latitude", "frequency", "dueDateDelay"]);
-const DATES = new Set(["dueDate", "completedOn", "warrantyExpirationDate", "startsOn", "endsOn"]);
-
 const EXCEL_EPOCH = 25569;
 const DAY = 86_400_000;
 
@@ -184,19 +182,20 @@ export class Row {
   }
 }
 
-/** Record columns that are read from a row field of another name. */
-const SOURCES: Record<string, string> = { parentAssetId: "parentAssetName" };
+const COLUMNS: ImportColumn[] = Object.values(IMPORT_COLUMNS).flat();
+const KEYS = new Set(COLUMNS.map((c) => c.key));
+/** The row field a record column is read from. */
+const FIELD_OF = new Map(COLUMNS.map((c) => [c.column ?? c.key, c.key]));
 
 /**
  * What an update may write: columns whose field the file does not carry are left as they are, so
  * importing a few columns (or an export, which omits some) never blanks the others.
  */
 export function forUpdate<T extends object>(row: Row, values: T): Partial<T> {
-  const fields = new Set((Object.values(IMPORT_COLUMNS).flat() as ImportColumn[]).map((c) => c.key));
   return Object.fromEntries(
     Object.entries(values).filter(([column]) => {
-      const field = SOURCES[column] ?? column;
-      return !fields.has(field) || row.has(field);
+      const field = FIELD_OF.get(column) ?? column;
+      return !KEYS.has(field) || row.has(field);
     }),
   ) as Partial<T>;
 }
@@ -204,17 +203,17 @@ export function forUpdate<T extends object>(row: Row, values: T): Partial<T> {
 /** Rejects cells whose type is wrong and required cells that are blank, for every row at once. */
 export function typedRows(entity: ImportEntity, raw: RawRow[]): Row[] {
   const issues: ImportIssue[] = [];
-  const required = (IMPORT_COLUMNS[entity] as ImportColumn[]).filter((c) => c.required).map((c) => c.key);
+  const columns: ImportColumn[] = IMPORT_COLUMNS[entity];
   const rows = raw.map((r) => new Row(r.values, r.spreadsheetRow, r.customFields));
   for (const row of rows) {
-    for (const key of required) {
-      if (row.text(key) === null) issues.push(issue(row.number, key, "requiredValue"));
-    }
-    for (const key of NUMBERS) {
-      if (row.text(key) !== null && row.num(key) === null) issues.push(issue(row.number, key, "invalidNumber"));
-    }
-    for (const key of DATES) {
-      if (row.text(key) !== null && row.date(key) === null) issues.push(issue(row.number, key, "invalidDate"));
+    for (const { key, required, type, min } of columns) {
+      if (row.text(key) === null) {
+        if (required) issues.push(issue(row.number, key, "requiredValue"));
+      } else if (type === "number") {
+        const value = row.num(key);
+        if (value === null) issues.push(issue(row.number, key, "invalidNumber"));
+        else if (min !== undefined && value < min) issues.push(issue(row.number, key, "numberTooLow", { min }));
+      } else if (type === "date" && row.date(key) === null) issues.push(issue(row.number, key, "invalidDate"));
     }
   }
   if (issues.length) throw new ImportFailure(issues);

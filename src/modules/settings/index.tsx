@@ -1,6 +1,6 @@
 import { Settings as SettingsIcon } from "lucide-react";
 import type { ModuleDef } from "../../app/modules";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import AccountPage from "./AccountPage";
 import Settings from "./Settings";
 

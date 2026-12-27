@@ -4,13 +4,14 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { FormModal } from "../../components/FormModal";
-import { ACTIONS, complete, CONDITIONS, family, fromSaved, toBody, TRIGGERS, type Draft, type Trigger } from "./model";
+import { ACTIONS, complete, CONDITIONS, family, fromSaved, toBody, TRIGGERS, type Draft } from "./model";
 import { RuleValue } from "./RuleValue";
+import type { WFMainCondition } from "../../../server/lib/enums";
 
 export type Workflow = {
   id: number;
   title: string;
-  mainCondition: Trigger;
+  mainCondition: WFMainCondition;
   secondaryConditions: Record<string, unknown>[];
   action: Record<string, unknown>;
   enabled: boolean;
@@ -20,7 +21,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
   const { t } = useTranslation("workflows");
   const save = useSave<Record<string, unknown>>("workflows");
   const [title, setTitle] = useState(workflow?.title ?? "");
-  const [trigger, setTrigger] = useState<Trigger>(workflow?.mainCondition ?? "WORK_ORDER_CREATED");
+  const [trigger, setTrigger] = useState<WFMainCondition>(workflow?.mainCondition ?? "WORK_ORDER_CREATED");
   const group = family(trigger);
   const [conditions, setConditions] = useState<Draft[]>(() =>
     (workflow?.secondaryConditions ?? []).map((c, i) => fromSaved(c, family(workflow!.mainCondition), "Condition", i)),
@@ -32,11 +33,13 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
   );
   const nextKey = useRef(conditions.length);
   const vendors = [workflow?.action, ...(workflow?.secondaryConditions ?? [])].flatMap((p) => (p?.vendor ? [p.vendor as { id: number; companyName?: string }] : []));
-  const options = (values: string[], labels: string) => values.map((value) => ({ value, label: t(`${labels}.${value}`) }));
+  // A stored choice the server no longer runs stays visible until it is changed.
+  const options = (offered: readonly string[], labels: string, current: string) =>
+    (offered.includes(current) || !current ? offered : [...offered, current]).map((value) => ({ value, label: t(`${labels}.${value}`) }));
   const patch = (key: number, next: Partial<Draft>) =>
     setConditions((all) => all.map((c) => (c.key === key ? { ...c, ...next } : c)));
 
-  const changeTrigger = (next: Trigger) => {
+  const changeTrigger = (next: WFMainCondition) => {
     setTrigger(next);
     // Conditions and actions belong to the kind of record that fires the rule.
     if (family(next) !== group) {
@@ -51,6 +54,12 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
       onClose={onClose}
       title={t(workflow ? "edit" : "add")}
       onSubmit={async () => {
+        if (
+          !TRIGGERS.includes(trigger) ||
+          !ACTIONS[group].includes(action.type) ||
+          conditions.some((c) => !CONDITIONS[group].includes(c.type))
+        )
+          throw new Error(t("retired"));
         if (![...conditions, action].every((d) => complete(d, group))) throw new Error(t("incomplete"));
         await save.mutateAsync({
           id: workflow?.id,
@@ -67,9 +76,9 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
       <Select
         label={t("when")}
         allowDeselect={false}
-        data={options([...TRIGGERS], "triggers")}
+        data={options(TRIGGERS, "triggers", trigger)}
         value={trigger}
-        onChange={(v) => changeTrigger(v as Trigger)}
+        onChange={(v) => changeTrigger(v as WFMainCondition)}
       />
       {conditions.map((condition) => (
         <Fieldset key={condition.key} legend={t("if")}>
@@ -78,7 +87,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
               <Select
                 label={t("condition")}
                 allowDeselect={false}
-                data={options(CONDITIONS[group], "conditions")}
+                data={options(CONDITIONS[group], "conditions", condition.type)}
                 value={condition.type}
                 onChange={(v) => patch(condition.key, { type: v!, value: null, second: null })}
                 style={{ flex: 1 }}
@@ -100,6 +109,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
       <Button
         type="button"
         variant="default"
+        disabled={!CONDITIONS[group].length}
         leftSection={<Plus aria-hidden size={16} />}
         onClick={() =>
           setConditions((all) => [...all, { key: nextKey.current++, type: CONDITIONS[group][0]!, value: null, second: null }])
@@ -112,7 +122,7 @@ export function WorkflowDialog({ workflow, onClose }: { workflow: Workflow | nul
           <Select
             label={t("action")}
             allowDeselect={false}
-            data={options(ACTIONS[group], "actions")}
+            data={options(ACTIONS[group], "actions", action.type)}
             value={action.type}
             onChange={(v) => setAction({ key: -1, type: v!, value: null, second: null })}
           />

@@ -2,6 +2,7 @@
 import { Group, SegmentedControl, Stack, TextInput } from "@mantine/core";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { dayEnd, dayStart } from "../../lib/dates";
 
 export type Period = { start: string; end: string };
 export type RangeValue = { key: string; from: string; to: string };
@@ -14,7 +15,7 @@ export function usePeriod({ key, from, to }: RangeValue): Period {
     const today = new Date();
     today.setHours(23, 59, 59, 999);
     if (key === "custom" && from && to && from <= to) {
-      return { start: new Date(`${from}T00:00:00`).toISOString(), end: new Date(`${to}T23:59:59.999`).toISOString() };
+      return { start: dayStart(from), end: dayEnd(to) };
     }
     const start = new Date(today.getTime() - (PRESETS[key] ?? 30) * 86_400_000);
     return { start: start.toISOString(), end: today.toISOString() };

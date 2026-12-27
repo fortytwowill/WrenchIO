@@ -1,6 +1,6 @@
 // Month and week calendar of work orders and upcoming preventive maintenance. Phones get an agenda.
 import { ActionIcon, Button, Group, Paper, SegmentedControl, SimpleGrid, Stack, Text, Title, UnstyledButton } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
+import { usePhone } from "../../lib/use-phone";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import dayjs, { type Dayjs } from "dayjs";
 import { CalendarClock, ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -9,8 +9,8 @@ import { Link } from "react-router";
 import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
 import type { ListParams } from "../../components/DataList";
-import { Failed, Loading } from "../../components/States";
-import { PermissionEntity } from "../../models/owns/role";
+import { QueryState } from "../../components/States";
+import { PermissionEntity } from "../../app/permissions";
 import { workOrderFilters } from "./filters";
 
 type CalendarEvent = {
@@ -25,7 +25,7 @@ const ISO_DAY = "YYYY-MM-DD";
 export default function Calendar({ params }: { params: ListParams }) {
   const { t, i18n } = useTranslation("work-orders");
   const { canCreate } = useAuth();
-  const phone = useMediaQuery("(max-width: 48em)");
+  const phone = usePhone();
   const unit = params.get("range") === "week" ? "week" : "month";
   const anchor = dayjs(params.get("date") ?? undefined);
   const first = anchor.startOf(unit);
@@ -88,70 +88,68 @@ export default function Calendar({ params }: { params: ListParams }) {
           onChange={(v) => params.set({ range: v })}
         />
       </Group>
-      {query.isError && !query.data ? (
-        <Failed error={query.error} onRetry={() => void query.refetch()} />
-      ) : !query.data ? (
-        <Loading rows={6} />
-      ) : (
-        <SimpleGrid cols={{ base: 1, sm: 7 }} spacing={4} verticalSpacing={4}>
-          {listed.map((d) => {
-            const key = d.format(ISO_DAY);
-            const today = d.isSame(dayjs(), "day");
-            const label = format(d, { weekday: "long", month: "long", day: "numeric" });
-            return (
-              <Paper
-                key={key}
-                withBorder
-                p={6}
-                mih={phone ? undefined : unit === "week" ? 240 : 110}
-                style={{
-                  borderColor: today ? "var(--mantine-primary-color-filled)" : undefined,
-                  opacity: unit === "month" && !d.isSame(anchor, "month") ? 0.55 : 1,
-                  minWidth: 0,
-                }}
-              >
-                <Stack gap={4}>
-                  <Group justify="space-between" wrap="nowrap" gap={2}>
-                    <Text size="xs" fw={today ? 700 : 500} aria-label={label}>
-                      {phone ? label : format(d, { weekday: "short", day: "numeric" })}
-                    </Text>
-                    {creatable && (
-                      <UnstyledButton
-                        aria-label={t("calendar.addOn", { date: label })}
-                        onClick={() => params.set({ new: "1", due: d.hour(12).toISOString() })}
-                        miw={24}
-                        mih={phone ? 44 : 24}
-                        style={{ display: "grid", placeItems: "center" }}
-                      >
-                        <Plus aria-hidden size={14} />
-                      </UnstyledButton>
-                    )}
-                  </Group>
-                  {byDay.get(key)?.map((e) => {
-                    const pm = e.type === "PREVENTIVE_MAINTENANCE";
-                    return (
-                      <Button
-                        key={`${e.type}-${e.event.id}-${e.date}`}
-                        component={Link}
-                        to={`/${pm ? "preventive-maintenances" : "work-orders"}/${e.event.id}`}
-                        variant={pm ? "outline" : "light"}
-                        size="compact-xs"
-                        mih={phone ? 44 : 24}
-                        justify="flex-start"
-                        leftSection={pm ? <CalendarClock aria-label={t("calendar.pm")} size={12} /> : undefined}
-                        title={e.event.title}
-                        fullWidth
-                      >
-                        {e.event.title}
-                      </Button>
-                    );
-                  })}
-                </Stack>
-              </Paper>
-            );
-          })}
-        </SimpleGrid>
-      )}
+      <QueryState query={query} rows={6}>
+        {() => (
+          <SimpleGrid cols={{ base: 1, sm: 7 }} spacing={4} verticalSpacing={4}>
+            {listed.map((d) => {
+              const key = d.format(ISO_DAY);
+              const today = d.isSame(dayjs(), "day");
+              const label = format(d, { weekday: "long", month: "long", day: "numeric" });
+              return (
+                <Paper
+                  key={key}
+                  withBorder
+                  p={6}
+                  mih={phone ? undefined : unit === "week" ? 240 : 110}
+                  style={{
+                    borderColor: today ? "var(--mantine-primary-color-filled)" : undefined,
+                    opacity: unit === "month" && !d.isSame(anchor, "month") ? 0.55 : 1,
+                    minWidth: 0,
+                  }}
+                >
+                  <Stack gap={4}>
+                    <Group justify="space-between" wrap="nowrap" gap={2}>
+                      <Text size="xs" fw={today ? 700 : 500} aria-label={label}>
+                        {phone ? label : format(d, { weekday: "short", day: "numeric" })}
+                      </Text>
+                      {creatable && (
+                        <UnstyledButton
+                          aria-label={t("calendar.addOn", { date: label })}
+                          onClick={() => params.set({ new: "1", due: d.hour(12).toISOString() })}
+                          miw={24}
+                          mih={phone ? 44 : 24}
+                          style={{ display: "grid", placeItems: "center" }}
+                        >
+                          <Plus aria-hidden size={14} />
+                        </UnstyledButton>
+                      )}
+                    </Group>
+                    {byDay.get(key)?.map((e) => {
+                      const pm = e.type === "PREVENTIVE_MAINTENANCE";
+                      return (
+                        <Button
+                          key={`${e.type}-${e.event.id}-${e.date}`}
+                          component={Link}
+                          to={`/${pm ? "preventive-maintenances" : "work-orders"}/${e.event.id}`}
+                          variant={pm ? "outline" : "light"}
+                          size="compact-xs"
+                          mih={phone ? 44 : 24}
+                          justify="flex-start"
+                          leftSection={pm ? <CalendarClock aria-label={t("calendar.pm")} size={12} /> : undefined}
+                          title={e.event.title}
+                          fullWidth
+                        >
+                          {e.event.title}
+                        </Button>
+                      );
+                    })}
+                  </Stack>
+                </Paper>
+              );
+            })}
+          </SimpleGrid>
+        )}
+      </QueryState>
       {phone && query.data && !listed.length && <Text c="dimmed">{t("calendar.empty")}</Text>}
     </Stack>
   );

@@ -1,3 +1,5 @@
+import { zName, zAmount, zShort, zRef, zRequiredRef } from "../lib/inputs.ts";
+import { workingRoleIds } from "../services/audience.ts";
 import { and, asc, desc, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -5,22 +7,22 @@ import { endSessions, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
 import { requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
-import { company, db, systemDb, file, location, ownUser, role, user, userInvitation } from "../db/index.ts";
+import { appLinks } from "../lib/app-links.ts";
+import { company, db, systemDb, file, location, ownUser, role, user, userInvitation, type Tx } from "../db/index.ts";
 import { updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { byIds, userMini } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
-import { Language, RoleCode } from "../lib/enums.ts";
+import { Language, ordinal } from "../lib/enums.ts";
 import { forbidden, HttpError, notFound } from "../lib/errors.ts";
-import { body, intParam } from "../lib/http.ts";
-import { page } from "../lib/page.ts";
+import { body, intParam, patchBody } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
-import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
-import { assertAttachable, assertRefs, inCompany, refId } from "../lib/tenant.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
+import { assertAttachable, assertRefs, inCompany } from "../lib/tenant.ts";
 import { revokeApiKeys } from "../services/accounts.ts";
 import { assertRoleWithinReach } from "../services/roles.ts";
 import { cleanText } from "../services/sanitize.ts";
-import { appUrl, emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
+import { emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
 import { canViewPerson, userDtoById, userDtos } from "../services/users.ts";
 
 export const router = Router();
@@ -56,9 +58,7 @@ router.post("/users/search", async (req, res) => {
     req.query.enabledOnly === "false" ? undefined : eq(ownUser.enabled, true),
     visible,
   );
-  const found = await searchPage(ownUser, searchFields, criteria, scope);
-  const rows = await byIds(ownUser, found.content);
-  res.json({ ...found, content: await userDtos(found.content.map((id) => rows.get(id)!), { shift: true }) });
+  res.json(await searchRows(ownUser, searchFields, criteria, scope, (rows) => userDtos(rows, { shift: true })));
 });
 
 const inviteBody = z.object({
@@ -82,7 +82,7 @@ router.post("/users/invite", async (req, res) => {
       if (!z.email().safeParse(email).success || (await emailTaken(email))) throw new HttpError(406, "accounts.emailInUse");
       await revokeInvitations(email, me.companyId, tx);
       const token = await issueInvitation(email, joined.id, tx, mailed);
-      made.push({ email, url: `${appUrl}/account/register?email=${encodeURIComponent(email)}&role=${joined.id}&token=${token}` });
+      made.push({ email, url: appLinks.signUp({ email, role: joined.id, token }) });
     }
     if (made.length && !me.company.invitedUsers) await tx.update(company).set({ invitedUsers: true }).where(eq(company.id, me.companyId));
     return made;
@@ -135,21 +135,30 @@ async function minis(rows: (typeof ownUser.$inferSelect)[]) {
   const images = await byIds(file, rows.map((u) => u.imageId));
   return rows.map((u) => userMini(u, images.get(u.imageId!)));
 }
-const companyMembers = () => db.select().from(ownUser).where(inCompany(ownUser)).orderBy(asc(ownUser.id));
 
 router.get("/users/mini", requireClient, async (req, res) => {
-  const members = await companyMembers();
-  if (req.query.withRequesters === "true") {
-    res.json(await minis(members.filter((u) => u.enabled)));
-    return;
-  }
-  const roles = await byIds(role, members.map((u) => u.roleId));
-  const excluded = [RoleCode.indexOf("REQUESTER"), RoleCode.indexOf("VIEW_ONLY")];
-  res.json(await minis(members.filter((u) => u.enabled && u.enabledInSubscription && !excluded.includes(roles.get(u.roleId)!.code!))));
+  const withRequesters = req.query.withRequesters === "true";
+  const members = await db
+    .select()
+    .from(ownUser)
+    .where(
+      and(
+        inCompany(ownUser),
+        eq(ownUser.enabled, true),
+        withRequesters ? undefined : and(eq(ownUser.enabledInSubscription, true), inArray(ownUser.roleId, workingRoleIds())),
+      ),
+    )
+    .orderBy(asc(ownUser.id));
+  res.json(await minis(members));
 });
 
 router.get("/users/mini/disabled", requireClient, async (_req, res) => {
-  res.json(await minis((await companyMembers()).filter((u) => !u.enabledInSubscription)));
+  const members = await db
+    .select()
+    .from(ownUser)
+    .where(and(inCompany(ownUser), eq(ownUser.enabledInSubscription, false)))
+    .orderBy(asc(ownUser.id));
+  res.json(await minis(members));
 });
 
 /** A person of the actor's company, or `status`. */
@@ -159,17 +168,36 @@ async function member(id: number, status = 404) {
   return found;
 }
 
-const patchBody = z.object({
-  firstName: z.string().trim().min(1),
-  lastName: z.string().trim().min(1),
-  rate: z.number().int().nullish(),
-  phone: z.string().nullish(),
-  jobTitle: z.string().nullish(),
-  location: z.object({ id: z.number().int() }).nullish(),
-  image: z.object({ id: z.number().int() }).nullish(),
-  newPassword: z.string().nullish(),
-  language: z.enum(Language).nullish(),
+const personBody = z.object({
+  firstName: zName,
+  lastName: zName,
+  rate: zAmount.pipe(z.number().int()),
+  phone: zShort,
+  jobTitle: zShort,
+  location: zRef,
+  image: zRef,
+  newPassword: z.string().nullable(),
+  language: z.enum(Language).nullable(),
+  role: zRequiredRef,
 });
+
+/** The role, once the actor may give it to this person. */
+async function assignableRole(target: typeof ownUser.$inferSelect, roleId: number) {
+  const me = actor();
+  if (target.id === me.id) throw new HttpError(406, "accounts.ownRole");
+  const [next] = await db.select().from(role).where(eq(role.id, roleId));
+  if (!next || (next.companySettingsId !== null && next.companySettingsId !== me.companySettings.id)) throw notFound();
+  if (!can("editOther", "PEOPLE_AND_TEAMS")) throw new HttpError(406, "errors.forbidden");
+  await assertRoleWithinReach(target.roleId!);
+  await assertRoleWithinReach(next.id);
+  return next.id;
+}
+
+/** Ends the person's sessions too, so nothing goes on with the old rights. */
+async function giveRole(tx: Tx, target: typeof ownUser.$inferSelect, roleId: number) {
+  await tx.update(ownUser).set({ ...updatedByActor(), roleId }).where(eq(ownUser.id, target.id));
+  await endSessions(target, tx);
+}
 
 router.patch("/users/:id", requireClient, async (req, res) => {
   const me = actor();
@@ -177,7 +205,7 @@ router.patch("/users/:id", requireClient, async (req, res) => {
   if (!can("editOther", "PEOPLE_AND_TEAMS") && target.createdBy !== me.id && target.id !== me.id) {
     throw new HttpError(406, "errors.forbidden");
   }
-  const input = body(req, patchBody);
+  const input = patchBody(req, personBody);
   await assertRefs(location, "location", input.location);
   await assertRefs(file, "image", input.image);
   await assertAttachable([input.image], [target.imageId]);
@@ -191,29 +219,30 @@ router.patch("/users/:id", requireClient, async (req, res) => {
     assertValidPassword(input.newPassword);
   }
   // The rate is what the company pays and bills, so only someone who may edit other people sets it.
-  const maySetRate = can("editOther", "PEOPLE_AND_TEAMS");
-  if (!maySetRate && input.rate != null && input.rate !== target.rate) throw new HttpError(406, "errors.forbidden");
+  if (!can("editOther", "PEOPLE_AND_TEAMS") && input.rate !== undefined && input.rate !== target.rate) throw new HttpError(406, "errors.forbidden");
+  const roleId = input.role === undefined || input.role === target.roleId ? undefined : await assignableRole(target, input.role);
   const passwordHash = input.newPassword ? await hashPassword(input.newPassword) : null;
+  const firstName = cleanText(input.firstName);
+  const lastName = cleanText(input.lastName);
   await db.transaction(async (tx) => {
-    const firstName = cleanText(input.firstName);
-    const lastName = cleanText(input.lastName);
-    // PATCH replaces these values, as Java's mapper did.
     await tx
       .update(ownUser)
       .set({
         ...updatedByActor(),
         firstName,
         lastName,
-        rate: maySetRate ? (input.rate ?? 0) : target.rate,
-        phone: cleanText(input.phone) ?? null,
-        jobTitle: cleanText(input.jobTitle) ?? null,
-        locationId: refId(input.location),
-        imageId: refId(input.image),
-        language: input.language ? Language.indexOf(input.language) : null,
+        rate: input.rate,
+        phone: cleanText(input.phone),
+        jobTitle: cleanText(input.jobTitle),
+        locationId: input.location,
+        imageId: input.image,
+        language: input.language && ordinal(Language, input.language),
       })
       .where(eq(ownUser.id, target.id));
-    if (target.authUserId) await tx.update(user).set({ name: `${firstName} ${lastName}` }).where(eq(user.id, target.authUserId));
+    if (target.authUserId && (firstName ?? lastName) !== undefined)
+      await tx.update(user).set({ name: `${firstName ?? target.firstName} ${lastName ?? target.lastName}` }).where(eq(user.id, target.authUserId));
     if (passwordHash) await setPassword(target, passwordHash, tx);
+    if (roleId !== undefined) await giveRole(tx, target, roleId);
   });
   res.json(await userDtoById(target.id));
 });
@@ -225,20 +254,9 @@ router.get("/users/:id", async (req, res) => {
 });
 
 router.patch("/users/:id/role", requireClient, async (req, res) => {
-  const me = actor();
-  const id = intParam(req);
-  const roleId = intParam(req, "role");
-  if (id === me.id) throw new HttpError(406, "accounts.ownRole");
-  const target = await member(id);
-  const [next] = await db.select().from(role).where(eq(role.id, roleId));
-  if (!next || (next.companySettingsId !== null && next.companySettingsId !== me.companySettings.id)) throw notFound();
-  if (!can("editOther", "PEOPLE_AND_TEAMS")) throw new HttpError(406, "errors.forbidden");
-  await assertRoleWithinReach(target.roleId!);
-  await assertRoleWithinReach(next.id);
-  await db.transaction(async (tx) => {
-    await tx.update(ownUser).set({ ...updatedByActor(), roleId: next.id }).where(eq(ownUser.id, target.id));
-    await endSessions(target, tx);
-  });
+  const target = await member(intParam(req));
+  const roleId = await assignableRole(target, intParam(req, "role"));
+  await db.transaction((tx) => giveRole(tx, target, roleId));
   res.json(await userDtoById(target.id));
 });
 

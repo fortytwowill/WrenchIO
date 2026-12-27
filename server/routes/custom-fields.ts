@@ -1,3 +1,4 @@
+import { zName, zBool } from "../lib/inputs.ts";
 import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { type Request, Router } from "express";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { actor } from "../lib/context.ts";
 import { auditFields } from "../lib/dto.ts";
 import { CustomFieldEntityType, CustomFieldType } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { cleanText } from "../services/sanitize.ts";
 
@@ -57,8 +58,16 @@ router.get("/custom-fields", async (_req, res) => {
   res.json(await showDtos(rows));
 });
 
-const switches = { required: z.boolean().nullish(), copyOnRepeat: z.boolean().nullish(), options: z.array(z.string()).nullish() };
-const fieldBody = z.object({ label: z.string().trim().min(1), fieldType: z.enum(CustomFieldType), ...switches });
+const fieldBody = z.object({
+  label: zName,
+  fieldType: z.enum(CustomFieldType),
+  required: zBool,
+  copyOnRepeat: zBool,
+  options: z
+    .array(z.string())
+    .nullish()
+    .transform((options) => options ?? []),
+});
 
 router.patch("/custom-fields/reorder", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
@@ -96,13 +105,13 @@ router.post("/custom-fields", requireClient, async (req, res) => {
         label: cleanText(input.label),
         fieldType: input.fieldType,
         entityType: input.entityType,
-        required: input.required ?? false,
-        copyOnRepeat: input.copyOnRepeat ?? false,
+        required: input.required,
+        copyOnRepeat: input.copyOnRepeat,
         companySettingsId,
         fieldOrder: existing!.n,
       })
       .returning();
-    await writeOptions(tx, row!.id, input.options ?? []);
+    await writeOptions(tx, row!.id, input.options);
     return row!;
   });
   res.json((await showDtos([made]))[0]);
@@ -111,7 +120,7 @@ router.post("/custom-fields", requireClient, async (req, res) => {
 router.patch("/custom-fields/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const found = await ownField(req);
-  const input = body(req, fieldBody);
+  const input = patchBody(req, fieldBody);
   const updated = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(customField)
@@ -119,12 +128,12 @@ router.patch("/custom-fields/:id", requireClient, async (req, res) => {
         ...updatedByActor(),
         label: cleanText(input.label),
         fieldType: input.fieldType,
-        required: input.required ?? undefined,
-        copyOnRepeat: input.copyOnRepeat ?? undefined,
+        required: input.required,
+        copyOnRepeat: input.copyOnRepeat,
       })
       .where(eq(customField.id, found.id))
       .returning();
-    await writeOptions(tx, found.id, input.options ?? []);
+    if (input.options) await writeOptions(tx, found.id, input.options);
     return row!;
   });
   res.json((await showDtos([updated]))[0]);
@@ -133,9 +142,6 @@ router.patch("/custom-fields/:id", requireClient, async (req, res) => {
 router.delete("/custom-fields/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const found = await ownField(req);
-  await db.transaction(async (tx) => {
-    await writeOptions(tx, found.id, []);
-    await tx.delete(customField).where(eq(customField.id, found.id));
-  });
+  await db.delete(customField).where(eq(customField.id, found.id));
   res.json(ok("Deleted successfully"));
 });

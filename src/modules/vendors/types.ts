@@ -1,4 +1,3 @@
-import type { FilterField } from "../../api/hooks";
 import type { CustomFieldValueShow } from "../../components/CustomFields";
 
 export type VendorRow = {
@@ -29,24 +28,9 @@ export type CustomerRow = {
   billingName: string;
   billingAddress: string;
   billingAddress2: string;
+  billingCurrency: { id: number; name: string } | null;
   createdBy: number | null;
   customFieldValues?: CustomFieldValueShow[];
 };
 
 export type PurchaseOrderMini = { id: number; name: string };
-
-export const num = (v: number | string) => (typeof v === "number" ? v : Number(v) || 0);
-
-/** Case-insensitive "contains" over several fields, OR-ed by the server. */
-export const textFilter = (q: string, fields: string[]): FilterField[] => {
-  if (!q) return [];
-  const [first, ...rest] = fields;
-  return [
-    {
-      field: first,
-      operation: "cn",
-      value: q,
-      alternatives: rest.map((field) => ({ field, operation: "cn", value: q })),
-    },
-  ];
-};

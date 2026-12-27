@@ -1,12 +1,11 @@
-import { Stack, Tabs } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { useAuth } from "../../app/auth";
 import type { FilterField } from "../../api/hooks";
-import { PageHeader } from "../../components/PageHeader";
+import { TabbedPage } from "../../components/TabbedPage";
 import { Forbidden } from "../../components/StateScreen";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { AssetTab } from "./AssetTab";
 import { PartTab } from "./PartTab";
 import { RangeControl, usePeriod, type RangeValue } from "./period";
@@ -16,7 +15,6 @@ import { WorkOrderTab } from "./WorkOrderTab";
 import { WorkOrdersModal } from "./WorkOrdersModal";
 
 const TABS = { workOrders: WorkOrderTab, assets: AssetTab, parts: PartTab, requests: RequestTab };
-type TabKey = keyof typeof TABS;
 
 export default function Analytics() {
   const { t } = useTranslation("analytics");
@@ -25,7 +23,6 @@ export default function Analytics() {
   const [drilled, setDrilled] = useState<{ title: string; filters: FilterField[] } | null>(null);
   const range: RangeValue = { key: params.get("range") ?? "30", from: params.get("from") ?? "", to: params.get("to") ?? "" };
   const period = usePeriod(range);
-  const tab = (Object.keys(TABS) as TabKey[]).find((k) => k === params.get("tab")) ?? "workOrders";
 
   if (!canView(PermissionEntity.ANALYTICS)) return <Forbidden />;
 
@@ -41,27 +38,18 @@ export default function Analytics() {
 
   return (
     <AnalyticsContext value={{ period, drill }}>
-      <Stack>
-        <PageHeader title={t("title")} />
+      <TabbedPage
+        title={t("title")}
+        tabs={Object.keys(TABS) as (keyof typeof TABS)[]}
+        keep={["range", "from", "to"]}
+        label={(tab) => t(`tabs.${tab}`)}
+        render={(tab) => {
+          const Content = TABS[tab];
+          return <Content />;
+        }}
+      >
         <RangeControl value={range} onChange={({ key, from, to }) => update({ range: key, from, to })} />
-        <Tabs value={tab} onChange={(value) => update({ tab: value ?? "" })} keepMounted={false}>
-          <Tabs.List mb="md">
-            {(Object.keys(TABS) as TabKey[]).map((key) => (
-              <Tabs.Tab key={key} value={key} mih={44}>
-                {t(`tabs.${key}`)}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-          {(Object.keys(TABS) as TabKey[]).map((key) => {
-            const Content = TABS[key];
-            return (
-              <Tabs.Panel key={key} value={key}>
-                <Content />
-              </Tabs.Panel>
-            );
-          })}
-        </Tabs>
-      </Stack>
+      </TabbedPage>
       {drilled && <WorkOrdersModal key={JSON.stringify(drilled)} {...drilled} onClose={() => setDrilled(null)} />}
     </AnalyticsContext>
   );

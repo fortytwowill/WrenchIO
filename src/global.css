@@ -1,4 +1,14 @@
 /* Touch and phone rules carried over from Waycheck. */
+:root {
+  /* The phone tab bar pinned to the bottom edge; zero where there is none. Same breakpoint as app/Shell.tsx. */
+  --tabbar-height: 0px;
+}
+@media (max-width: 61.99em) {
+  :root {
+    --tabbar-height: 60px;
+  }
+}
+
 html,
 body {
   overscroll-behavior-y: contain;
@@ -31,7 +41,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: 60px;
+  height: var(--tabbar-height);
   color: var(--mantine-color-dimmed);
   text-decoration: none;
   font-size: var(--mantine-font-size-xs);

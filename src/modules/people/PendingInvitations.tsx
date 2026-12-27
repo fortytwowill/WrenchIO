@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useGet } from "../../api/hooks";
 import { Failed } from "../../components/States";
 import { useInvite } from "./InviteDialog";
+import { notifyError } from "../../lib/notify";
 
 type Invitation = { email: string; roleId: number; roleName: string };
 
@@ -22,7 +23,7 @@ export function PendingInvitations({ canInvite }: { canInvite: boolean }) {
       if (links?.length) notifications.show({ autoClose: false, title: t("linksTitle"), message: links[0]!.url });
       else notifications.show({ color: "green", message: t("resent") });
     } catch (e) {
-      notifications.show({ color: "red", message: (e instanceof Error && e.message) || t("errorTryAgain") });
+      notifyError(e);
     }
   };
 

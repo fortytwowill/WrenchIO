@@ -3,6 +3,7 @@
  * first, passwords an administrator may not choose, the directory's many spellings of one name, keys
  * made while a reset runs, and contact names in exports.
  */
+import { InvalidCredentialsError } from "ldapts";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,7 +13,8 @@ import { asSystem } from "../../server/db/scope.ts";
 const directoryEntry = vi.hoisted(() => ({ dn: "uid=johnsmith,dc=example", uid: "johnsmith" as string | undefined, mail: "john@directory.test", givenName: "John", sn: "Smith" }));
 
 /** A directory that, like a real one, reads case and full-width letters as the same name. */
-vi.mock("ldapts", () => ({
+vi.mock("ldapts", async (original) => ({
+  ...(await original<typeof import("ldapts")>()),
   Client: class {
     async search(_base: string, { filter }: { filter: string }) {
       const [, attribute, typed = ""] = /\((uid|mail)=(.*)\)/.exec(filter) ?? [];
@@ -20,7 +22,7 @@ vi.mock("ldapts", () => ({
       return { searchEntries: typed.normalize("NFKC").toLowerCase() === wanted ? [{ ...directoryEntry }] : [] };
     }
     async bind(_dn: string, password: string) {
-      if (password !== "directory-password") throw new Error("invalid credentials");
+      if (password !== "directory-password") throw new InvalidCredentialsError();
     }
     async unbind() {}
   },

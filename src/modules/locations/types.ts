@@ -13,7 +13,7 @@ export interface LocationShowDTO {
   parentLocation: (Mini & { customId?: string }) | null;
   workers: { id: number; firstName: string; lastName: string }[];
   teams: Mini[];
-  vendors: Mini[];
+  vendors: { id: number; companyName: string }[];
   customers: Mini[];
   image: { id: number; name: string; url: string } | null;
   files: { id: number; name: string; url: string }[];

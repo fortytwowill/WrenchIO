@@ -1,10 +1,11 @@
+import type { DateFormat } from "../../../server/lib/enums";
 import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 
 export type Preferences = {
   id: number;
   language: string;
-  dateFormat: "MMDDYY" | "DDMMYY";
+  dateFormat: DateFormat;
   currency: { id: number };
   timeZone: string;
   businessType: string | null;

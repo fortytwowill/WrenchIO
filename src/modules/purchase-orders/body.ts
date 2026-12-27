@@ -1,3 +1,5 @@
+import { dayInput } from "../../lib/dates";
+import { ref } from "../../lib/refs";
 import type { PartLine, PORow } from "./types";
 
 export type PODraft = {
@@ -67,11 +69,11 @@ export const emptyPO: PODraft = {
   additionalInfoNotes: "",
 };
 
-/** Header only: a new order adds its lines, an edit sends them in a separate request. */
+/** The header; the lines are added by `lineBody`. */
 export const poBody = (d: PODraft): POBody => ({
   name: d.name,
-  category: d.category === null ? null : { id: d.category },
-  vendor: d.vendor === null ? null : { id: d.vendor },
+  category: ref(d.category),
+  vendor: ref(d.vendor),
   shippingDueDate: d.shippingDueDate || null,
   shippingAdditionalDetail: d.shippingAdditionalDetail,
   shippingCompanyName: d.shippingCompanyName,
@@ -96,15 +98,15 @@ export const poBody = (d: PODraft): POBody => ({
 export const lineBody = (lines: { part: number; quantity: number }[]): LineBody =>
   lines.map((l) => ({ quantity: l.quantity, part: { id: l.part } }));
 
-/** The edit form's starting values. The API sends null for empty text and full timestamps for dates. */
+/** The edit form's starting values. The API sends null for empty text. */
 export const draftOf = (o: PORow): PODraft => {
   const text = Object.fromEntries(Object.keys(emptyPO).map((k) => [k, (o as Record<string, unknown>)[k] ?? ""])) as PODraft;
   return {
     ...text,
     category: o.category?.id ?? null,
     vendor: o.vendor?.id ?? null,
-    shippingDueDate: o.shippingDueDate?.slice(0, 10) ?? "",
-    additionalInfoDate: o.additionalInfoDate?.slice(0, 10) ?? "",
+    shippingDueDate: dayInput(o.shippingDueDate),
+    additionalInfoDate: dayInput(o.additionalInfoDate),
   };
 };
 

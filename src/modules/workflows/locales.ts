@@ -15,6 +15,7 @@ const en = {
   fromHour: "From hour",
   toHour: "To hour",
   incomplete: "Fill in every value.",
+  retired: "This automation uses a rule that is no longer available. Choose another one.",
   triggers: {
     WORK_ORDER_CREATED: "A work order is created",
     WORK_ORDER_CLOSED: "A work order is closed",
@@ -66,10 +67,7 @@ const en = {
     SET_ASSET_STATUS: "Set asset status",
     CREATE_PURCHASE_ORDER: "Create a purchase order",
   },
-  priorities: { NONE: "None", LOW: "Low", MEDIUM: "Medium", HIGH: "High" },
-  statuses: { OPEN: "Open", IN_PROGRESS: "In progress", ON_HOLD: "On hold", COMPLETE: "Complete" },
   approval: { PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected" },
-  assetStatuses: { OPERATIONAL: "Operational", DOWN: "Down" },
 };
 
 const fr: typeof en = {
@@ -89,6 +87,7 @@ const fr: typeof en = {
   fromHour: "De (heure)",
   toHour: "À (heure)",
   incomplete: "Remplissez toutes les valeurs.",
+  retired: "Cette automatisation utilise une règle qui n'est plus offerte. Choisissez-en une autre.",
   triggers: {
     WORK_ORDER_CREATED: "Un bon de travail est créé",
     WORK_ORDER_CLOSED: "Un bon de travail est fermé",
@@ -140,10 +139,7 @@ const fr: typeof en = {
     SET_ASSET_STATUS: "Définir le statut de l'actif",
     CREATE_PURCHASE_ORDER: "Créer un bon de commande",
   },
-  priorities: { NONE: "Aucune", LOW: "Basse", MEDIUM: "Moyenne", HIGH: "Haute" },
-  statuses: { OPEN: "Ouvert", IN_PROGRESS: "En cours", ON_HOLD: "En attente", COMPLETE: "Terminé" },
   approval: { PENDING: "En attente", APPROVED: "Approuvé", REJECTED: "Rejeté" },
-  assetStatuses: { OPERATIONAL: "Opérationnel", DOWN: "En panne" },
 };
 
 const es: typeof en = {
@@ -163,6 +159,7 @@ const es: typeof en = {
   fromHour: "Desde la hora",
   toHour: "Hasta la hora",
   incomplete: "Completa todos los valores.",
+  retired: "Esta automatización usa una regla que ya no está disponible. Elige otra.",
   triggers: {
     WORK_ORDER_CREATED: "Se crea una orden de trabajo",
     WORK_ORDER_CLOSED: "Se cierra una orden de trabajo",
@@ -214,10 +211,7 @@ const es: typeof en = {
     SET_ASSET_STATUS: "Definir el estado del activo",
     CREATE_PURCHASE_ORDER: "Crear una orden de compra",
   },
-  priorities: { NONE: "Ninguna", LOW: "Baja", MEDIUM: "Media", HIGH: "Alta" },
-  statuses: { OPEN: "Abierta", IN_PROGRESS: "En curso", ON_HOLD: "En pausa", COMPLETE: "Completada" },
   approval: { PENDING: "Pendiente", APPROVED: "Aprobada", REJECTED: "Rechazada" },
-  assetStatuses: { OPERATIONAL: "Operativo", DOWN: "Fuera de servicio" },
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

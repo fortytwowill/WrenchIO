@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { Failed, Loading } from "../../components/States";
-import { SaveForm } from "./SaveForm";
+import { SaveForm } from "../../components/SaveForm";
 
 const KEYS = [
   "emailNotified",

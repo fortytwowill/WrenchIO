@@ -4,8 +4,11 @@ import { useMutationState } from "@tanstack/react-query";
 import { CircleUserRound, CloudOff, LogOut, Menu as MenuIcon, UserCog } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router";
+import { useCompany } from "../api/company";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { Loading } from "../components/States";
+import { setCurrency } from "../lib/format";
 import { SOURCE_URL } from "../lib/links";
 import { BugReportFooter } from "../modules/bug-report/BugReportFooter";
 import { NotificationBell } from "../modules/notifications/NotificationBell";
@@ -64,7 +67,11 @@ export function Shell() {
   const { canView } = useAuth();
   const { pathname } = useLocation();
   const [opened, { toggle, close }] = useDisclosure(false);
-  const phone = useMediaQuery("(max-width: 62em)", undefined, { getInitialValueInEffect: false });
+  const phone = useMediaQuery("(max-width: 61.99em)", undefined, { getInitialValueInEffect: false });
+  const company = useCompany();
+  setCurrency(company.data?.companySettings.generalPreferences.currency?.code);
+  // Pages format money while rendering, so nothing is drawn before the currency is known.
+  if (company.isLoading) return <Loading />;
   const items = navItems.filter((i) => !i.permission || canView(i.permission));
   const tabs = items.filter((i) => i.mobileTab).slice(0, 4);
   const active = (to: string) => pathname === to || pathname.startsWith(`${to}/`);
@@ -108,7 +115,7 @@ export function Shell() {
         </nav>
       </AppShell.Navbar>
 
-      <AppShell.Main pb={phone ? 92 : "md"}>
+      <AppShell.Main pb={phone ? "calc(var(--tabbar-height) + 32px)" : "md"}>
         <SyncStatus />
         <Outlet />
         <BugReportFooter />

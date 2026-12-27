@@ -7,7 +7,7 @@ import { Link } from "react-router";
 import { useGet } from "../../api/hooks";
 import { Empty, Failed, Loading } from "../../components/States";
 import { byName } from "../../lib/format";
-import { StatusBadge } from "./AssetStatus";
+import { AssetStatusBadge } from "../../components/status";
 import type { AssetShowDTO } from "./types";
 
 export function AssetTree({ parent = 0 }: { parent?: number }) {
@@ -49,7 +49,7 @@ function Node({ asset }: { asset: AssetShowDTO }) {
         <Anchor component={Link} to={`/assets/${asset.id}`} style={{ overflowWrap: "anywhere" }}>
           {asset.name}
         </Anchor>
-        <StatusBadge status={asset.status} />
+        <AssetStatusBadge status={asset.status} />
         {asset.archived && <Text size="sm" c="dimmed">{t("archived")}</Text>}
       </Group>
       {open && (

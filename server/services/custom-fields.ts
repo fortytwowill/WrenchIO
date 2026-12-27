@@ -25,17 +25,18 @@ export interface CustomFieldValueInput {
 }
 
 /**
- * Replaces a record's custom field values. `id` is the CustomField id; it must be a field of this
- * company for `entityType`. Call only with a non-empty list to copy Java's "empty means unchanged".
+ * Replaces a record's custom field values; undefined keeps them. `id` is the CustomField id; it must be a
+ * field of this company for `entityType`.
  */
 export async function setCustomFieldValues(
   entityType: CustomFieldEntityType,
   ownerColumn: CustomFieldOwner,
   ownerId: number,
-  values: CustomFieldValueInput[],
+  values: CustomFieldValueInput[] | undefined,
   tx: Tx | typeof db = db,
   companySettingsId: number = actor().companySettings.id,
 ): Promise<void> {
+  if (!values) return;
   const fields = await tx
     .select({ id: customField.id })
     .from(customField)
@@ -64,10 +65,11 @@ export interface CustomFieldValueShow {
 export async function customFieldValuesByOwner(
   ownerColumn: CustomFieldOwner,
   ids: number[],
+  tx: Tx | typeof db = db,
 ): Promise<Map<number, CustomFieldValueShow[]>> {
   const out = new Map<number, CustomFieldValueShow[]>();
   if (!ids.length) return out;
-  const rows = await db
+  const rows = await tx
     .select({ value: customFieldValue, field: customField })
     .from(customFieldValue)
     .innerJoin(customField, eq(customField.id, customFieldValue.customFieldId))
@@ -75,7 +77,7 @@ export async function customFieldValuesByOwner(
     .orderBy(asc(customFieldValue.id));
   const fieldIds = [...new Set(rows.map((r) => r.field.id))];
   const options = fieldIds.length
-    ? await db.select().from(companyCustomFieldOptions).where(inArray(companyCustomFieldOptions.fieldId, fieldIds))
+    ? await tx.select().from(companyCustomFieldOptions).where(inArray(companyCustomFieldOptions.fieldId, fieldIds))
     : [];
   for (const { value, field } of rows) {
     const owner = value[ownerColumn]!;

@@ -1,6 +1,6 @@
 import { Badge } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import type { ApprovalStatus } from "./types";
+import type { ApprovalStatus } from "../../../server/lib/enums";
 
 const colors: Record<ApprovalStatus, string> = { PENDING: "yellow", APPROVED: "green", REJECTED: "red" };
 

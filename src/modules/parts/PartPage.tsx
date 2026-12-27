@@ -3,7 +3,6 @@ import { Boxes, Copy, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
-import { useQueries } from "@tanstack/react-query";
 import { useAuth } from "../../app/auth";
 import { CustomFieldList } from "../../components/CustomFields";
 import { api } from "../../api/client";
@@ -14,18 +13,18 @@ import { FileList } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
-import { formatDate, formatMoney, personName } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { formatDate, formatMoney, formatNumber, personName } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
 import PartForm from "./PartForm";
 import { restockBody, type RestockBody } from "./body";
 import {
   isLowStock,
   withUnit,
   type AssetMini,
-  type PartQuantityRow,
   type PartRow,
   type WorkOrderRow,
 } from "./types";
+import { num } from "../../lib/refs";
 
 export default function PartPage() {
   const { t } = useTranslation("parts");
@@ -42,13 +41,6 @@ export default function PartPage() {
   const part = useGet<PartRow>(`parts/${partId}`);
   const assets = useGet<AssetMini[]>(`assets/part/${partId}`, seesAssets);
   const workOrders = useGet<WorkOrderRow[]>(`work-orders/part/${partId}`);
-  // The work-order list has no quantities, so read each order's part lines.
-  const usage = useQueries({
-    queries: (workOrders.data ?? []).map((wo) => ({
-      queryKey: ["part-quantities", "work-order", wo.id],
-      queryFn: () => api.get<PartQuantityRow[]>(`part-quantities/work-order/${wo.id}`),
-    })),
-  });
   const remove = useRemove("parts");
 
   if (part.isError && !part.data) return <Failed error={part.error} onRetry={() => void part.refetch()} />;
@@ -155,15 +147,14 @@ export default function PartPage() {
       <Stack gap={4}>
         <Text fw={600}>{t("usage")}</Text>
         {workOrders.data?.length ? (
-          workOrders.data.map((wo, i) => {
-            const qty = usage[i]?.data?.find((pq) => pq.part.id === p.id)?.quantity;
+          workOrders.data.map((wo) => {
             return (
               <Group key={wo.id} justify="space-between" wrap="nowrap" gap="xs">
                 <Anchor component={Link} to={`/work-orders/${wo.id}`} style={{ overflowWrap: "anywhere" }}>
                   {wo.title}
                 </Anchor>
                 <Text size="sm" c="dimmed" style={{ whiteSpace: "nowrap" }}>
-                  {qty === undefined ? "—" : t("usageQty", { qty })} · {formatDate(wo.completedOn ?? wo.createdAt)}
+                  {t("usageQty", { qty: formatNumber(wo.quantity) })} · {formatDate(wo.completedOn ?? wo.createdAt)}
                 </Text>
               </Group>
             );
@@ -205,7 +196,7 @@ function RestockForm({ partId, onClose }: { partId: number; onClose: () => void 
         required
         min={0}
         value={quantity}
-        onChange={(v) => setQuantity(typeof v === "number" ? v : Number(v) || 0)}
+        onChange={(v) => setQuantity(num(v))}
       />
       <TextInput label={t("description")} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
     </FormModal>

@@ -94,7 +94,7 @@ export default function BugReportDialog({ onClose }: { onClose: () => void }) {
           </SimpleGrid>
         )}
         <Group>
-          <FileButton multiple accept={TYPES.join(",")} onChange={add} resetRef={undefined}>
+          <FileButton multiple accept={TYPES.join(",")} onChange={add}>
             {(props) => (
               <Button {...props} variant="default" leftSection={<ImagePlus size={16} aria-hidden />}>
                 {t("addScreenshots")}

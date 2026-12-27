@@ -12,11 +12,11 @@ import { account, db, systemDb, ownUser, rateLimit, role, session, user, verific
 import { sendPasswordReset } from "../lib/emails.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
-import { localeFromTag } from "../../src/i18n/locales.ts";
+import { localeFromTag } from "../i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
 import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys } from "./credentials.ts";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem } from "./password.ts";
+import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem, verifyPassword } from "./password.ts";
 import { withHashedSessionTokens } from "./session-storage.ts";
 
 const oauthProvider = ssoProviderId();
@@ -110,9 +110,8 @@ export const auth = betterAuth({
       await claimAccount(who.id, { deleteKeys: true });
     },
     password: {
-      hash: (password) => Bun.password.hash(password),
-      // Verifies the argon2id hashes made here and the BCrypt hashes carried over from the Java app.
-      verify: ({ hash, password }) => Bun.password.verify(password, hash),
+      hash: hashPassword,
+      verify: ({ hash, password }) => verifyPassword(password, hash),
     },
   },
   account: { accountLinking: { enabled: true, trustedProviders }, encryptOAuthTokens: true },

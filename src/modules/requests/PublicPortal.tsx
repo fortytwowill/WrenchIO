@@ -4,38 +4,20 @@ import { Paperclip, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
-import { ApiError, failureText, unreachable } from "../../api/client";
-import { ref, refs } from "../../components/EntitySelect";
+import { api, ApiError, failureText } from "../../api/client";
+import { ref, refs } from "../../lib/refs";
 import { Loading } from "../../components/States";
 import { StateScreen } from "../../components/StateScreen";
 import type { UploadedFile } from "../../components/Files";
-import type { AssetMiniDTO } from "../../models/owns/asset";
-import type { LocationMiniDTO } from "../../models/owns/location";
-import type { PortalFieldType, RequestPortalPublicDTO } from "../../models/owns/requestPortal";
+import type { PortalFieldType } from "../../../server/lib/enums";
+import type { PublicRequestPortal } from "./types";
 import { useRecaptcha } from "./recaptcha";
-
-/** The public form sends no Authorization header, as the old page did. */
-async function publicFetch<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-  const isForm = body instanceof FormData;
-  const res = await fetch(`/api/${path}`, {
-    method,
-    headers: isForm ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
-    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-  }).catch(() => {
-    throw unreachable();
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new ApiError(res.status, typeof data?.message === "string" ? data.message : "");
-  }
-  return (await res.json()) as T;
-}
 
 const uploadPublic = (uuid: string, files: File[], type: "IMAGE" | "OTHER") => {
   const body = new FormData();
   for (const file of files) body.append("files", file);
   body.append("type", type);
-  return publicFetch<UploadedFile[]>("POST", `files/upload/request-portal/${uuid}`, body);
+  return api.post<UploadedFile[]>(`files/upload/request-portal/${uuid}`, body);
 };
 
 export default function PublicPortal() {
@@ -43,7 +25,7 @@ export default function PublicPortal() {
   const { t } = useTranslation("requests");
   const portal = useQuery({
     queryKey: ["public-portal", uuid],
-    queryFn: () => publicFetch<RequestPortalPublicDTO>("GET", `request-portals/public/${uuid}`),
+    queryFn: () => api.get<PublicRequestPortal>(`request-portals/public/${uuid}`),
     retry: false,
   });
   const fields = portal.data?.fields ?? [];
@@ -53,13 +35,13 @@ export default function PublicPortal() {
   // Choices are offered only when the portal does not fix one target.
   const assets = useQuery({
     queryKey: ["public-portal", uuid, "assets"],
-    queryFn: () => publicFetch<AssetMiniDTO[]>("GET", `assets/public/mini/${uuid}`),
+    queryFn: () => api.get<{ id: number; name: string }[]>(`assets/public/mini/${uuid}`),
     enabled: !!assetField && !assetField.asset,
     retry: false,
   });
   const locations = useQuery({
     queryKey: ["public-portal", uuid, "locations"],
-    queryFn: () => publicFetch<LocationMiniDTO[]>("GET", `locations/public/mini/${uuid}`),
+    queryFn: () => api.get<{ id: number; name: string }[]>(`locations/public/mini/${uuid}`),
     enabled: !!locationField && !locationField.location,
     retry: false,
   });
@@ -67,7 +49,7 @@ export default function PublicPortal() {
   // Only installations with keys set ask for a token; the script is not loaded otherwise.
   const instance = useQuery({
     queryKey: ["public-portal", "instance"],
-    queryFn: () => publicFetch<{ recaptchaSiteKey?: string | null }>("GET", "instance-config"),
+    queryFn: () => api.get<{ recaptchaSiteKey?: string | null }>("instance-config"),
   });
   const captchaBox = useRef<HTMLDivElement>(null);
   const captcha = useRecaptcha(instance.data?.recaptchaSiteKey, captchaBox);
@@ -111,7 +93,7 @@ export default function PublicPortal() {
       const photoIds = photos.length ? (await uploadPublic(uuid, photos, "IMAGE")).map((f) => f.id) : [];
       const fileIds = attachments.length ? (await uploadPublic(uuid, attachments, "OTHER")).map((f) => f.id) : [];
       const query = token ? `?recaptchaToken=${encodeURIComponent(token)}` : "";
-      await publicFetch("POST", `requests/portal/${uuid}${query}`, {
+      await api.post(`requests/portal/${uuid}${query}`, {
         title: title.trim(),
         description,
         contact,
@@ -122,7 +104,7 @@ export default function PublicPortal() {
       });
       setSent(true);
     } catch (e) {
-      setError((e instanceof Error && e.message) || t("public.failed"));
+      setError(failureText(e));
     } finally {
       setBusy(false);
     }

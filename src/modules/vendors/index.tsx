@@ -1,6 +1,6 @@
 import { Store } from "lucide-react";
 import type { ModuleDef } from "../../app/modules";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import CustomerPage from "./CustomerPage";
 import CustomersPage from "./CustomersPage";
 import VendorPage from "./VendorPage";

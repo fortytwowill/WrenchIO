@@ -9,7 +9,7 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import SetForm from "./SetForm";
 import { type SetRow } from "./types";
 import { formatMoney } from "../../lib/format";

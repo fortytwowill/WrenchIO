@@ -6,7 +6,7 @@
 import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import type { TestProject } from "vitest/node";
-import { GROUP_ROLES, ensureGroupRoles, provisionLogin } from "../../server/db/roles.ts";
+import { ensureGroupRoles, provisionLogin } from "../../server/db/roles.ts";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -24,7 +24,7 @@ export default async function setup(project: TestProject): Promise<void> {
   const owner = postgres(base, { max: 1, onnotice: () => {} });
   try {
     await ensureGroupRoles(owner);
-    await provisionLogin(owner, loginUrl.href, GROUP_ROLES);
+    await provisionLogin(owner, loginUrl.href);
   } finally {
     await owner.end();
   }

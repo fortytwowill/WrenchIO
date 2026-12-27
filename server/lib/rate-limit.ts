@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { rateLimitBucket, systemDb } from "../db/index.ts";
+import { HttpError } from "./errors.ts";
 import { type Band, LocalBuckets } from "./local-buckets.ts";
 
 const MINUTE = 60_000;
@@ -13,7 +14,6 @@ const band = (capacity: number, periodMs: number, refill = capacity): Band => ({
 
 // Every period must stay within a day: the prune job drops buckets idle that long as full again.
 const LIMITS = {
-  demo: [band(1, MINUTE), band(2, 5 * HOUR)],
   /** Anonymous uploads from a request portal, keyed by client address. */
   portalUpload: [band(4, MINUTE, 1), band(12, HOUR)],
   /** Megabytes uploaded through one request portal, from all addresses together. */
@@ -68,6 +68,11 @@ export async function tryConsume(limit: Limit, key: string, cost = 1): Promise<b
     })
     .returning({ key: rateLimitBucket.key });
   return taken.length > 0;
+}
+
+/** Refuses the request when the limit it counted against is used up. */
+export async function orTooManyRequests(allowed: Promise<boolean>): Promise<void> {
+  if (!(await allowed)) throw new HttpError(429, "errors.tooManyRequests");
 }
 
 /** A sign-in attempt. Counted per address first, so a stranger at one address cannot lock the owner out. */

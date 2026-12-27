@@ -76,5 +76,5 @@ export function signedUrl(key: string, seconds = 3 * 60 * 60): string {
   const url = presigner.presign(key, { expiresIn: seconds, method: "GET", ...(type ? { type } : { contentDisposition: "attachment" }) });
   if (config.S3_PUBLIC_ENDPOINT) return url;
   const { pathname, search } = new URL(url);
-  return `${config.APP_URL.replace(/\/+$/, "")}/storage${pathname}${search}`;
+  return `${config.APP_URL}/storage${pathname}${search}`;
 }

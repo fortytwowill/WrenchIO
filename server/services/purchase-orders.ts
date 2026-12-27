@@ -1,12 +1,15 @@
 /** What approval means for a purchase order. Call these inside a transaction, on the locked order. */
 import { eq, inArray } from "drizzle-orm";
+import { z } from "zod";
+import { zRequiredRef } from "../lib/inputs.ts";
 import { db, partQuantity, purchaseOrder, purchaseOrderCategory, type Tx, vendor } from "../db/index.ts";
-import { updatedByActor } from "../lib/audit.ts";
+import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { auditFields, byIds, named, vendorMini } from "../lib/dto.ts";
 import { ApprovalStatus, enumName, type WebhookEvent } from "../lib/enums.ts";
 import { HttpError, notFound } from "../lib/errors.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
-import { type AfterCommit, lockPart, partQuantitiesShow, quantityChanged, setStock } from "./parts.ts";
+import { lockPart, partQuantitiesShow, quantityChanged, setStock } from "./parts.ts";
+import type { AfterCommit } from "../lib/after-commit.ts";
 
 type Row = typeof purchaseOrder.$inferSelect;
 const APPROVED = ApprovalStatus.indexOf("APPROVED");
@@ -79,6 +82,27 @@ export async function lockUnapproved(tx: Tx, id: number): Promise<Row> {
   const order = await lockPurchaseOrder(tx, id);
   if (isApproved(order)) throw new HttpError(406, "inventory.approvedOrderLocked");
   return order;
+}
+
+export const orderLines = z.array(z.object({ quantity: z.number().min(0), part: zRequiredRef }));
+
+/** Makes the lines of a locked order equal `wanted`. Returns whether that changed any. */
+export async function saveOrderLines(tx: Tx, order: Row, wanted: z.infer<typeof orderLines>): Promise<boolean> {
+  const lines = await tx.select().from(partQuantity).where(eq(partQuantity.purchaseOrderId, order.id)).orderBy(partQuantity.id);
+  const held = new Map(lines.map((line) => [line.partId, line]));
+  const added = wanted.filter((w) => !held.has(w.part));
+  const changed = wanted.filter((w) => held.has(w.part) && held.get(w.part)!.quantity !== w.quantity);
+  const removed = lines.filter((line) => !wanted.some((w) => w.part === line.partId));
+  if (!added.length && !changed.length && !removed.length) return false;
+  if (isApproved(order)) throw new HttpError(406, "inventory.approvedOrderLocked");
+  for (const { part, quantity } of changed)
+    await tx.update(partQuantity).set({ quantity, ...updatedByActor() }).where(eq(partQuantity.id, held.get(part)!.id));
+  if (removed.length) await tx.delete(partQuantity).where(inArray(partQuantity.id, removed.map((line) => line.id)));
+  if (added.length)
+    await tx.insert(partQuantity).values(
+      added.map(({ part, quantity }) => ({ companyId: order.companyId, partId: part, purchaseOrderId: order.id, quantity, isDemo: false, ...createdByActor() })),
+    );
+  return true;
 }
 
 /** Approves or rejects a locked order that is not approved yet; approval adds its lines to stock. */

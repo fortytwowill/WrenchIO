@@ -227,10 +227,8 @@ const workflowBody = (r: Ids, title: string) => ({
     team: ref(r.team),
     vendor: ref(r.vendor),
     workOrderCategory: ref(r.woCategory),
-    purchaseOrderCategory: ref(r.poCategory),
-    checklist: ref(r.checklist),
   },
-  secondaryConditions: [{ workOrderCondition: "ASSET_IS", asset: ref(r.asset), part: ref(r.part), user: ref(r.tech) }],
+  secondaryConditions: [{ workOrderCondition: "ASSET_IS", asset: ref(r.asset), user: ref(r.tech) }],
 });
 const taskBases = (r: Ids) => [{ label: "linked", user: ref(r.tech), asset: ref(r.asset), meter: ref(r.meter) }];
 const report = { customers: [] };
@@ -645,8 +643,6 @@ describe.skipIf(!TEST_DATABASE_URL)("another company", () => {
     for (const [method, path, body] of [...reads, ...writes, ...removals]) {
       const sent = body?.(b.ids);
       const reply = await b.client.request(method, path(b.ids), sent);
-      // Saving a workflow replaces it.
-      if (method === "PATCH" && path(b.ids).startsWith("/workflows/")) b.ids.workflow = (reply.body as Ids).id;
       // A record with history, or one other records point at, is kept: the owner got past every access check.
       if (reply.status === 409 && method === "DELETE" && /^\/(assets|locations|parts|part-categories|work-orders)\/\d+$/.test(path(b.ids))) continue;
       // So are the lines of the purchase order approved above.
@@ -775,7 +771,7 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
       ["GET", `/request-portals/public/${a.ids.portalUuid}`],
       ["POST", `/requests/portal/${a.ids.portalUuid}`],
     ];
-    config.RATE_LIMIT_ENABLED = "true";
+    config.RATE_LIMIT_ENABLED = true;
     try {
       const anonymous = server.client();
       let status = 0;
@@ -786,7 +782,7 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
         expect((await anonymous.request(method, path, method === "POST" ? {} : undefined)).status, path).toBe(429);
       }
     } finally {
-      config.RATE_LIMIT_ENABLED = "false";
+      config.RATE_LIMIT_ENABLED = false;
     }
   });
 });

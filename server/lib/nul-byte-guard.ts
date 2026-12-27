@@ -1,10 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
+import { badRequest } from "./errors.ts";
 
 /**
- * Postgres cannot encode U+0000 in a text parameter. Without this guard a
- * `%00` in a route/query value or a NUL in a JSON field reached the driver and
- * came back as a generic 500 with a full stack trace in the logs. Refuse it at
- * the boundary instead, as caller error.
+ * Postgres cannot encode U+0000 in a text parameter, so without this guard a `%00` in an address or a
+ * NUL in a JSON field would come back as a 500.
  */
 function hasNul(value: unknown): boolean {
   if (typeof value === "string") return value.includes("\u0000");
@@ -15,11 +14,8 @@ function hasNul(value: unknown): boolean {
   return false;
 }
 
-export function rejectNulBytes(req: Request, res: Response, next: NextFunction) {
+export function rejectNulBytes(req: Request, _res: Response, next: NextFunction): void {
   // The raw URL keeps the percent-encoding, so both forms need checking.
-  if (req.originalUrl.includes("%00") || (req.body && hasNul(req.body))) {
-    res.status(400).json({ error: "Invalid characters" });
-    return;
-  }
+  if (req.originalUrl.includes("%00") || (req.body && hasNul(req.body))) throw badRequest("errors.invalidCharacters");
   next();
 }

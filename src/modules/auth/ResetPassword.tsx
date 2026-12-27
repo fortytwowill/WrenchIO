@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, PasswordInput, Stack } from "@mantine/core";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { api, failureText } from "../../api/client";
 import { AuthCard } from "./AuthCard";
 import { usePasswordMin } from "./password-rule";
 
@@ -27,7 +27,7 @@ export default function ResetPassword() {
       await api.post("auth/reset-password", { newPassword: password, token });
       setDone(true);
     } catch (e) {
-      setError((e instanceof Error && e.message) || t("common:state.error"));
+      setError(failureText(e));
     }
     setBusy(false);
   };

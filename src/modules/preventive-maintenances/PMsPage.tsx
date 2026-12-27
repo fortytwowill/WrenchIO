@@ -3,14 +3,14 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../app/auth";
-import { useSearch, type FilterField } from "../../api/hooks";
-import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
+import { textFilter } from "../../api/hooks";
+import { DataList, SearchBox, useListParams, useListSearch, type Column } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { formatDate } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import type PreventiveMaintenance from "../../models/owns/preventiveMaintenance";
+import { PermissionEntity } from "../../app/permissions";
+import type { PreventiveMaintenance } from "./types";
 import PMForm from "./PMForm";
 
 export default function PMsPage() {
@@ -21,23 +21,11 @@ export default function PMsPage() {
   const [creating, setCreating] = useState(false);
   const allowed = canView(PermissionEntity.PREVENTIVE_MAINTENANCES);
 
-  const filterFields: FilterField[] = params.q
-    ? [
-        {
-          field: "name",
-          operation: "cn",
-          value: params.q,
-          alternatives: [
-            { field: "title", operation: "cn", value: params.q },
-            { field: "customId", operation: "cn", value: params.q },
-          ],
-        },
-      ]
-    : [];
-  const query = useSearch<PreventiveMaintenance>(
+  const query = useListSearch<PreventiveMaintenance>(
     "preventive-maintenances",
-    { filterFields, pageNum: params.page, pageSize: 20, sortField: params.sort, direction: params.dir },
-    allowed,
+    params,
+    textFilter(params.q, ["name", "title", "customId"]),
+    { enabled: allowed },
   );
 
   if (!allowed) return <Forbidden />;

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth, type Me } from "../../app/auth";
 import { api } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { notifyError } from "../../lib/notify";
 
 /** Devices, linked accounts and account removal. */
 export function Sessions({ me }: { me: Me }) {
@@ -16,9 +17,7 @@ export function Sessions({ me }: { me: Me }) {
 
   const change = (userId: number) => {
     if (pending && !window.confirm(t("common:nav.signOutPending"))) return;
-    switchAccount(userId).catch((e: unknown) =>
-      notifications.show({ color: "red", message: (e instanceof Error && e.message) || t("common:state.error") }),
-    );
+    switchAccount(userId).catch(notifyError);
   };
 
   return (

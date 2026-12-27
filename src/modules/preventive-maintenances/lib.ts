@@ -1,16 +1,12 @@
 import { api } from "../../api/client";
-import { toCustomFieldInputs, type CustomFieldValueInput, type CustomFieldValueShow } from "../../components/CustomFields";
-import { taskBodies, type TaskDraft } from "../work-orders/TaskEditor";
+import { toCustomFieldInputs, type CustomFieldValueInput } from "../../components/CustomFields";
+import { taskBodies, type TaskDraft } from "../../components/TaskEditor";
 import { useWrite } from "../../api/hooks";
-import { ref, refs } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import type { UploadedFile } from "../../components/Files";
-import { dateInput } from "../requests/lib";
-import type PreventiveMaintenance from "../../models/owns/preventiveMaintenance";
-import type Schedule from "../../models/owns/schedule";
-import type { Priority } from "../../models/owns/workOrder";
-
-export const RECURRENCE_TYPES: Schedule["recurrenceType"][] = ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"];
-export const BASED_ON: Schedule["recurrenceBasedOn"][] = ["SCHEDULED_DATE", "COMPLETED_DATE"];
+import type { Priority, RecurrenceBasedOn, RecurrenceType } from "../../../server/lib/enums";
+import { dayInput, today } from "../../lib/dates";
+import type { PreventiveMaintenance } from "./types";
 
 export type PMValues = {
   name: string;
@@ -27,8 +23,8 @@ export type PMValues = {
   requiredSignature: boolean;
   files: UploadedFile[];
   image: UploadedFile[];
-  recurrenceBasedOn: Schedule["recurrenceBasedOn"];
-  recurrenceType: Schedule["recurrenceType"];
+  recurrenceBasedOn: RecurrenceBasedOn;
+  recurrenceType: RecurrenceType;
   frequency: number;
   dueDateDelay: number | null;
   startsOn: string;
@@ -36,8 +32,6 @@ export type PMValues = {
   daysOfWeek: number[];
   customFields: CustomFieldValueInput[];
 };
-
-export type PMRecord = PreventiveMaintenance & { customFieldValues?: CustomFieldValueShow[] };
 
 export const emptyPMValues = (): PMValues => ({
   name: "",
@@ -58,13 +52,13 @@ export const emptyPMValues = (): PMValues => ({
   recurrenceType: "MONTHLY",
   frequency: 1,
   dueDateDelay: null,
-  startsOn: dateInput(new Date().toISOString()),
+  startsOn: today(),
   endsOn: "",
   daysOfWeek: [],
   customFields: [],
 });
 
-export const pmToValues = (pm: PMRecord): PMValues => ({
+export const pmToValues = (pm: PreventiveMaintenance): PMValues => ({
   name: pm.name,
   title: pm.title,
   description: pm.description,
@@ -72,20 +66,20 @@ export const pmToValues = (pm: PMRecord): PMValues => ({
   asset: pm.asset?.id ?? null,
   location: pm.location?.id ?? null,
   primaryUser: pm.primaryUser?.id ?? null,
-  assignedTo: (pm.assignedTo ?? []).map((u) => u.id),
+  assignedTo: pm.assignedTo.map((u) => u.id),
   team: pm.team?.id ?? null,
   category: pm.category?.id ?? null,
   estimatedDuration: pm.estimatedDuration,
   requiredSignature: pm.requiredSignature,
-  files: pm.files ?? [],
+  files: pm.files,
   image: pm.image ? [pm.image] : [],
   recurrenceBasedOn: pm.schedule.recurrenceBasedOn,
   recurrenceType: pm.schedule.recurrenceType,
   frequency: pm.schedule.frequency,
-  dueDateDelay: pm.schedule.dueDateDelay ?? null,
-  startsOn: dateInput(pm.schedule.startsOn),
-  endsOn: dateInput(pm.schedule.endsOn),
-  daysOfWeek: pm.schedule.daysOfWeek ?? [],
+  dueDateDelay: pm.schedule.dueDateDelay,
+  startsOn: dayInput(pm.schedule.startsOn),
+  endsOn: dayInput(pm.schedule.endsOn),
+  daysOfWeek: pm.schedule.daysOfWeek,
   customFields: toCustomFieldInputs(pm.customFieldValues),
 });
 
@@ -112,7 +106,7 @@ const workOrderFields = (v: PMValues) => ({
   customFields: v.customFields,
 });
 
-const scheduleFields = (v: PMValues) => ({
+export const scheduleFields = (v: PMValues) => ({
   frequency: v.frequency,
   startsOn: v.startsOn || null,
   endsOn: v.endsOn || null,
@@ -122,19 +116,10 @@ const scheduleFields = (v: PMValues) => ({
   daysOfWeek: usesDays(v) ? v.daysOfWeek : [],
 });
 
-/**
- * Edit sends the whole work order template, so the fields the form does not
- * show are carried over from the record instead of being nulled.
- */
-const carriedFields = (pm: PreventiveMaintenance) => ({
-  dueDate: pm.dueDate,
-  estimatedStartDate: pm.estimatedStartDate,
-  customers: refs((pm.customers ?? []).map((c) => c.id)),
-});
-
+/** Creates (no `pm`) or edits a plan with its schedule, in one request. */
 export function usePMSave() {
   return useWrite(
-    async ({
+    ({
       pm,
       values,
       tasks,
@@ -142,25 +127,12 @@ export function usePMSave() {
       pm?: PreventiveMaintenance;
       values: PMValues;
       /** Checklist for a new record; existing ones are edited separately. */
-      tasks?: TaskDraft[];
-    }): Promise<PreventiveMaintenance | null> => {
-      if (!pm) {
-        const created = await api.post<PreventiveMaintenance>("preventive-maintenances", {
-          name: values.name.trim(),
-          ...workOrderFields(values),
-          ...scheduleFields(values),
-        });
-        if (tasks?.length) await api.patch(`tasks/preventive-maintenance/${created.id}`, taskBodies(tasks));
-        return created;
-      }
-      await api.patch(`preventive-maintenances/${pm.id}`, {
-        ...carriedFields(pm),
-        name: values.name.trim(),
-        ...workOrderFields(values),
-      });
-      // Saving the PM re-enables it; the schedule update reschedules its work orders.
-      await api.patch(`schedules/${pm.schedule.id}`, scheduleFields(values));
-      return null;
+      tasks: TaskDraft[];
+    }) => {
+      const plan = { name: values.name.trim(), ...workOrderFields(values) };
+      return pm
+        ? api.patch<PreventiveMaintenance>(`preventive-maintenances/${pm.id}`, { ...plan, schedule: scheduleFields(values) })
+        : api.post<PreventiveMaintenance>("preventive-maintenances", { ...plan, ...scheduleFields(values), tasks: taskBodies(tasks) });
     },
     "preventive-maintenances",
     "tasks",
