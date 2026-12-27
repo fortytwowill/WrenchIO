@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { type Request, type Response, Router } from "express";
 import multer, { MulterError } from "multer";
 import { z } from "zod";
@@ -25,7 +25,8 @@ import { assertCan, can } from "../lib/permissions.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
-import { objectKey, putObject, safeContentType } from "../lib/storage.ts";
+import { withoutQueryValues } from "../lib/sentry.ts";
+import { deleteObject, objectKey, putObject, safeContentType } from "../lib/storage.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { accessibleTask } from "../services/task-access.ts";
 import { asCompanies } from "../db/scope.ts";
@@ -76,6 +77,20 @@ interface Owner {
   type: FileType;
   hidden: boolean;
   taskId: number | null;
+}
+
+/** Removes the stored objects of a deleted file that no file record, of any company, still names. */
+async function deleteUnusedObjects(keys: (string | null)[]): Promise<void> {
+  for (const key of new Set(keys)) {
+    if (!key) continue;
+    try {
+      const [used] = await systemDb.select({ id: file.id }).from(file).where(or(eq(file.path, key), eq(file.thumbnailPath, key))).limit(1);
+      if (!used) await deleteObject(key);
+    } catch (error) {
+      // The record is already gone: a storage fault must not turn the delete into a failure.
+      console.error(withoutQueryValues(error));
+    }
+  }
 }
 
 /** Puts each file in object storage and records it. */
@@ -199,7 +214,6 @@ router.patch("/files/:id", requireClient, async (req, res) => {
 router.delete("/files/:id", requireClient, async (req, res) => {
   const row = await findOwned(file, intParam(req));
   if (!can("deleteOther", "FILES") && row.createdBy !== actor().id) throw forbidden();
-  // Like Java, the stored object is kept: other records may point at copies of this link.
   await db.transaction(async (tx) => {
     for (const links of [
       tAssetFileAssociations,
@@ -211,5 +225,6 @@ router.delete("/files/:id", requireClient, async (req, res) => {
       await tx.delete(links).where(eq(links.idFile, row.id));
     await tx.delete(file).where(eq(file.id, row.id));
   });
+  await deleteUnusedObjects([row.path, row.thumbnailPath]);
   res.json(ok(t(actor().locale, "files.deleted")));
 });

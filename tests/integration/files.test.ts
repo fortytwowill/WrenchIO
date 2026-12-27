@@ -1,6 +1,8 @@
 /** Upload, the signed download link through /storage, and the size limit. */
 import { createServer, type AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { asSystem } from "../../server/db/scope.ts";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 interface Stored {
@@ -94,6 +96,21 @@ describe.skipIf(!TEST_DATABASE_URL)("files", () => {
     expect((await client.post("/files/upload?hidden=false&type=OTHER", form(["empty.txt", ""]))).status).toBe(400);
     expect((await client.post("/files/upload?hidden=false&type=OTHER", new FormData())).status).toBe(400);
     expect((await server.client().post("/files/upload?hidden=false&type=OTHER", form(["a.txt", "a"]))).status).toBe(401);
+  });
+
+  test("removes the stored object with the last record that names it", async () => {
+    // Imported late: server modules read the environment startServer() sets.
+    const { db, file } = await import("../../server/db/index.ts");
+    const made = await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["gone.txt", "gone"]));
+    const { id, url } = made.body[0]!;
+    const [row] = await asSystem(() => db.select().from(file).where(eq(file.id, id)));
+    const { id: _, ...values } = row!;
+    const [copy] = await asSystem(() => db.insert(file).values(values).returning());
+
+    expect((await client.del(`/files/${id}`)).status).toBe(200);
+    expect((await fetch(here(url))).status).toBe(200);
+    expect((await client.del(`/files/${copy!.id}`)).status).toBe(200);
+    expect((await fetch(here(url))).status).toBe(404);
   });
 
   test("keeps one company's file from another", async () => {
