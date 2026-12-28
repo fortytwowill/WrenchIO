@@ -588,6 +588,23 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   });
 
   describe("deleting a record others name", () => {
+    it("takes the locations and assets below it along only with the right to delete those", async () => {
+      const { client } = await custom("keeper", { viewPermissions: ["LOCATIONS", "ASSETS"], createPermissions: ["LOCATIONS", "ASSETS"] });
+      for (const [path, parent] of [["/locations", "parentLocation"], ["/assets", "parentAsset"]] as const) {
+        const make = async (by: Client, under?: number) =>
+          (await made(by, "POST", path, { name: "node", address: "1 Main", ...(under && { [parent]: ref(under) }) })).id as number;
+        const top = await make(client);
+        const middle = await make(client, top);
+        const theirs = await make(admin, middle);
+        expect(await status(client, "DELETE", `${path}/${top}`), path).toBe(403);
+        expect(await status(admin, "GET", `${path}/${theirs}`), path).toBe(200);
+        expect(await status(admin, "DELETE", `${path}/${theirs}`), path).toBe(200);
+        // All of it is their own now.
+        expect(await status(client, "DELETE", `${path}/${top}`), path).toBe(200);
+        expect(await status(admin, "GET", `${path}/${middle}`), path).toBe(404);
+      }
+    });
+
     it("keeps the request whose recording it was", async () => {
       const recording = await upload(admin);
       const id = (await made(admin, "POST", "/requests", { title: "with audio", audioDescription: ref(recording) })).id;

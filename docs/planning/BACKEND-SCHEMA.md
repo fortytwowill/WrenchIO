@@ -944,6 +944,8 @@ written at the same moment counts.
 | Asset | Downtime, or a meter with a reading, on it or any asset below it |
 | Work order | Time, a cost, a part line or a stock movement |
 
+Deleting an asset or location needs the right to delete every one below it too.
+
 Tasks, comments, files and links alone do not keep a work order. Setting the stock while creating or editing a
 part is not a stock movement. Deleting a whole company does not apply these rules. What still goes with a record
 that may be deleted:
