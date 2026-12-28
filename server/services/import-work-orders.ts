@@ -2,17 +2,20 @@
 import { baseLinks } from "./planning-base.ts";
 import { eq } from "drizzle-orm";
 import { db, preventiveMaintenance, workOrder, workOrderCategory, type Tx } from "../db/index.ts";
+import { t } from "../i18n/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { Priority, RecurrenceBasedOn, RecurrenceType, StatusStatus } from "../lib/enums.ts";
+import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { assetByName, category, customersByName, existingById, linkNamed, locationByName, mergeCustomFields, teamByName, userByEmail, usersByEmail } from "./import-lookups.ts";
-import { forUpdate, rowFailure, type Row } from "./import-rows.ts";
+import { forUpdate, ImportFailure, issue, rowFailure, type Row } from "./import-rows.ts";
 import { enumFrom, isTrue } from "./import-values.ts";
 import type { ImportResult } from "./import.ts";
 import { cleanText } from "./sanitize.ts";
 import { createSchedule, needsDays, rescheduleSchedule, updateSchedule } from "./schedules.ts";
 import { recordWorkOrderRevision } from "./work-order-audit.ts";
+import { closureProblem, stopTimers } from "./work-order-status.ts";
 
 type Custom = Map<Row, Map<number, string>>;
 
@@ -39,6 +42,24 @@ async function baseValues(tx: Tx, row: Row) {
 
 const sameDate = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
 
+const COMPLETE = StatusStatus.indexOf("COMPLETE");
+type WorkOrderRow = typeof workOrder.$inferSelect;
+type Completion = Pick<WorkOrderRow, "status" | "completedById" | "completedOn">;
+
+/** Bringing over finished work from elsewhere, which lacks what closing asks for, is for those trusted with everyone's work orders. */
+const mayRecordHistory = () => can("editOther", "WORK_ORDERS");
+
+/** Who completed the work order, and when: as the file says for those who may record it, otherwise the actor, now. */
+function completion(row: Row, current: Completion | undefined, next: Completion): Partial<Completion> {
+  const before = current ?? { status: null, completedById: null, completedOn: null };
+  if (!mayRecordHistory()) {
+    if (next.completedById !== before.completedById && next.completedById !== actor().id) throw rowFailure(row.number, "completedByEmail", "completionNotYours");
+    if (!sameDate(next.completedOn, before.completedOn)) throw rowFailure(row.number, "completedOn", "completionNotYours");
+  }
+  if (next.status !== COMPLETE || before.status === COMPLETE || (!current && mayRecordHistory())) return {};
+  return { completedById: next.completedById ?? actor().id, completedOn: next.completedOn ?? new Date() };
+}
+
 export async function importWorkOrders(rows: Row[], custom: Custom): Promise<ImportResult> {
   return db.transaction(async (tx) => {
     const { companyId } = actor();
@@ -57,9 +78,10 @@ export async function importWorkOrders(rows: Row[], custom: Custom): Promise<Imp
         status: StatusStatus.indexOf(enumFrom(StatusStatus, row.text("status")) ?? "OPEN"),
         feedback: cleanText(row.text("feedback")),
       };
-      let saved: typeof workOrder.$inferSelect;
+      let saved: WorkOrderRow;
       if (current) {
         const written = forUpdate(row, values);
+        Object.assign(written, completion(row, current, { ...current, ...written }));
         const next = { ...current, ...written };
         const changed =
           current.status !== next.status ||
@@ -71,10 +93,16 @@ export async function importWorkOrders(rows: Row[], custom: Custom): Promise<Imp
           .update(workOrder)
           .set({ ...written, timerStatusRevision: current.timerStatusRevision + (changed ? 1 : 0), ...updatedByActor() })
           .where(eq(workOrder.id, current.id))
-          .returning()) as [typeof workOrder.$inferSelect];
+          .returning()) as [WorkOrderRow];
       } else {
+        const done = completion(row, undefined, { completedById: null, ...values });
         const customId = await nextCustomId("workOrder", companyId, tx);
-        [saved] = (await tx.insert(workOrder).values({ isDemo: false, ...values, customId, ...createdByActor() }).returning()) as [typeof workOrder.$inferSelect];
+        [saved] = (await tx.insert(workOrder).values({ isDemo: false, ...values, ...done, customId, ...createdByActor() }).returning()) as [WorkOrderRow];
+      }
+      if (current && current.status !== saved.status) {
+        const problem = saved.status === COMPLETE && !mayRecordHistory() ? await closureProblem(saved, tx) : null;
+        if (problem) throw new ImportFailure([issue(row.number, "status", "invalidData", null, { message: t(actor().locale, problem) })]);
+        if (StatusStatus[saved.status!] !== "IN_PROGRESS") await stopTimers(saved.id, tx);
       }
       await recordWorkOrderRevision(current ?? null, saved, tx);
       result[current ? "updated" : "created"]++;

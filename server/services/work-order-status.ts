@@ -100,11 +100,20 @@ async function assertStatusChange(wo: WorkOrderRow, dto: StatusChange, tx: Tx): 
   const signature = dto.signature?.trim();
   if (signature && !signature.startsWith("data:image/")) throw new HttpError(400, "workOrders.invalidSignature");
   if (dto.status !== "COMPLETE") return;
-  if (wo.requiredSignature && !signature) throw new HttpError(400, "workOrders.signatureRequired");
-  if (actor().preferences.askFeedBackOnwoclosed && !cleanText(dto.feedback)?.trim())
-    throw new HttpError(400, "workOrders.feedbackRequired");
-  const missing = await missingClosureData(wo, tx);
-  if (missing) throw new HttpError(400, missing);
+  const problem = await closureProblem({ ...wo, signature: signature ?? null, feedback: dto.feedback ?? null }, tx);
+  if (problem) throw new HttpError(400, problem);
+}
+
+/** Why the work order, with the signature and feedback it would have, cannot be completed: a message key. */
+export async function closureProblem(wo: WorkOrderRow, tx: Tx): Promise<string | null> {
+  if (wo.requiredSignature && !wo.signature?.trim()) return "workOrders.signatureRequired";
+  if (actor().preferences.askFeedBackOnwoclosed && !cleanText(wo.feedback)?.trim()) return "workOrders.feedbackRequired";
+  return missingClosureData(wo, tx);
+}
+
+/** Timers only run while a work order is in progress. */
+export async function stopTimers(workOrderId: number, tx: Tx): Promise<void> {
+  for (const running of await runningLabors(workOrderId, tx)) if (running.status === RUNNING) await stopLabor(running, tx);
 }
 
 export async function changeStatus(id: number, dto: StatusChange): Promise<void> {
@@ -129,9 +138,7 @@ export async function changeStatus(id: number, dto: StatusChange): Promise<void>
           ? { completedById: me.id, completedOn: new Date() }
           : { completedById: null, completedOn: null }),
     });
-    if (next !== "IN_PROGRESS") {
-      for (const running of await runningLabors(id, tx)) if (running.status === RUNNING) await stopLabor(running, tx);
-    }
+    if (next !== "IN_PROGRESS") await stopTimers(id, tx);
     let assetIsFree = false;
     if (done && after.assetId) {
       const [open] = await tx
