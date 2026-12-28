@@ -80,6 +80,8 @@ export async function emitPurchaseOrderWebhook(
   await emitWebhook(row.companyId, event, { purchaseOrderId: id, purchaseOrderName: row.name, ...extra }, { serialize: shown });
 }
 
+/** Not decided yet. Orders stored before the status existed have none. */
+export const isPending = (order: Row): boolean => (enumName(ApprovalStatus, order.status) ?? "PENDING") === "PENDING";
 export const isApproved = (order: Row): boolean => order.status === APPROVED;
 
 /** The lock keeps approval and edits of an order, its lines included, one after the other. */
