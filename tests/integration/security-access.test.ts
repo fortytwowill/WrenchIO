@@ -718,6 +718,10 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(picked.find((p) => p.id === theirs)).toMatchObject({ cost: 5 });
       expect((await made<any[]>(tech.client, "GET", "/parts/mini")).find((p) => p.id === secret)).toMatchObject({ cost: 77 });
 
+      const set = (await made(admin, "POST", "/multi-parts", { name: "kit", parts: [ref(secret), ref(theirs)] })).id;
+      const inSet = (await made<any[]>(own.client, "GET", "/multi-parts/mini")).find((s) => s.id === set).parts;
+      expect(inSet).toEqual([{ id: secret, name: "secret" }, expect.objectContaining({ id: theirs, cost: 5 })]);
+
       const parts = async (client: Client) => {
         const { content } = await made(client, "POST", "/assets/search", { pageSize: 100 });
         const opened = (await made(client, "GET", `/assets/${asset}`)).parts;
