@@ -16,7 +16,7 @@ import {
 } from "../db/index.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { actor } from "../lib/context.ts";
-import { sendMail } from "../lib/emails.ts";
+import { addressesIn, sendMail } from "../lib/emails.ts";
 import { FieldType, ordinal, StatusStatus } from "../lib/enums.ts";
 import { conflict, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
@@ -202,7 +202,9 @@ async function tellRequester(wo: WorkOrderRow, requestId: number, status: Status
       params: { title: wo.title, status },
     });
   } else if (parent?.contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent.contact)) {
-    if (await tryConsume("portalContact", `${wo.companyId}|${parent.contact.toLowerCase()}`)) to = [parent.contact];
+    // The bare address: "x<a@example.com>" and "a@example.com" are the same mailbox.
+    const [address] = addressesIn(parent.contact);
+    if (address && (await tryConsume("portalContact", `${wo.companyId}|${address.toLowerCase()}`))) to = [address];
   }
   await sendMail({
     to,
