@@ -54,6 +54,15 @@ describe("recurrence", () => {
     }
   });
 
+  test("a period longer than dates reach runs once", () => {
+    for (const type of ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"] as const) {
+      const plan = rule({ type, frequency: 2_000_000_000, daysOfWeek: [5] });
+      expect([...occurrences(plan)]).toHaveLength(1);
+      expect(latestOccurrence(plan, new Date("2026-06-01T00:00:00Z"))).not.toBeNull();
+      expect(nextOccurrence(plan, new Date("2026-06-01T00:00:00Z"))).toBeNull();
+    }
+  });
+
   test("nothing runs at or after the end date", () => {
     const ended = rule({ endsOn: new Date("2026-02-02T14:00:00Z") });
     expect(latestOccurrence(ended, new Date("2026-03-01T00:00:00Z"))).toEqual(new Date("2026-02-01T14:00:00Z"));

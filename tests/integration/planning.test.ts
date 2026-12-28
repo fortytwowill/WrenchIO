@@ -55,15 +55,22 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     }
     await make({ estimatedDuration: 1e12 });
     await make({ dueDateDelay: 2_000_000_000, startsOn: new Date(Date.now() + DAY) });
+    // As many hours as the delay has days: each run would begin when it fires, and be due after the last date.
+    await make({ estimatedDuration: 24 * 2_000_000_000, dueDateDelay: 2_000_000_000, startsOn: new Date(Date.now() + DAY) });
     expect(await shown()).toHaveLength(events.length);
   });
 
-  test("one calendar request returns a bounded number of runs", async () => {
+  test("one calendar request returns a bounded number of runs, and says when it left some out", async () => {
     const planner = await company("pm-calendar-many");
     const row = { name: "Daily", title: "Daily", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + DAY).toISOString().slice(0, 10) };
     await ok(planner.post("/import/preventive-maintenances", Array.from({ length: 25 }, () => row)));
-    const events = await ok<Row[]>(planner.post("/work-orders/events", { start: new Date(), end: new Date("9999-01-01") }));
-    expect(events).toHaveLength(20_000);
+    const shown = (end: Date) => planner.post<Row[]>("/work-orders/events", { start: new Date(), end });
+    const cut = await shown(new Date("9999-01-01"));
+    expect(cut.body).toHaveLength(20_000);
+    expect(cut.headers.get("x-events-truncated")).toBe("true");
+    const whole = await shown(new Date(Date.now() + 7 * DAY));
+    expect(whole.body.length).toBeGreaterThanOrEqual(25 * 5);
+    expect(whole.headers.has("x-events-truncated")).toBe(false);
   });
 
   test("a maintenance creates its work order with the planned content, numbers itself and can be run by hand", async () => {

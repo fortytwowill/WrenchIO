@@ -108,6 +108,9 @@ function skipMonths(start: Wall, months: number, periods: number): Wall {
   return wall;
 }
 
+/** No schedule runs from this date on: a date object holds a few hundred thousand years more, then fails. */
+export const LAST_DATE = Date.UTC(9999, 0, 1);
+
 /**
  * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets the rule skip ahead; some earlier
  * dates are still produced, so callers filter.
@@ -123,7 +126,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
 
   if (type === "DAILY") {
     for (let k = skip(frequency); ; k++) {
-      const at = fromWall({ ...start, day: start.day + k * frequency }, timeZone, millisecond);
+      const wall = { ...start, day: start.day + k * frequency };
+      if (!(asUtc(wall) < LAST_DATE)) return;
+      const at = fromWall(wall, timeZone, millisecond);
       if (ended(at)) return;
       yield at;
     }
@@ -137,7 +142,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
       for (let offset = 0; offset < 7; offset++) {
         if (!days.has((startDay + offset) % 7)) continue;
         // The Java cron expression fired on the minute.
-        const at = fromWall({ ...start, day: start.day + week * 7 + offset, second: 0 }, timeZone);
+        const wall = { ...start, day: start.day + week * 7 + offset, second: 0 };
+        if (!(asUtc(wall) < LAST_DATE)) return;
+        const at = fromWall(wall, timeZone);
         if (ended(at)) return;
         if (at >= startsOn) yield at;
       }
@@ -158,7 +165,7 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
 export function latestOccurrence(rule: Rule, now: Date): Date | null {
   const periodDays = Math.max(1, rule.frequency) * (rule.type === "WEEKLY" ? 7 : 1);
   const until = rule.endsOn && rule.endsOn < now ? rule.endsOn : now;
-  const from = new Date(until.getTime() - (periodDays + 8) * DAY);
+  const from = new Date(Math.max(rule.startsOn.getTime(), until.getTime() - (periodDays + 8) * DAY));
   let latest: Date | null = null;
   for (const at of occurrences(rule, from)) {
     if (at > now) break;

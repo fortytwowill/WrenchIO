@@ -117,7 +117,7 @@ export interface DateRange {
 }
 
 /** `POST /work-orders/events`: scheduled work orders plus upcoming preventive maintenance runs. */
-export async function calendarEvents(range: DateRange, companyId: number | null): Promise<unknown[]> {
+export async function calendarEvents(range: DateRange, companyId: number | null): Promise<{ events: unknown[]; truncated: boolean }> {
   if (!can("view", "WORK_ORDERS")) throw forbidden();
   let companies = listedCompanies();
   if (companyId !== null) {
@@ -125,7 +125,8 @@ export async function calendarEvents(range: DateRange, companyId: number | null)
     companies = [companyId];
   }
   const filters = range.filterFields ?? [];
-  const events: unknown[] = [...(await pmCalendarEvents(filters, range))];
+  const upcoming = await pmCalendarEvents(filters, range);
+  const events: unknown[] = upcoming.events;
   const { criteria, scope } = await workOrderSearch({
     filterFields: filters,
     direction: "ASC",
@@ -154,5 +155,5 @@ export async function calendarEvents(range: DateRange, companyId: number | null)
     const endDate = row.estimatedStartDate ? new Date(date.getTime() + length) : row.dueDate!;
     events.push({ type: "WORK_ORDER", event: baseMiniOf(row), date, endDate });
   }
-  return events;
+  return { events, truncated: upcoming.truncated };
 }
