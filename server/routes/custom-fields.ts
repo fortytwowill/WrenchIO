@@ -11,6 +11,7 @@ import { CustomFieldEntityType, CustomFieldType } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
+import { optionsByField } from "../services/custom-fields.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
@@ -18,12 +19,7 @@ export const router = Router();
 type FieldRow = typeof customField.$inferSelect;
 
 async function showDtos(rows: FieldRow[]) {
-  const options = rows.length
-    ? await db
-        .select()
-        .from(companyCustomFieldOptions)
-        .where(inArray(companyCustomFieldOptions.fieldId, rows.map((f) => f.id)))
-    : [];
+  const options = await optionsByField(rows.map((f) => f.id));
   return rows.map((f) => ({
     ...auditFields(f),
     label: f.label,
@@ -31,7 +27,7 @@ async function showDtos(rows: FieldRow[]) {
     entityType: f.entityType,
     required: f.required,
     copyOnRepeat: f.copyOnRepeat,
-    options: options.filter((o) => o.fieldId === f.id).map((o) => o.optionValue),
+    options: options.get(f.id) ?? [],
     order: f.fieldOrder,
   }));
 }
@@ -58,6 +54,10 @@ router.get("/custom-fields", async (_req, res) => {
   res.json(await showDtos(rows));
 });
 
+/** Every value of a field is shown with all its options, so their size multiplies in lists. */
+const MAX_OPTIONS = 500;
+const MAX_OPTIONS_LENGTH = 10_000;
+
 const fieldBody = z.object({
   label: zName,
   fieldType: z.enum(CustomFieldType),
@@ -65,6 +65,8 @@ const fieldBody = z.object({
   copyOnRepeat: zBool,
   options: z
     .array(z.string())
+    .max(MAX_OPTIONS)
+    .refine((options) => options.reduce((sum, o) => sum + o.length, 0) <= MAX_OPTIONS_LENGTH)
     .nullish()
     .transform((options) => options ?? []),
 });

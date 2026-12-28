@@ -26,7 +26,7 @@ export interface CustomFieldValueInput {
 
 /**
  * Replaces a record's custom field values; undefined keeps them. `id` is the CustomField id; it must be a
- * field of this company for `entityType`.
+ * field of this company for `entityType`. A field sent more than once keeps its last value.
  */
 export async function setCustomFieldValues(
   entityType: CustomFieldEntityType,
@@ -46,9 +46,9 @@ export async function setCustomFieldValues(
   await tx.delete(customFieldValue).where(eq(customFieldValue[ownerColumn], ownerId));
   if (values.length) {
     await tx.insert(customFieldValue).values(
-      values.map((v) => ({
-        customFieldId: v.id!,
-        value: cleanText(v.value),
+      [...new Map(values.map((v) => [v.id!, v.value]))].map(([customFieldId, value]) => ({
+        customFieldId,
+        value: cleanText(value),
         [ownerColumn]: ownerId,
         ...createdByActor(),
       })),
@@ -59,6 +59,19 @@ export async function setCustomFieldValues(
 export interface CustomFieldValueShow {
   customField: Record<string, unknown>;
   value: string | null;
+}
+
+/** The options of each field that has any, keyed by field id. */
+export async function optionsByField(fieldIds: number[], tx: Tx | typeof db = db): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  if (!fieldIds.length) return out;
+  const rows = await tx.select().from(companyCustomFieldOptions).where(inArray(companyCustomFieldOptions.fieldId, fieldIds));
+  for (const { fieldId, optionValue } of rows) {
+    const list = out.get(fieldId);
+    if (list) list.push(optionValue);
+    else out.set(fieldId, [optionValue]);
+  }
+  return out;
 }
 
 /** `CustomFieldValueShowDTO` lists for many records, keyed by owner id. */
@@ -75,10 +88,7 @@ export async function customFieldValuesByOwner(
     .innerJoin(customField, eq(customField.id, customFieldValue.customFieldId))
     .where(inArray(customFieldValue[ownerColumn], ids))
     .orderBy(asc(customFieldValue.id));
-  const fieldIds = [...new Set(rows.map((r) => r.field.id))];
-  const options = fieldIds.length
-    ? await tx.select().from(companyCustomFieldOptions).where(inArray(companyCustomFieldOptions.fieldId, fieldIds))
-    : [];
+  const options = await optionsByField([...new Set(rows.map((r) => r.field.id))], tx);
   for (const { value, field } of rows) {
     const owner = value[ownerColumn]!;
     const list = out.get(owner) ?? [];
@@ -94,7 +104,7 @@ export async function customFieldValuesByOwner(
         entityType: field.entityType,
         required: field.required,
         copyOnRepeat: field.copyOnRepeat,
-        options: options.filter((o) => o.fieldId === field.id).map((o) => o.optionValue),
+        options: options.get(field.id) ?? [],
         order: field.fieldOrder,
       },
       value: value.value,
