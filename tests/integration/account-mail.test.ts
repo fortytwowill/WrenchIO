@@ -348,6 +348,9 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       await db.update(ownUser).set({ companyId, roleId, ownsCompany: false }).where(eq(ownUser.id, id));
       const { config } = await import("../../server/config.ts");
       const before = config.INVITATION_VIA_EMAIL;
+      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      await expect.poll(() => box.to(email).at(-1)!.html).toContain("/reset-password/");
+      const link = tokenFor(email);
       config.INVITATION_VIA_EMAIL = false;
       try {
         const set = await admin.client.patch(`/users/${id}`, { newPassword: `${PASSWORD}-set` });
@@ -355,6 +358,8 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       } finally {
         config.INVITATION_VIA_EMAIL = before;
       }
+      // Nor does a reset link mailed before still work.
+      expect((await server.client().post("/auth/reset-password", { token: link, newPassword: PASSWORD })).status).toBe(400);
       expect(await works()).toBe(false);
     });
 

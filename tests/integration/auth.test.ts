@@ -264,6 +264,25 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await reset(PASSWORD)).status).toBe(400);
   });
 
+  it("ends the reset links mailed before a password was changed, set or reset", async () => {
+    const { db, user, verification } = await database();
+    const admin = await server.signUp("links");
+    const [{ id }] = await db.select({ id: user.id }).from(user).where(eq(user.email, admin.email));
+    const link = async () => {
+      const token = randomUUID();
+      await db.insert(verification).values({ id: randomUUID(), identifier: `reset-password:${token}`, value: id, expiresAt: new Date(Date.now() + 60_000) });
+      return (newPassword: string) => server.client().post("/auth/reset-password", { token, newPassword });
+    };
+    const first = await link();
+    expect((await admin.client.post("/auth/updatepwd", { oldPassword: PASSWORD, newPassword: NEW_PASSWORD })).status).toBe(200);
+    expect((await first(PASSWORD)).status).toBe(400);
+
+    const [second, third] = [await link(), await link()];
+    expect((await second(`${NEW_PASSWORD}-2`)).status).toBe(200);
+    expect((await third(PASSWORD)).status).toBe(400);
+    expect((await signIn(admin.email, `${NEW_PASSWORD}-2`)).status).toBe(200);
+  });
+
   it("logs mail it cannot send without the address or the subject", async () => {
     const owner = await server.signUp("unsent");
     const logged = vi.spyOn(console, "log").mockImplementation(() => {});
