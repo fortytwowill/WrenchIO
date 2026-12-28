@@ -21,7 +21,8 @@ const uploadPublic = (uuid: string, files: File[], type: "IMAGE" | "OTHER") => {
 };
 
 export default function PublicPortal() {
-  const { uuid = "" } = useParams();
+  // The router decodes it: a "../" in the address would otherwise lead its requests to other parts of the API.
+  const uuid = encodeURIComponent(useParams().uuid ?? "");
   const { t } = useTranslation("requests");
   const portal = useQuery({
     queryKey: ["public-portal", uuid],

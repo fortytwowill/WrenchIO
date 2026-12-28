@@ -272,6 +272,16 @@ test("a page the role may not open shows the no-access page, and Home leaves it"
   await expect(page).toHaveURL(/\/requests$/);
 });
 
+test("the address of a request portal leads to no other part of the API", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+  await page.goto("/request-portal/x%2F..%2F..%2F..%2Fauth%2Fproviders");
+  await expect.poll(() => asked.filter((path) => /request-portals|providers/.test(path))).toEqual([
+    "/request-portal/x%2F..%2F..%2F..%2Fauth%2Fproviders",
+    "/api/request-portals/public/x%2F..%2F..%2F..%2Fauth%2Fproviders",
+  ]);
+});
+
 test("a request portal that does not exist differs from one that did not load", async ({ page }, testInfo) => {
   await page.goto("/request-portal/00000000-0000-0000-0000-000000000000");
   await expect(page.getByRole("heading", { name: "This request form is not available." })).toBeVisible();
