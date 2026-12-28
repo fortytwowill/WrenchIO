@@ -48,7 +48,7 @@ describe.skipIf(!TEST_DATABASE_URL)("files", () => {
     expect(download.headers.get("content-security-policy")).toBe("sandbox");
 
     // Without the signature, or with another one, storage refuses.
-    expect((await fetch(`${server.url}${link.pathname}`)).status).toBe(403);
+    expect((await fetch(`${server.url}${link.pathname}`)).status).toBe(404);
     link.searchParams.set("X-Amz-Signature", "0".repeat(64));
     expect((await fetch(here(link.href))).status).toBe(403);
     expect((await fetch(here(made.body[0]!.url), { method: "DELETE" })).status).not.toBe(200);

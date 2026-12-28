@@ -5,7 +5,7 @@ import express from "express";
 import { afterEach, expect, it, vi } from "vitest";
 import { storageProxy } from "./storage-proxy.ts";
 
-const config = vi.hoisted(() => ({ S3_ENDPOINT: "" }));
+const config = vi.hoisted(() => ({ S3_ENDPOINT: "", S3_BUCKET: "bucket" }));
 // The real config needs a whole environment, which a unit test does not have.
 vi.mock("../config.ts", () => ({ config }));
 
@@ -28,7 +28,7 @@ async function listen(handler: RequestListener): Promise<string> {
 async function download(store: RequestListener): Promise<IncomingMessage> {
   config.S3_ENDPOINT = await listen(store);
   const app = await listen(express().use("/storage", storageProxy));
-  const [response] = (await once(get(`${app}/storage/bucket/key`), "response")) as [IncomingMessage];
+  const [response] = (await once(get(`${app}/storage/bucket/key?X-Amz-Signature=s`), "response")) as [IncomingMessage];
   response.on("error", () => {});
   await once(response, "data");
   return response;
@@ -76,13 +76,34 @@ it("reports storage that cannot be reached, but not a client that left before it
         .finally(() => settled.resolve());
     }),
   );
-  const request = get(`${app}/storage/bucket/key`).on("error", () => {});
+  const request = get(`${app}/storage/bucket/key?X-Amz-Signature=s`).on("error", () => {});
   await asked.promise;
   request.destroy();
   await Promise.all([closed.promise, settled.promise]);
   expect(failures).toEqual([]);
 
   config.S3_ENDPOINT = "http://127.0.0.1:1";
-  await once(get(`${app}/storage/bucket/key`), "response");
+  await once(get(`${app}/storage/bucket/key?X-Amz-Signature=s`), "response");
   expect(failures).toHaveLength(1);
 }, 3000);
+
+it("passes on only signed links to the app's own bucket", async () => {
+  const asked: string[] = [];
+  config.S3_ENDPOINT = await listen((req, res) => {
+    asked.push(req.url!);
+    res.end("stored");
+  });
+  const app = await listen(express().use("/storage", storageProxy));
+  // Sent as written: fetch() would resolve the dots before they reach the app.
+  const status = async (path: string) => {
+    const [response] = (await once(get({ port: new URL(app).port, host: "127.0.0.1", path: `/storage${path}` }), "response")) as [IncomingMessage];
+    response.resume();
+    return response.statusCode;
+  };
+  const signed = "?X-Amz-Signature=s";
+  for (const path of ["/bucket/key", "/minio/health/live", `/minio/health/live${signed}`, `/other/key${signed}`, `/bucket/../minio/health/live${signed}`, `/bucket/%2e%2e/minio/health/live${signed}`])
+    expect(await status(path), path).toBe(404);
+  expect(asked).toEqual([]);
+  expect(await status(`/bucket/key${signed}`)).toBe(200);
+  expect(asked).toEqual([`/bucket/key${signed}`]);
+});

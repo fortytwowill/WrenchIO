@@ -10,11 +10,14 @@ import { config } from "../config.ts";
 export async function storageProxy(req: Request, res: Response): Promise<void> {
   if (config.S3_PUBLIC_ENDPOINT || (req.method !== "GET" && req.method !== "HEAD") || !req.url.startsWith("/"))
     return void res.sendStatus(404);
+  // Appended, never resolved: a path like "//host/x" would otherwise send the request to that host.
+  const target = new URL(new URL(config.S3_ENDPOINT).origin + req.url);
+  // Only links the app made: the store answers some requests without a signature, such as its health checks.
+  if (!target.pathname.startsWith(`/${config.S3_BUCKET}/`) || !target.searchParams.has("X-Amz-Signature")) return void res.sendStatus(404);
   const range = req.get("range");
   const gone = new AbortController();
   res.once("close", () => gone.abort());
-  // Appended, never resolved: a path like "//host/x" would otherwise send the request to that host.
-  const upstream = await fetch(new URL(config.S3_ENDPOINT).origin + req.url, {
+  const upstream = await fetch(target, {
     method: req.method,
     headers: range ? { range } : undefined,
     redirect: "manual",
