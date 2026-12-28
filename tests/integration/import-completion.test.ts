@@ -90,4 +90,19 @@ describe.skipIf(!TEST_DATABASE_URL)("completing work orders through an import", 
     expect((await load(admin, { id, status: "COMPLETE", completedByEmail: owner.email, completedOn: "2020-01-02" })).status).toBe(200);
     expect((await load(tech, { id, title: "Renamed", status: "COMPLETE", completedByEmail: owner.email, completedOn: "2020-01-02" })).status).toBe(200);
   });
+
+  it("holds a new work order that arrives finished to the same rules, imported or posted", async () => {
+    const post = (client: Client, row: object) => client.post<Order & { message?: string }>("/work-orders", { title: "Pump", status: "COMPLETE", feedback: "Done", ...row });
+    for (const send of [load, post]) {
+      expect((await send(tech, { status: "COMPLETE", feedback: "" })).status).toBe(400);
+      expect((await send(tech, { status: "COMPLETE", requiredSignature: send === load ? "Yes" : true })).status).toBe(400);
+      expect((await send(tech, { status: "COMPLETE" })).status).toBe(200);
+      // Someone who edits everyone's work orders may record finished work that lacks them.
+      expect((await send(admin, { status: "COMPLETE", feedback: "" })).status).toBe(200);
+    }
+    const done = await post(tech, {});
+    expect(done.body).toMatchObject({ status: "COMPLETE", completedBy: { id: techId } });
+    expect(Date.now() - new Date(done.body.completedOn!).getTime()).toBeLessThan(60_000);
+    expect((await post(tech, { status: "OPEN", feedback: "" })).body).toMatchObject({ status: "OPEN", completedBy: null, completedOn: null });
+  });
 });

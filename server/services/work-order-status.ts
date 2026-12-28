@@ -20,6 +20,7 @@ import { sendMail } from "../lib/emails.ts";
 import { FieldType, ordinal, StatusStatus } from "../lib/enums.ts";
 import { conflict, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
+import { can } from "../lib/permissions.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "./workflows.ts";
 import { stopDownTime } from "./assets.ts";
@@ -103,6 +104,9 @@ async function assertStatusChange(wo: WorkOrderRow, dto: StatusChange, tx: Tx): 
   const problem = await closureProblem({ ...wo, signature: signature ?? null, feedback: dto.feedback ?? null }, tx);
   if (problem) throw new HttpError(400, problem);
 }
+
+/** Recording finished work that lacks what closing asks for is for those trusted with everyone's work orders. */
+export const mayRecordHistory = (): boolean => can("editOther", "WORK_ORDERS");
 
 /** Why the work order, with the signature and feedback it would have, cannot be completed: a message key. */
 export async function closureProblem(wo: WorkOrderRow, tx: Tx): Promise<string | null> {

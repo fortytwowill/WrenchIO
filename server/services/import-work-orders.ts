@@ -6,7 +6,6 @@ import { t } from "../i18n/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { Priority, RecurrenceBasedOn, RecurrenceType, StatusStatus } from "../lib/enums.ts";
-import { can } from "../lib/permissions.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { assetByName, category, customersByName, existingById, linkNamed, locationByName, mergeCustomFields, teamByName, userByEmail, usersByEmail } from "./import-lookups.ts";
 import { forUpdate, ImportFailure, issue, rowFailure, type Row } from "./import-rows.ts";
@@ -15,7 +14,7 @@ import type { ImportResult } from "./import.ts";
 import { cleanText } from "./sanitize.ts";
 import { createSchedule, needsDays, rescheduleSchedule, updateSchedule } from "./schedules.ts";
 import { recordWorkOrderRevision } from "./work-order-audit.ts";
-import { closureProblem, stopTimers } from "./work-order-status.ts";
+import { closureProblem, mayRecordHistory, stopTimers } from "./work-order-status.ts";
 
 type Custom = Map<Row, Map<number, string>>;
 
@@ -45,9 +44,6 @@ const sameDate = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime
 const COMPLETE = StatusStatus.indexOf("COMPLETE");
 type WorkOrderRow = typeof workOrder.$inferSelect;
 type Completion = Pick<WorkOrderRow, "status" | "completedById" | "completedOn">;
-
-/** Bringing over finished work from elsewhere, which lacks what closing asks for, is for those trusted with everyone's work orders. */
-const mayRecordHistory = () => can("editOther", "WORK_ORDERS");
 
 /** Who completed the work order, and when: as the file says for those who may record it, otherwise the actor, now. */
 function completion(row: Row, current: Completion | undefined, next: Completion): Partial<Completion> {
@@ -99,10 +95,10 @@ export async function importWorkOrders(rows: Row[], custom: Custom): Promise<Imp
         const customId = await nextCustomId("workOrder", companyId, tx);
         [saved] = (await tx.insert(workOrder).values({ isDemo: false, ...values, ...done, customId, ...createdByActor() }).returning()) as [WorkOrderRow];
       }
-      if (current && current.status !== saved.status) {
+      if (current?.status !== saved.status) {
         const problem = saved.status === COMPLETE && !mayRecordHistory() ? await closureProblem(saved, tx) : null;
         if (problem) throw new ImportFailure([issue(row.number, "status", "invalidData", null, { message: t(actor().locale, problem) })]);
-        if (StatusStatus[saved.status!] !== "IN_PROGRESS") await stopTimers(saved.id, tx);
+        if (current && StatusStatus[saved.status!] !== "IN_PROGRESS") await stopTimers(saved.id, tx);
       }
       await recordWorkOrderRevision(current ?? null, saved, tx);
       result[current ? "updated" : "created"]++;
