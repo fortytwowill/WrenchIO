@@ -8,6 +8,9 @@ const run = Date.now().toString(36);
 const FIRST = `tabs-first-${run}@example.test`;
 const SECOND = `tabs-second-${run}@example.test`;
 
+// Its own client address: the other files use up the ten sign-ins a minute that one address has.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": `192.0.2.${(Date.now() % 254) + 1}` } });
+
 /** The address of a public request form. */
 let portal: string;
 
