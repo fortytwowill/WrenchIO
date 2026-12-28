@@ -139,6 +139,15 @@ describe.skipIf(!TEST_DATABASE_URL)("sign-up and invitations", () => {
     expect((await beforeSso(again)).status).toBe(422);
   });
 
+  it("takes no field longer than its use, so a stranger cannot fill the database", async () => {
+    const form = () => ({ email: `long-${randomUUID()}@example.test`, password: PASSWORD, firstName: "Ada", lastName: "Byron", companyName: "Long" });
+    const signUp = async (more: object) => (await beforeSso(() => server.client().post("/auth/signup", { ...form(), ...more }))).status;
+    const long = "x".repeat(3000);
+    for (const more of [{ firstName: long }, { companyName: long }, { phone: long }, { utmParams: { gclid: long } }, { utmParams: { referrer: long } }])
+      expect(await signUp(more), JSON.stringify(more).slice(0, 40)).toBe(400);
+    expect(await signUp({ utmParams: { gclid: "x".repeat(200), referrer: `https://example.test/?q=${"x".repeat(1000)}` } })).toBe(200);
+  });
+
   it("applies the password policy", async () => {
     for (const password of ["short", "password1234", "aaaaaaaaaaaaaaaa", "x1!".repeat(60)]) {
       const reply = await server.client().post("/auth/signup", person(`weak-${randomUUID()}@example.test`, { password }));
