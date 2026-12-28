@@ -202,6 +202,15 @@ describe.skipIf(!TEST_DATABASE_URL)("security hardening", () => {
     });
   });
 
+  test("no reply of the API may be stored, however its address is written", async () => {
+    const { client } = await server.signUp("cached");
+    for (const path of ["/auth/me", "/../API/auth/me", "/../Api/auth/me"]) {
+      const reply = await client.get(path);
+      expect(reply.status, path).toBe(200);
+      expect(reply.headers.get("cache-control"), path).toBe("no-store");
+    }
+  });
+
   describe("anonymous reads", () => {
     test("configuration, health, images and bug-report limits share a generous budget and then refuse", async () => {
       const paths = ["/health-check", "/storage/unsigned", "/api/instance-config", "/api/auth/providers", "/api/bug-reports/limits"];
