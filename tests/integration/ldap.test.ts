@@ -141,6 +141,19 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("directory accounts", () => {
     expect(await signIn("jones")).toEqual(jones);
   });
 
+  it("goes on knowing a person's entry after their address is proven", async () => {
+    const { systemDb: db, account: signIns, user } = await import("../../server/db/index.ts");
+    const { eq } = await import("drizzle-orm");
+    const { proveAddress } = await import("../../server/auth/credentials.ts");
+    await add("proven");
+    await signIn("proven");
+    const id = (await account("proven"))!.authUserId!;
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    expect(await asSystem(() => proveAddress(mailOf("proven")))).toBe("proven");
+    const ways = await db.select().from(signIns).where(eq(signIns.userId, id));
+    expect(ways.map((w) => w.providerId).sort()).toEqual(["credential", "ldap-entry"]);
+  });
+
   it("adopts an account from before entries were remembered only while it is enabled", async () => {
     const { systemDb: db, account: signIns, ownUser } = await import("../../server/db/index.ts");
     const { and, eq } = await import("drizzle-orm");

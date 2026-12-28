@@ -2,6 +2,9 @@ import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { trustedSsoProviders } from "../config.ts";
 import { account, apiKey, db, ownUser, session, type Tx, user, verificationToken } from "../db/index.ts";
 
+/** The `account` row that keeps the id of a person's directory entry. Nobody signs in through it. */
+export const LDAP_ENTRY = "ldap-entry";
+
 /** A person as far as signing in is concerned. */
 export interface SignInOwner {
   id: number;
@@ -57,7 +60,7 @@ export async function claimAccount(authUserId: string, { deleteKeys }: { deleteK
     const vouched = await providerVouches(authUserId, tx);
     const unlinked = await tx
       .delete(account)
-      .where(and(eq(account.userId, authUserId), notInArray(account.providerId, ["credential", ...trustedSsoProviders()])))
+      .where(and(eq(account.userId, authUserId), notInArray(account.providerId, ["credential", LDAP_ENTRY, ...trustedSsoProviders()])))
       .returning({ provider: account.providerId });
     if (unlinked.length) {
       await tx

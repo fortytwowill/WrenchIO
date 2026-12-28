@@ -2,7 +2,7 @@ import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { Client, type Entry, InvalidCredentialsError } from "ldapts";
 import { config } from "../config.ts";
 import { account, db, ownUser, type Tx, user } from "../db/index.ts";
-import { createSignIn, endSessions } from "../auth/credentials.ts";
+import { createSignIn, endSessions, LDAP_ENTRY } from "../auth/credentials.ts";
 import { hashPassword } from "../auth/password.ts";
 import type { UserRow } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
@@ -38,8 +38,6 @@ async function withDirectory<T>(run: (client: Client) => Promise<T>): Promise<T>
 
 /** What names an entry for good, by directory product. A user name can be given to the next person. */
 const ENTRY_IDS = ["entryUUID", "objectGUID", "nsUniqueId", "ipaUniqueID", "GUID"];
-/** The `account` row that keeps the id of a person's entry. */
-const ENTRY_PROVIDER = "ldap-entry";
 
 function entryId(entry: Entry): string | undefined {
   const [id] = ENTRY_IDS.flatMap((name) => entry[name] ?? []);
@@ -47,7 +45,7 @@ function entryId(entry: Entry): string | undefined {
 }
 
 const rememberEntry = (tx: Tx | typeof db, authUserId: string, id: string) =>
-  tx.insert(account).values({ id: crypto.randomUUID(), userId: authUserId, providerId: ENTRY_PROVIDER, accountId: id });
+  tx.insert(account).values({ id: crypto.randomUUID(), userId: authUserId, providerId: LDAP_ENTRY, accountId: id });
 
 async function search(client: Client, filter: string): Promise<Entry[]> {
   const found: Entry[] = [];
@@ -142,13 +140,13 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
 /** The account of an entry the directory calls `name`. */
 async function personOf(entry: Entry, name: string): Promise<UserRow | undefined> {
   const id = entryId(entry);
-  const remembered = db.select({ userId: account.userId }).from(account).where(eq(account.providerId, ENTRY_PROVIDER));
+  const remembered = db.select({ userId: account.userId }).from(account).where(eq(account.providerId, LDAP_ENTRY));
   if (id) {
     const [known] = await db
       .select({ person: ownUser })
       .from(ownUser)
       .innerJoin(account, eq(account.userId, ownUser.authUserId))
-      .where(and(eq(account.providerId, ENTRY_PROVIDER), eq(account.accountId, id)));
+      .where(and(eq(account.providerId, LDAP_ENTRY), eq(account.accountId, id)));
     if (known) return known.person;
   }
   const [found] = await db
@@ -244,7 +242,7 @@ export async function syncLdapUsers(): Promise<void> {
   }));
 
   const members = await db.select().from(ownUser).where(and(eq(ownUser.companyId, companyId), eq(ownUser.ssoProvider, "LDAP")));
-  const remembered = await db.select({ userId: account.userId, id: account.accountId }).from(account).where(eq(account.providerId, ENTRY_PROVIDER));
+  const remembered = await db.select({ userId: account.userId, id: account.accountId }).from(account).where(eq(account.providerId, LDAP_ENTRY));
   const idOf = new Map(remembered.map((r) => [r.userId, r.id]));
   const taken = new Set(remembered.map((r) => entryById.get(r.id)));
   for (const member of members) {
