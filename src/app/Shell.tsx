@@ -1,4 +1,4 @@
-import { ActionIcon, AppShell, Burger, Group, Menu, NavLink, Stack, Text } from "@mantine/core";
+import { ActionIcon, AppShell, Box, Burger, Group, Menu, NavLink, Stack, Text } from "@mantine/core";
 import { useDisclosure, useMediaQuery, useNetwork } from "@mantine/hooks";
 import { useMutationState } from "@tanstack/react-query";
 import { CircleUserRound, CloudOff, LogOut, Menu as MenuIcon, UserCog } from "lucide-react";
@@ -43,11 +43,14 @@ function AccountMenu() {
       </Menu.Target>
       <Menu.Dropdown>
         <Menu.Label>{user?.email}</Menu.Label>
-        <Stack gap="xs" p="xs" align="center">
-          <ThemeToggle />
-          <LanguageSelect />
-        </Stack>
-        <Menu.Divider />
+        {/* Wide screens have these in the header. */}
+        <Box hiddenFrom="md">
+          <Stack gap="xs" p="xs" align="center">
+            <ThemeToggle />
+            <LanguageSelect />
+          </Stack>
+          <Menu.Divider />
+        </Box>
         <Menu.Item component={Link} to="/settings/account" leftSection={<UserCog aria-hidden size={16} />}>
           {t("nav.account")}
         </Menu.Item>
@@ -92,6 +95,10 @@ export function Shell() {
             </Text>
           </Group>
           <Group gap={4} wrap="nowrap">
+            <Group gap="xs" wrap="nowrap" visibleFrom="md" mr="xs">
+              <LanguageSelect />
+              <ThemeToggle />
+            </Group>
             <NotificationBell />
             <AccountMenu />
           </Group>

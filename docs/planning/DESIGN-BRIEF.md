@@ -86,7 +86,8 @@ Fields are 16px on touch screens so iOS does not zoom.
 - **Dialogs.** Confirmations without a text field sit on the bottom edge on phones.
 - **Menus.** Open at the bottom right of their button.
 - **Navigation.** A 240px sidebar from 62em up; below that, bottom tabs and a drawer. The header is 56px high,
-  the bottom bar 60px.
+  the bottom bar 60px. From 62em up the header also shows the language and theme controls; below that they are
+  in the account menu.
 - **Icons.** lucide-react, with text or a label for screen readers.
 
 Reuse the shared pieces in `src/components/` before writing a new one.
