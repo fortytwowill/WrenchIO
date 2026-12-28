@@ -113,11 +113,12 @@ refused:
   password reset. Password accounts that existed before this count as unproven until their owner resets
   the password, and that first reset deletes their API keys. Without outgoing mail, run
   `bun run auth:prove <email>` for each account instead. Either way, a single sign-on link from a
-  provider other than Google or Microsoft is removed from such an account; it comes back at the next
+  provider other than Google is removed from such an account; it comes back at the next
   sign-in if the provider says it verified the address. `auth:prove` leaves an account alone that has
   no password and only such a link: it can still sign in as before.
 - Microsoft single sign-on joins an existing account only when the ID token has the optional claim
-  `xms_edov` set to true. Accounts already joined keep working.
+  `xms_edov` set to true. Accounts already joined keep working. A new account whose address Microsoft did
+  not verify passes to whoever signs in with it verified, without the earlier sign-ins, sessions and API keys.
 - A provider other than Google or Microsoft must say it verified the address, or a first sign-in opens
   no company.
 - Administrators can no longer set a password for the company owner, or for anyone who signs in through

@@ -90,7 +90,9 @@ For Microsoft use your own tenant:
 `https://login.microsoftonline.com/<tenant-id>/v2.0/.well-known/openid-configuration`. The shared
 `common` endpoint is refused. To let people join an account that already exists, add the optional claim
 `xms_edov` to the ID token of the app registration: without it Microsoft does not say whether the address
-was verified, and only new accounts and accounts already joined can sign in. A provider other than Google or Microsoft must send `email_verified`
+was verified, and only new accounts and accounts already joined can sign in. An account opened with an
+address Microsoft did not verify passes to whoever signs in with that address verified. A provider other
+than Google or Microsoft must send `email_verified`
 for a person to sign in: to open a company the first time, or to join an account that already exists.
 
 ## LDAP

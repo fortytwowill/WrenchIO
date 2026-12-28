@@ -1,9 +1,9 @@
 /** Microsoft single sign-on: which addresses may join an account that already exists. */
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { beforeSso, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { beforeSso, type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 const run = randomUUID().slice(0, 8);
 
@@ -11,15 +11,32 @@ describe.skipIf(!TEST_DATABASE_URL)("Microsoft single sign-on", () => {
   let server: TestServer;
   let tenant: Server;
   let claims: Record<string, unknown> = {};
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const base64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  /** As Entra sends them: the claims come in a signed ID token, xms_edov among them. */
+  function idToken(issuer: string): string {
+    const now = Math.floor(Date.now() / 1000);
+    const content = `${base64({ alg: "RS256", kid: "test" })}.${base64({ iss: issuer, aud: "test-client", iat: now, exp: now + 300, name: "Some One", ...claims })}`;
+    return `${content}.${sign("sha256", Buffer.from(content), keys.privateKey).toString("base64url")}`;
+  }
 
   beforeAll(async () => {
     let url = "";
     tenant = createServer((req, res) => {
       const reply = req.url!.startsWith("/token")
-        ? { access_token: "token", token_type: "Bearer" }
-        : req.url!.startsWith("/userinfo")
-          ? { name: "Some One", id: claims.sub, ...claims }
-          : { issuer: url, authorization_endpoint: `${url}/authorize`, token_endpoint: `${url}/token`, userinfo_endpoint: `${url}/userinfo` };
+        ? { access_token: "token", token_type: "Bearer", id_token: idToken(url) }
+        : req.url!.startsWith("/keys")
+          ? { keys: [{ ...keys.publicKey.export({ format: "jwk" }), kid: "test", alg: "RS256", use: "sig" }] }
+          : req.url!.startsWith("/userinfo")
+            ? { name: "Some One", ...claims }
+            : {
+                issuer: url,
+                authorization_endpoint: `${url}/authorize`,
+                token_endpoint: `${url}/token`,
+                userinfo_endpoint: `${url}/userinfo`,
+                jwks_uri: `${url}/keys`,
+                id_token_signing_alg_values_supported: ["RS256"],
+              };
       req.resume().on("end", () => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply)));
     });
     const listening = Promise.withResolvers<void>();
@@ -39,11 +56,11 @@ describe.skipIf(!TEST_DATABASE_URL)("Microsoft single sign-on", () => {
   });
 
   /** Signs in through the tenant and returns the identity that got a session, if any. */
-  async function signIn(says: Record<string, unknown>): Promise<string | undefined> {
-    claims = says;
-    const client = server.client();
+  async function signIn(says: Record<string, unknown>, client: Client = server.client()): Promise<string | undefined> {
     const begun = await client.post<{ url: string }>("/auth/sign-in/social", { provider: "microsoft", callbackURL: "/" });
-    const state = new URL(begun.body.url).searchParams.get("state")!;
+    const asked = new URL(begun.body.url).searchParams;
+    claims = { nonce: asked.get("nonce"), ...says };
+    const state = asked.get("state")!;
     await client.get(`/auth/callback/microsoft?code=ok&state=${encodeURIComponent(state)}`);
     return (await client.get<{ user: { id: string } } | null>("/auth/get-session")).body?.user.id;
   }
@@ -70,6 +87,41 @@ describe.skipIf(!TEST_DATABASE_URL)("Microsoft single sign-on", () => {
     expect(await signIn({ sub: "victim", email, xms_edov: true })).toBe(victim);
     // Joined: from then on the subject identifies the person.
     expect(await signIn({ sub: "victim", email })).toBe(victim);
+  });
+
+  it("hands an account opened with an unverified address to the person who proves it", async () => {
+    const email = `owner@ms-first-${run}.test`;
+    const squatter = server.client();
+    const id = await signIn({ sub: "squatter", email }, squatter);
+    expect(id).toBeDefined();
+    const key = await squatter.post<{ code: string }>("/api-keys", { label: "integration" });
+    expect(key.status).toBe(200);
+    const withKey = async () => (await server.client({ "x-api-key": key.body.code }).get("/auth/me")).status;
+    expect(await withKey()).toBe(200);
+
+    expect(await signIn({ sub: "owner", email, xms_edov: true })).toBe(id);
+    expect((await squatter.get("/auth/me")).status).toBe(401);
+    expect(await withKey()).toBe(401);
+    expect(await signIn({ sub: "squatter", email })).toBeUndefined();
+    expect(await signIn({ sub: "owner", email })).toBe(id);
+  });
+
+  it("keeps the account and its keys when the same person's address becomes verified", async () => {
+    const email = `same@ms-same-${run}.test`;
+    const client = server.client();
+    const id = await signIn({ sub: "same", email }, client);
+    const key = await client.post<{ code: string }>("/api-keys", { label: "integration" });
+    expect(await signIn({ sub: "same", email, xms_edov: true })).toBe(id);
+    expect((await server.client({ "x-api-key": key.body.code }).get("/auth/me")).status).toBe(200);
+    // Proven now, so nobody else can claim it.
+    expect(await signIn({ sub: "late", email })).toBeUndefined();
+  });
+
+  it("does not take over an unproven account that has a password", async () => {
+    const email = `password@ms-pass-${run}.test`;
+    await beforeSso(() => server.client().post("/auth/signup", { email, password: PASSWORD, firstName: "Vic", lastName: "Tim", companyName: email }));
+    expect(await signIn({ sub: "password", email, xms_edov: true })).toBeUndefined();
+    expect((await server.client().post("/auth/sign-in/email", { email, password: PASSWORD })).status).toBe(200);
   });
 
   it("still opens an account for a new person without the claim", async () => {
