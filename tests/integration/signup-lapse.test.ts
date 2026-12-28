@@ -17,8 +17,13 @@ describe.skipIf(!TEST_DATABASE_URL)("sign-ups that were never confirmed", () => 
   });
 
   const address = (who: string) => `${who}-${randomUUID().slice(0, 8)}@example.test`;
-  const register = (email: string, password = PASSWORD, extra = {}) =>
-    server.client().post("/auth/signup", { email, password, firstName: "Ada", lastName: "Byron", companyName: `${email} Inc`, ...extra });
+  /** Signs up. Without an invitation it waits for the mail, which follows the answer. */
+  async function register(email: string, password = PASSWORD, invitation?: object) {
+    const before = box.to(email).length;
+    const reply = await server.client().post("/auth/signup", { email, password, firstName: "Ada", lastName: "Byron", companyName: `${email} Inc`, ...invitation });
+    if (!invitation) await expect.poll(() => box.to(email).length).toBe(before + 1);
+    return reply;
+  }
   const signIn = async (email: string, password = PASSWORD) => {
     const client = server.client();
     return { client, status: (await client.post("/auth/sign-in/email", { email, password })).status };
