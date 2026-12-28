@@ -10,6 +10,7 @@ import { addressKey } from "../lib/client-ip.ts";
 import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { account, db, systemDb, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
 import { sendPasswordReset } from "../lib/emails.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { RoleType } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../i18n/locales.ts";
@@ -74,6 +75,20 @@ async function refuseUnprovenLink(authUserId: string): Promise<void> {
   }
 }
 
+/** Mails the link of a requested password reset, unless the account may not have one. */
+async function mailReset(who: { id: string; email: string }, url: string): Promise<void> {
+  const [person] = await db
+    .select({ enabled: ownUser.enabled, roleType: role.roleType })
+    .from(ownUser)
+    .innerJoin(role, eq(role.id, ownUser.roleId))
+    .where(eq(ownUser.authUserId, who.id));
+  // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
+  if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
+  if (await managedElsewhere(who.id)) return;
+  // Say so in the mail when using the link will end API keys (see onPasswordReset).
+  await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
+}
+
 export const auth = betterAuth({
   baseURL: config.APP_URL,
   basePath: "/api/auth",
@@ -93,17 +108,10 @@ export const auth = betterAuth({
     minPasswordLength: MIN_PASSWORD_LENGTH,
     maxPasswordLength: MAX_PASSWORD_LENGTH,
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: async ({ user: who, url }) => {
-      const [person] = await db
-        .select({ enabled: ownUser.enabled, roleType: role.roleType })
-        .from(ownUser)
-        .innerJoin(role, eq(role.id, ownUser.roleId))
-        .where(eq(ownUser.authUserId, who.id));
-      // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
-      if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
-      if (await managedElsewhere(who.id)) return;
-      // Say so in the mail when using the link will end API keys (see onPasswordReset).
-      await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
+    // Not awaited: an address without an account would be answered sooner, which tells the two apart.
+    sendResetPassword: ({ user: who, url }) => {
+      mailReset(who, url).catch(logFailure);
+      return Promise.resolve();
     },
     onPasswordReset: async ({ user: who }) => {
       await invalidateSessions(who.id);

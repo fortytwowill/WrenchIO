@@ -269,9 +269,9 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     const logged = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
-      const lines = logged.mock.calls.join("\n");
-      expect(lines).toContain("[mail] reset-password to 1 recipient(s)");
-      expect(lines).not.toContain(owner.email);
+      const lines = () => logged.mock.calls.join("\n");
+      await expect.poll(lines).toContain("[mail] reset-password to 1 recipient(s)");
+      expect(lines()).not.toContain(owner.email);
     } finally {
       logged.mockRestore();
     }
