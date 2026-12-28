@@ -341,6 +341,7 @@ async function emitCategoryChange(
 export async function deleteWorkOrder(id: number): Promise<void> {
   const me = actor();
   const row = await findWorkOrder(id);
+  if (row.companyId !== me.companyId) throw notFound();
   if (!canDeleteWorkOrder(row)) throw forbidden();
   const serialize = await workOrderShow(id);
   await db.transaction(async (tx) => {
