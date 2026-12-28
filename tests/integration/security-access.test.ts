@@ -990,6 +990,24 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(saved.parts.map((p: any) => [p.id, p.cost])).toEqual([[secret, undefined], [theirs, 5]]);
     });
 
+    it("of people and teams give phone numbers only to those who may view everyone", async () => {
+      await made(admin, "PATCH", `/users/${tech.id}`, { phone: "5550199" });
+      const team = (await made(admin, "POST", "/teams", { name: "phones", users: [ref(tech.id)] })).id;
+      const gone = await custom("gone", {});
+      await made(admin, "PATCH", `/users/${gone.id}`, { phone: "5550188" });
+      await made(admin, "PATCH", `/users/${gone.id}/disable`);
+      const phones = async (client: Client) => {
+        const people = await made<any[]>(client, "GET", "/users/mini?withRequesters=true");
+        const disabled = await made<any[]>(client, "GET", "/users/mini/disabled");
+        const teams = await made<any[]>(client, "GET", "/teams/mini");
+        const found = [people.find((u) => u.id === tech.id), disabled.find((u) => u.id === gone.id), teams.find((t) => t.id === team).users[0]];
+        expect(found.map((u) => u.lastName)).toEqual(["Member", "Member", "Member"]);
+        return found.map((u) => u.phone);
+      };
+      expect(await phones(requester.client)).toEqual([null, null, null]);
+      expect(await phones(admin)).toEqual(["5550199", "5550188", "5550199"]);
+    });
+
     it("of assets and locations are also open to people who file requests or create work orders", async () => {
       const asset = (await made(admin, "POST", "/assets", { name: "pickable", barCode: "PICK-1", nfcId: "PICK-2" })).id;
       const location = (await made(admin, "POST", "/locations", { name: "pickable" })).id;
