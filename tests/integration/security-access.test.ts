@@ -394,6 +394,26 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await report(tech.id)).toContain("3200 ");
     });
 
+    it("are chosen only by someone who may edit people; anyone else logs time at the assignee's", async () => {
+      const rated = (rate: number) => ({ firstName: "Rated", lastName: "Member", rate });
+      await made(admin, "PATCH", `/users/${tech.id}`, rated(3200));
+      await made(admin, "PATCH", `/users/${adminId}`, rated(7100));
+      const order = (await made(tech.client, "POST", "/work-orders", { title: "padded" })).id;
+      const entry = (assignedTo: number, hourlyRate: number) => ({ workOrder: ref(order), assignedTo: ref(assignedTo), startedAt: "2024-01-01T00:00:00Z", duration: 3600, hourlyRate });
+      const stored = async (id: number) => (await made(admin, "GET", `/labors/${id}`)).hourlyRate;
+
+      const { id } = await made(tech.client, "POST", "/labors", entry(tech.id, 99_999));
+      expect(await stored(id)).toBe(3200);
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(tech.id, 99_999));
+      expect(await stored(id)).toBe(3200);
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(adminId, 99_999));
+      expect(await stored(id)).toBe(7100);
+      // An agreed rate survives their edit of the rest.
+      await made(admin, "PATCH", `/labors/${id}`, entry(adminId, 9900));
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(adminId, 1));
+      expect(await stored(id)).toBe(9900);
+    });
+
     it("leave the company in the time and cost export only with someone who may view everyone", async () => {
       expect(await status(tech.client, "GET", "/export/work-orders")).toBe(200);
       expect(await status(tech.client, "GET", "/export/costs-times")).toBe(403);

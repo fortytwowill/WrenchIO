@@ -9,6 +9,7 @@ import { actor } from "../lib/context.ts";
 import { ordinal, TimeStatus } from "../lib/enums.ts";
 import { badRequest, forbidden } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { can } from "../lib/permissions.ts";
 import { assertRefs, findOwned, assertSettingsRefs } from "../lib/tenant.ts";
 import {
   checkVersion,
@@ -24,6 +25,9 @@ import { zRef, zDate, zRequiredRef } from "../lib/inputs.ts";
 import { markReacted } from "../services/work-order-audit.ts";
 
 export const router = Router();
+
+/** As for a person's own rate: it is what the company pays, so others get the assignee's. */
+const maySetRate = () => can("editOther", "PEOPLE_AND_TEAMS");
 
 const count = z
   .number()
@@ -94,7 +98,7 @@ router.post("/labors", requireClient, async (req, res) => {
         companyId: me.companyId,
         workOrderId: wo.id,
         assignedToId: input.assignedTo,
-        hourlyRate: await rateFor(input.hourlyRate, input.assignedTo, tx),
+        hourlyRate: await rateFor(maySetRate() ? input.hourlyRate : 0, input.assignedTo, tx),
         duration: input.duration,
         startedAt: input.startedAt!,
         includeToTotalTime: input.includeToTotalTime,
@@ -125,13 +129,13 @@ router.patch("/labors/:id", requireClient, async (req, res) => {
     const assignedToId = input.assignedTo === undefined ? current!.assignedToId : input.assignedTo;
     const sameAssignee = assignedToId === current!.assignedToId;
     // Someone who was not shown the rate cannot send it back: it stays while the assignee does.
-    const keepsRate = sameAssignee && (input.hourlyRate === undefined || (!input.hourlyRate && !(await rateVisibility([current!]))(current!)));
+    const keepsRate = sameAssignee && (!maySetRate() || input.hourlyRate === undefined || (!input.hourlyRate && !(await rateVisibility([current!]))(current!)));
     const [updated] = await tx
       .update(labor)
       .set({
         assignedToId,
         includeToTotalTime: input.includeToTotalTime,
-        hourlyRate: keepsRate ? undefined : await rateFor(input.hourlyRate ?? 0, assignedToId, tx),
+        hourlyRate: keepsRate ? undefined : await rateFor(maySetRate() ? (input.hourlyRate ?? 0) : 0, assignedToId, tx),
         duration: input.duration,
         startedAt: input.startedAt,
         timeCategoryId: input.timeCategory,
