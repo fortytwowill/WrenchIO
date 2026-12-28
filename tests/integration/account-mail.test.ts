@@ -128,6 +128,14 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(await person(email)).toBeUndefined();
   });
 
+  it("mails a few account deletion links an hour, not one for every request", async () => {
+    const { email, client } = await activated("delete-flood");
+    const before = box.to(email).length;
+    for (let i = 0; i < 3; i++) expect((await client.post("/auth/delete-account-request")).status).toBe(200);
+    expect((await client.post("/auth/delete-account-request")).status).toBe(429);
+    expect(box.to(email)).toHaveLength(before + 3);
+  });
+
   it("sends no reset mail for an opened address, and none for another site", async () => {
     const { email } = await activated("reset-get");
     const before = box.to(email).length;

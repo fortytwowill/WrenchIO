@@ -18,7 +18,7 @@ import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { orTooManyRequests, resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
+import { orTooManyRequests, resetLogin, tryConsume, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -233,6 +233,7 @@ router.post("/auth/switch-account", requireClient, requireSession, async (req, r
 router.post("/auth/delete-account-request", async (_req, res) => {
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const me = actor();
+  await orTooManyRequests(tryConsume("deleteAccount", `${me.id}`));
   const token = crypto.randomUUID();
   await saveMailToken(token, me.id, "delete");
   await sendMail({

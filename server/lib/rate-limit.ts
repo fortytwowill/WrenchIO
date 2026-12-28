@@ -31,6 +31,8 @@ const LIMITS = {
   /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
+  /** Mail to confirm deleting one's own account. */
+  deleteAccount: [band(3, HOUR), band(10, 24 * HOUR)],
   /** Mail to the owner of an account whose address someone signs up with. */
   signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
   /** Invitation mail one company sends (a request names up to 100 people), to one address, and to one address from all companies. */
