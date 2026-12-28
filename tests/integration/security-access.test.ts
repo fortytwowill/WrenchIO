@@ -619,6 +619,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   });
 
   describe("a linked child company", () => {
+    it("keeps its work orders from being deleted with the super account's own rights", async () => {
+      const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
+      const linked = await join(technician, "linked-orders", other);
+      await data.systemDb.insert(data.superAccountRelation).values({ superUserId: adminId, childUserId: linked.id });
+      const theirs = (await made(other, "POST", "/work-orders", { title: "child order" })).id as number;
+      expect(await status(admin, "GET", `/work-orders/${theirs}`)).toBe(200);
+      expect(await status(admin, "DELETE", `/work-orders/${theirs}`)).toBe(404);
+      expect(await status(other, "DELETE", `/work-orders/${theirs}`)).toBe(200);
+      await made(other, "PATCH", `/users/soft-delete/${linked.id}`);
+    });
+
     it("closes to the super account once it disables or removes the linked person", async () => {
       const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
       const theirs = (await made(other, "POST", "/assets", { name: "child asset" })).id as number;
