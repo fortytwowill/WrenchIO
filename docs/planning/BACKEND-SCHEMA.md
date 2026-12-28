@@ -940,7 +940,6 @@ written at the same moment counts.
 | Record | Kept when it has |
 | --- | --- |
 | Part | A stock movement (restock or use), or a line on a work order or purchase order |
-| Part category | A part in it that is kept by the rule above. Its parts are deleted with it |
 | Meter | A reading |
 | Asset | Downtime, or a meter with a reading, on it or any asset below it |
 | Work order | Time, a cost, a part line or a stock movement |
@@ -952,13 +951,13 @@ that may be deleted:
 | Deleted | Goes with it | Stays |
 | --- | --- | --- |
 | Work order | Tasks, comments and links | Its request and its history rows |
-| Asset | Its sub-assets and their meters | Work orders, requests and preventive maintenance, without the asset |
+| Asset | Its sub-assets and their meters | Work orders, requests, tasks and preventive maintenance, without the asset |
 | Location | Its sub-locations and floor plans | Assets, meters and work orders, with their history, without the location |
-| Meter | Meter triggers | Work orders already created |
+| Meter | Meter triggers | Work orders already created, and tasks that named it |
 | Preventive maintenance | Schedule, tasks | Work orders already created |
 | Request | Its links | The work order made from it |
 | Part | Its places in sets, on assets and in preventive maintenance | Those records |
-| Part category | The parts in it | |
+| Part category | | The parts in it, without the category |
 | Purchase order | Its part lines | Stock already added |
 | Vendor, customer | Their links | Records that named them |
 | Request portal | Its fields | Requests filed through it |
@@ -969,8 +968,7 @@ that may be deleted:
 | Company (its owner deletes their account) | Everything with a foreign key to the company, and its people's sign-ins | Bug reports and stored files |
 
 - An asset or location fixed in a request portal field cannot be deleted: the foreign keys there do not cascade,
-  so the server answers 409. For the same reason, by the schema, a company that has a request portal cannot be
-  deleted until its portals are. This was read from the code, not run.
+  so the server answers 409.
 - Rate-limit buckets idle for a day are deleted every hour (`server/jobs/rate-limit-prune.job.ts`).
 - Files sent through a request portal that no record points at, 24 hours after upload, are deleted every hour
   with their stored objects (`server/jobs/portal-upload-cleanup.job.ts`). This includes files left behind by a
@@ -981,5 +979,4 @@ that may be deleted:
 
 - How long must records, bug reports and stored files be kept?
 - Should a company's stored objects be deleted with it, or with records that delete their files by cascade?
-- Should deleting an owner's account remove request portals first?
 - When may the tables of dropped features be removed? It is destructive and needs its own approval (ADR 0003).
