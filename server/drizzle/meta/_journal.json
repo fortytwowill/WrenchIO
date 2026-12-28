@@ -92,6 +92,13 @@
       "when": 1798434182688,
       "tag": "0012_switched_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798436606773,
+      "tag": "0013_keep_naming_records",
+      "breakpoints": true
     }
   ]
 }
