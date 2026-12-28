@@ -10,7 +10,6 @@ const en = {
   manualLabel: "Asset code or barcode",
   manualSubmit: "Open asset",
   lookupFailed: "No asset matches this code.",
-  busy: "Looking up the asset…",
 };
 
 const fr: typeof en = {
@@ -25,7 +24,6 @@ const fr: typeof en = {
   manualLabel: "Code d'actif ou code-barres",
   manualSubmit: "Ouvrir l'actif",
   lookupFailed: "Aucun actif ne correspond à ce code.",
-  busy: "Recherche de l'actif…",
 };
 
 const es: typeof en = {
@@ -40,7 +38,6 @@ const es: typeof en = {
   manualLabel: "Código de activo o de barras",
   manualSubmit: "Abrir activo",
   lookupFailed: "Ningún activo coincide con este código.",
-  busy: "Buscando el activo…",
 };
 
 export default { "en-CA": en, "fr-CA": fr, "es-419": es };

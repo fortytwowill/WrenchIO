@@ -1,17 +1,13 @@
-// Work order shapes from the API (WorkOrderShowDTO), the form model, and error texts.
+// Work order shapes from the API and the form model.
 import dayjs from "dayjs";
-import { ApiError } from "../../api/client";
 import { useGet } from "../../api/hooks";
-import { ref, refs } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import { toCustomFieldInputs, type CustomFieldValueInput, type CustomFieldValueShow } from "../../components/CustomFields";
+import type { UploadedFile } from "../../components/Files";
+import type { Named } from "../../lib/format";
+import type { Priority, StatusStatus } from "../../../server/lib/enums";
 
-export const STATUSES = ["OPEN", "IN_PROGRESS", "ON_HOLD", "COMPLETE"] as const;
-export type Status = (typeof STATUSES)[number];
-export const PRIORITIES = ["NONE", "LOW", "MEDIUM", "HIGH"] as const;
-export type Priority = (typeof PRIORITIES)[number];
-
-type Mini = { id: number; name?: string; title?: string; companyName?: string; firstName?: string; lastName?: string };
-export type FileRef = { id: number; name: string; url: string };
+type Mini = Named & { id: number };
 
 export type WorkOrder = {
   id: number;
@@ -19,7 +15,7 @@ export type WorkOrder = {
   title: string;
   description: string | null;
   priority: Priority;
-  status: Status;
+  status: StatusStatus;
   dueDate: string | null;
   estimatedStartDate: string | null;
   estimatedDuration: number;
@@ -38,8 +34,8 @@ export type WorkOrder = {
   asset: Mini | null;
   assignedTo: Mini[];
   customers: Mini[];
-  files: FileRef[];
-  image: FileRef | null;
+  files: UploadedFile[];
+  image: UploadedFile | null;
   parentRequest: { createdBy: number | null } | null;
   customFieldValues?: CustomFieldValueShow[];
 };
@@ -49,12 +45,9 @@ export const isOnWorkOrder = (w: WorkOrder, me: number | undefined) =>
   me !== undefined &&
   (w.primaryUser?.id === me || w.assignedTo.some((u) => u.id === me) || !!w.team?.userIds.includes(me));
 
-export const labelOf = (m?: Mini | null) =>
-  m ? (m.name ?? m.title ?? m.companyName ?? [m.firstName, m.lastName].filter(Boolean).join(" ")) : "";
-
 export const useWorkOrder = (id: number) => useGet<WorkOrder>(`work-orders/${id}`);
 
-/** Form state. Relations are ids; `customers` and attachments are kept so a full PATCH does not clear them. */
+/** Form state. Relations are ids. */
 export type WOForm = {
   title: string;
   description: string;
@@ -63,7 +56,6 @@ export type WOForm = {
   estimatedStartDate: string | null;
   estimatedDuration: number;
   requiredSignature: boolean;
-  archived: boolean;
   asset: number | null;
   location: number | null;
   team: number | null;
@@ -71,8 +63,8 @@ export type WOForm = {
   assignedTo: number[];
   category: number | null;
   customers: number[];
-  files: FileRef[];
-  image: FileRef | null;
+  files: UploadedFile[];
+  image: UploadedFile | null;
   customFields: CustomFieldValueInput[];
 };
 
@@ -86,7 +78,6 @@ export const blankForm = (prefill?: Prefill): WOForm => ({
   estimatedStartDate: null,
   estimatedDuration: 0,
   requiredSignature: false,
-  archived: false,
   asset: prefill?.asset ?? null,
   location: prefill?.location ?? null,
   team: null,
@@ -107,7 +98,6 @@ export const formFrom = (wo: WorkOrder): WOForm => ({
   estimatedStartDate: wo.estimatedStartDate,
   estimatedDuration: wo.estimatedDuration,
   requiredSignature: wo.requiredSignature,
-  archived: wo.archived,
   asset: wo.asset?.id ?? null,
   location: wo.location?.id ?? null,
   team: wo.team?.id ?? null,
@@ -120,7 +110,7 @@ export const formFrom = (wo: WorkOrder): WOForm => ({
   customFields: toCustomFieldInputs(wo.customFieldValues),
 });
 
-/** Body for POST /work-orders and PATCH /work-orders/{id}. The server maps every field, so send all of them. */
+/** Body for POST /work-orders and PATCH /work-orders/{id}: every field of the form. */
 export type WOBody = {
   title: string;
   description: string | null;
@@ -129,7 +119,6 @@ export type WOBody = {
   estimatedStartDate: string | null;
   estimatedDuration: number;
   requiredSignature: boolean;
-  archived: boolean;
   asset: { id: number } | null;
   location: { id: number } | null;
   team: { id: number } | null;
@@ -150,7 +139,6 @@ export const formBody = (f: WOForm): WOBody => ({
   estimatedStartDate: f.estimatedStartDate,
   estimatedDuration: f.estimatedDuration,
   requiredSignature: f.requiredSignature,
-  archived: f.archived,
   asset: ref(f.asset),
   location: ref(f.location),
   team: ref(f.team),
@@ -158,34 +146,10 @@ export const formBody = (f: WOForm): WOBody => ({
   assignedTo: refs(f.assignedTo),
   category: ref(f.category),
   customers: refs(f.customers),
-  files: f.files.map((x) => ({ id: x.id })),
-  image: f.image ? { id: f.image.id } : null,
+  files: refs(f.files.map((x) => x.id)),
+  image: ref(f.image?.id),
   customFields: f.customFields,
 });
 
 /** Form dates travel as ISO strings; the picker gives "YYYY-MM-DD HH:mm:ss" (dayjs parses it on every browser). */
 export const toIso = (v: string | null) => (v ? dayjs(v).toISOString() : null);
-
-const CODES: Record<string, true> = {
-  REQUIRED_FEEDBACK: true,
-  REQUIRED_SIGNATURE: true,
-  SIGNATURE_CAPTURE_REQUIRED: true,
-  INVALID_SIGNATURE: true,
-  STATUS_REVISION_CONFLICT: true,
-  STATUS_TIMER_RUNS_CHANGED: true,
-  STATUS_TIMER_RUNS_REQUIRED: true,
-  ALREADY_COMPLETED: true,
-  ACCESS_REVOKED: true,
-  required_files_on_completion: true,
-  required_tasks_on_completion: true,
-  required_labor_on_completion: true,
-  required_part_on_completion: true,
-  required_cost_on_completion: true,
-};
-
-/** Server refusals arrive as codes or plain sentences; codes are translated, sentences (licence limits) shown as-is. */
-export function explain(e: unknown, t: (key: string) => string): string {
-  if (!(e instanceof ApiError)) return t("common:state.error");
-  if (CODES[e.message]) return t(`errors.${e.message}`);
-  return e.message || t("common:state.error");
-}

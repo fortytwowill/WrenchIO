@@ -10,10 +10,11 @@ import { ConfirmButton } from "../../components/ConfirmButton";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
-import { formatDate, formatMoney, formatNumber } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { formatDate, formatDay, formatMoney, formatNumber } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
 import StatusBadge from "./StatusBadge";
-import { errorText, type PORow } from "./types";
+import { canEditOrder, type PORow } from "./types";
+import { notifyError } from "../../lib/notify";
 
 export default function PurchaseOrderPage() {
   const { t } = useTranslation("purchase-orders");
@@ -21,7 +22,8 @@ export default function PurchaseOrderPage() {
   const { id } = useParams();
   const poId = Number(id);
   const navigate = useNavigate();
-  const { canEdit, canEditOther, canDelete } = useAuth();
+  const auth = useAuth();
+  const { canEditOther, canDelete } = auth;
   // The server answers respond only to editOtherPermissions, not to the creator.
   const canRespond = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
@@ -42,8 +44,7 @@ export default function PurchaseOrderPage() {
   const answer = (approved: boolean) =>
     respond.mutate(approved, {
       onSuccess: () => notifications.show({ color: "green", message: t(approved ? "approved" : "rejected") }),
-      onError: (e) =>
-        notifications.show({ color: "red", autoClose: false, message: errorText(e) || tc("state.error") }),
+      onError: notifyError,
     });
 
   return (
@@ -53,12 +54,12 @@ export default function PurchaseOrderPage() {
         back="/purchase-orders"
         actions={
           <>
-            {(canRespond || (p.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: p.createdBy }))) && (
+            {canEditOrder(auth, p) && (
               <Button component={Link} to={`/purchase-orders/${p.id}/edit`} leftSection={<Pencil aria-hidden size={16} />}>
                 {tc("actions.edit")}
               </Button>
             )}
-            {canDelete(PermissionEntity.PURCHASE_ORDERS, { createdBy: p.createdBy }) && (
+            {canDelete(PermissionEntity.PURCHASE_ORDERS, p) && (
               <ConfirmButton onConfirm={() => remove.mutateAsync(p.id).then(() => navigate("/purchase-orders"))} />
             )}
           </>
@@ -97,7 +98,7 @@ export default function PurchaseOrderPage() {
           )}
         </Field>
         <Field label={t("category")}>{p.category?.name}</Field>
-        <Field label={t("dueDate")}>{formatDate(p.shippingDueDate)}</Field>
+        <Field label={t("dueDate")}>{formatDay(p.shippingDueDate)}</Field>
         <Field label={t("createdAt")}>{formatDate(p.createdAt)}</Field>
         <Field label={t("shipCompany")}>{p.shippingCompanyName}</Field>
         <Field label={t("shipTo")}>{p.shippingShipToName}</Field>
@@ -108,7 +109,7 @@ export default function PurchaseOrderPage() {
         <Field label={t("phone")}>{p.shippingPhone}</Field>
         <Field label={t("fax")}>{p.shippingFax}</Field>
         <Field label={t("shippingDetail")}>{p.shippingAdditionalDetail}</Field>
-        <Field label={t("poDate")}>{formatDate(p.additionalInfoDate)}</Field>
+        <Field label={t("poDate")}>{formatDay(p.additionalInfoDate)}</Field>
         <Field label={t("requisitioner")}>{p.additionalInfoRequisitionedName}</Field>
         <Field label={t("shippingMethod")}>{p.additionalInfoShippingOrderCategory}</Field>
         <Field label={t("terms")}>{p.additionalInfoTerm}</Field>

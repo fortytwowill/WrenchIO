@@ -1,19 +1,19 @@
-import { Badge, Button, Checkbox, Group, Menu, SegmentedControl, Stack, Text } from "@mantine/core";
+import { Button, Checkbox, Group, Menu, SegmentedControl, Stack, Text } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
 import { Columns3, Plus } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../app/auth";
-import { useSearch } from "../../api/hooks";
-import { DataList, useListParams, type Column } from "../../components/DataList";
+import { DataList, useListParams, useListSearch, type Column } from "../../components/DataList";
 import { ExportButton } from "../../components/ExportButton";
 import { Forbidden } from "../../components/StateScreen";
 import { Loading } from "../../components/States";
 import { PageHeader } from "../../components/PageHeader";
-import { formatDate } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import { labelOf, type Status, type WorkOrder } from "./api";
+import { formatDate, nameOf } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
+import { WorkOrderStatusBadge } from "../../components/status";
+import type { WorkOrder } from "./api";
 import { FilterBar, workOrderFilters } from "./filters";
 import { WorkOrderForm } from "./WorkOrderForm";
 
@@ -21,19 +21,7 @@ const Board = lazy(() => import("./Board"));
 const Calendar = lazy(() => import("./Calendar"));
 const Workload = lazy(() => import("./Workload"));
 
-const STATUS_COLOR: Record<Status, string> = { OPEN: "blue", IN_PROGRESS: "orange", ON_HOLD: "grape", COMPLETE: "green" };
-
-/** Colour plus text, so the status never relies on colour alone. */
-export function StatusBadge({ status }: { status: Status }) {
-  const { t } = useTranslation("work-orders");
-  return (
-    <Badge color={STATUS_COLOR[status]} variant="light">
-      {t(`status.${status}`)}
-    </Badge>
-  );
-}
-
-const num = (v: string | null) => (v ? Number(v) : null);
+const idOf = (v: string | null) => (v ? Number(v) : null);
 const DEFAULT_COLUMNS = ["status", "priority", "dueDate", "asset", "primaryUser"];
 
 export default function WorkOrderList() {
@@ -50,11 +38,7 @@ export default function WorkOrderList() {
     defaultValue: DEFAULT_COLUMNS,
     getInitialValueInEffect: false,
   });
-  const query = useSearch<WorkOrder>(
-    "work-orders",
-    { filterFields: workOrderFilters(params), pageNum: params.page, pageSize: 20, sortField: params.sort, direction: params.dir },
-    allowed && view === "list",
-  );
+  const query = useListSearch<WorkOrder>("work-orders", params, workOrderFilters(params), { enabled: allowed && view === "list" });
 
   if (!allowed) return <Forbidden />;
 
@@ -74,17 +58,17 @@ export default function WorkOrderList() {
     ),
   };
   const optional: Column<WorkOrder>[] = [
-    { key: "status", label: t("fields.status"), render: (w) => <StatusBadge status={w.status} /> },
-    { key: "priority", label: t("fields.priority"), sort: "priority", render: (w) => t(`priorities.${w.priority}`) },
+    { key: "status", label: t("fields.status"), render: (w) => <WorkOrderStatusBadge status={w.status} /> },
+    { key: "priority", label: t("fields.priority"), sort: "priority", render: (w) => t(`common:priorities.${w.priority}`) },
     { key: "dueDate", label: t("fields.dueDate"), sort: "dueDate", render: (w) => formatDate(w.dueDate) },
-    { key: "asset", label: t("fields.asset"), render: (w) => labelOf(w.asset) },
-    { key: "location", label: t("fields.location"), render: (w) => labelOf(w.location) },
-    { key: "primaryUser", label: t("fields.primaryUser"), render: (w) => labelOf(w.primaryUser) },
-    { key: "assignedTo", label: t("fields.assignees"), render: (w) => w.assignedTo.map(labelOf).join(", ") },
-    { key: "team", label: t("fields.team"), render: (w) => labelOf(w.team) },
-    { key: "category", label: t("fields.category"), render: (w) => labelOf(w.category) },
-    { key: "customers", label: t("fields.customers"), render: (w) => w.customers.map(labelOf).join(", ") },
-    { key: "completedBy", label: t("fields.completedBy"), render: (w) => labelOf(w.completedBy) || "—" },
+    { key: "asset", label: t("fields.asset"), render: (w) => nameOf(w.asset) },
+    { key: "location", label: t("fields.location"), render: (w) => nameOf(w.location) },
+    { key: "primaryUser", label: t("fields.primaryUser"), render: (w) => nameOf(w.primaryUser) },
+    { key: "assignedTo", label: t("fields.assignees"), render: (w) => w.assignedTo.map(nameOf).join(", ") },
+    { key: "team", label: t("fields.team"), render: (w) => nameOf(w.team) },
+    { key: "category", label: t("fields.category"), render: (w) => nameOf(w.category) },
+    { key: "customers", label: t("fields.customers"), render: (w) => w.customers.map(nameOf).join(", ") },
+    { key: "completedBy", label: t("fields.completedBy"), render: (w) => nameOf(w.completedBy) || "—" },
     { key: "createdAt", label: t("fields.createdAt"), sort: "createdAt", render: (w) => formatDate(w.createdAt) },
   ];
 
@@ -147,7 +131,7 @@ export default function WorkOrderList() {
       </Suspense>
       {creating && (
         <WorkOrderForm
-          prefill={{ asset: num(params.get("asset")), location: num(params.get("location")), dueDate: params.get("due") }}
+          prefill={{ asset: idOf(params.get("asset")), location: idOf(params.get("location")), dueDate: params.get("due") }}
           onClose={() => params.set({ new: null, asset: null, location: null, due: null })}
         />
       )}

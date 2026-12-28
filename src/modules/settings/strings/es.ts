@@ -80,7 +80,6 @@ const es: typeof en = {
     location: "Ubicación",
     dueDate: "Fecha límite",
     category: "Categoría",
-    purchaseOrder: "Orden de compra",
     files: "Archivos",
     signature: "Firma",
     completeFiles: "Archivos al completar",
@@ -127,21 +126,6 @@ const es: typeof en = {
     name: "Nombre",
     category: "Categoría",
     count: "{{count}} tarea(s)",
-    task: "Tarea {{number}}",
-    taskLabel: "Instrucción",
-    taskType: "Tipo de respuesta",
-    addTask: "Agregar tarea",
-    meter: "Medidor",
-    user: "Asignada a",
-    asset: "Activo",
-    types: {
-      SUBTASK: "Estado",
-      NUMBER: "Número",
-      TEXT: "Texto",
-      INSPECTION: "Inspección",
-      MULTIPLE: "Opción múltiple",
-      METER: "Lectura de medidor",
-    },
   },
   apiKeys: {
     add: "Nueva clave de API",
@@ -203,6 +187,7 @@ const es: typeof en = {
     },
     woFields: {
       TITLE: "Título",
+      STATUS: "Estado",
       DESCRIPTION: "Descripción",
       PRIORITY: "Prioridad",
       CATEGORY: "Categoría",
@@ -235,16 +220,6 @@ const es: typeof en = {
       MULTI_PARTS: "Juegos de repuestos",
     },
   },
-  assetStatuses: {
-    OPERATIONAL: "Operativo",
-    DOWN: "Fuera de servicio",
-    MODERNIZATION: "En modernización",
-    STANDBY: "En espera",
-    INSPECTION_SCHEDULED: "Inspección programada",
-    COMMISSIONING: "Puesta en marcha",
-    EMERGENCY_SHUTDOWN: "Paro de emergencia",
-  },
-  statuses: { OPEN: "Abierta", IN_PROGRESS: "En curso", ON_HOLD: "En pausa", COMPLETE: "Completada" },
   profile: {
     photo: "Foto de perfil",
     changePhoto: "Cambiar foto",
@@ -291,7 +266,5 @@ const es: typeof en = {
   optionsHelp: "Escribe cada opción y presiona Enter.",
   moveUp: "Subir: {{name}}",
   moveDown: "Bajar: {{name}}",
-  copy: "Copiar",
-  copied: "Copiado",
 };
 export default es;

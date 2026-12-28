@@ -683,6 +683,17 @@ Deleting a work order that [has history](planning/BACKEND-SCHEMA.md#when-things-
 
 ## Changes from the Java API
 
+A `PATCH` changes only what it names: a key left out stays as it is, and null clears it. Some bodies take
+more than their record, and are saved whole or not at all:
+
+- `POST /work-orders` and `POST /preventive-maintenances`: `tasks`.
+- `PATCH /preventive-maintenances/{id}`: `schedule`, with the fields of `PATCH /schedules/{id}`.
+- `POST` and `PATCH /purchase-orders`: `partQuantities`. `POST` also takes `approve: true`, for people who may approve.
+- `PATCH /users/{id}`: `role`, under the rules of `PATCH /users/{id}/role`.
+
+`POST` and `PATCH /workflows` accept the rules in `server/lib/workflow-catalogue.ts`; older rules of other
+kinds are still listed, but never run. `PATCH /workflows/{id}` keeps the id.
+
 `POST /requests/portal/{uuid}` answers `{"id": …}` only. `PATCH /users/{id}` cannot set your own
 password; use `POST /auth/updatepwd`. See [MIGRATION.md](MIGRATION.md#behaviour-that-changed).
 

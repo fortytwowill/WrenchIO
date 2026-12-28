@@ -3,29 +3,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGet } from "../../api/hooks";
 import { Empty, Failed, Loading } from "../../components/States";
-import { languageOptions } from "./languages";
+import { languageOptions } from "../../i18n/language";
 import { usePreferences, useSavePreferences, type Preferences } from "./preferences";
-import { SaveForm } from "./SaveForm";
+import { SaveForm } from "../../components/SaveForm";
+import { BusinessType, DateFormat } from "../../../server/lib/enums";
 
 type Currency = { id: number; name: string; code: string };
-
-const BUSINESS_TYPES = [
-  "BUILDING_MANAGEMENT",
-  "CHURCH_MANAGEMENT",
-  "CITY_MAINTENANCE",
-  "EQUIPMENT_MANAGEMENT",
-  "FACILITY_MANAGEMENT",
-  "FARMING_MAINTENANCE",
-  "FLEET_MANAGEMENT",
-  "GENERAL_ASSET_MANAGEMENT",
-  "GYM_FITNESS_MAINTENANCE",
-  "HOSPITALITY",
-  "MANUFACTURING_MANAGEMENT",
-  "PHYSICAL_ASSET_MANAGEMENT",
-  "PROPERTY_MANAGEMENT",
-  "RESTAURANT_MANAGEMENT",
-  "SCHOOL_MAINTENANCE",
-] as const;
 
 export default function PreferencesTab() {
   const prefs = usePreferences();
@@ -92,7 +75,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
             label={t("preferences.dateFormat")}
             required
             allowDeselect={false}
-            data={(["MMDDYY", "DDMMYY"] as const).map((value) => ({ value, label: t(`preferences.dateFormats.${value}`) }))}
+            data={DateFormat.map((value) => ({ value, label: t(`preferences.dateFormats.${value}`) }))}
             value={dateFormat}
             onChange={setDateFormat}
           />
@@ -112,7 +95,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <Select
             label={t("preferences.businessType")}
             searchable
-            data={BUSINESS_TYPES.map((value) => ({ value, label: t(`preferences.businessTypes.${value}`) }))}
+            data={BusinessType.map((value) => ({ value, label: t(`preferences.businessTypes.${value}`) }))}
             value={businessType}
             onChange={setBusinessType}
           />

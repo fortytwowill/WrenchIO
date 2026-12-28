@@ -1,7 +1,6 @@
 // Cards under a work order: checklist tasks, labor, extra costs, parts and comments.
 import { Badge, Button, Card, Group, NumberInput, Select, Stack, Text, TextInput, Textarea, Title } from "@mantine/core";
 import { DateTimePicker } from "@mantine/dates";
-import { notifications } from "@mantine/notifications";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Play, Square } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -11,10 +10,13 @@ import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { useSendOrQueue } from "../../api/offline";
 import { ConfirmButton } from "../../components/ConfirmButton";
-import { EntitySelect, ref } from "../../components/EntitySelect";
+import { EntitySelect } from "../../components/EntitySelect";
+import { ref } from "../../lib/refs";
 import { FormModal } from "../../components/FormModal";
-import { formatDateTime, formatHours, formatMoney } from "../../lib/format";
-import { explain, labelOf, STATUSES, toIso } from "./api";
+import { formatDateTime, formatHours, formatMoney, nameOf } from "../../lib/format";
+import { StatusStatus, type TaskType } from "../../../server/lib/enums";
+import { notifyError } from "../../lib/notify";
+import { toIso } from "./api";
 
 type Named = { id: number; name?: string; firstName?: string; lastName?: string };
 type Task = {
@@ -22,7 +24,7 @@ type Task = {
   version: number;
   value: string | null;
   notes: string | null;
-  taskBase: { label: string; taskType: "SUBTASK" | "NUMBER" | "TEXT" | "INSPECTION" | "MULTIPLE" | "METER"; options: { id: number; label: string }[] };
+  taskBase: { label: string; taskType: TaskType; options: { id: number; label: string }[] };
 };
 type Labor = {
   id: number;
@@ -37,12 +39,6 @@ type Labor = {
 type Cost = { id: number; description: string; cost: number; date: string | null; category: Named | null };
 type PartQuantity = { id: number; quantity: number; part: Named | null };
 type Comment = { id: number; content: string; createdAt: string; system: boolean; user: Named | null; authorDeleted: boolean };
-
-/** Shows a server refusal in a toast. Used for actions that do not sit inside a form. */
-function useReport() {
-  const { t } = useTranslation("work-orders");
-  return (e: unknown) => notifications.show({ color: "red", autoClose: false, message: explain(e, t) });
-}
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -75,16 +71,15 @@ export function TasksCard({ woId, canEdit, action }: { woId: number; canEdit: bo
 
 function TaskRow({ task, canEdit }: { task: Task; canEdit: boolean }) {
   const { t } = useTranslation("work-orders");
-  const report = useReport();
   const save = useWrite((value: string) => api.patch(`tasks/${task.id}`, { value, version: task.version }), "tasks");
   const [draft, setDraft] = useState(task.value ?? "");
   const commit = (value: string) => {
-    if (value !== (task.value ?? "")) void save.mutateAsync(value).catch(report);
+    if (value !== (task.value ?? "")) void save.mutateAsync(value).catch(notifyError);
   };
   const { taskType, label, options } = task.taskBase;
   const choices =
     taskType === "SUBTASK"
-      ? STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))
+      ? StatusStatus.map((s) => ({ value: s, label: t(`common:statuses.${s}`) }))
       : taskType === "INSPECTION"
         ? ["PASS", "FLAG", "FAIL"].map((v) => ({ value: v, label: t(`inspection.${v}`) }))
         : taskType === "MULTIPLE"
@@ -124,7 +119,6 @@ function TaskRow({ task, canEdit }: { task: Task; canEdit: boolean }) {
 export function TimeCard({ woId, canEdit }: { woId: number; canEdit: boolean }) {
   const { t } = useTranslation("work-orders");
   const { user } = useAuth();
-  const report = useReport();
   const labors = useGet<Labor[]>(`labors/work-order/${woId}`);
   const start = useWrite(() => api.post(`labors/work-order/${woId}?start=true`), "labors", "work-orders");
   const stop = useWrite(
@@ -146,11 +140,11 @@ export function TimeCard({ woId, canEdit }: { woId: number; canEdit: boolean }) 
         canEdit && (
           <Group gap="xs">
             {running ? (
-              <Button color="orange" leftSection={<Square aria-hidden size={14} />} onClick={() => void stop.mutateAsync(running).catch(report)}>
+              <Button color="orange" leftSection={<Square aria-hidden size={14} />} onClick={() => void stop.mutateAsync(running).catch(notifyError)}>
                 {t("time.stop")}
               </Button>
             ) : (
-              <Button variant="light" leftSection={<Play aria-hidden size={14} />} onClick={() => void start.mutateAsync(undefined).catch(report)}>
+              <Button variant="light" leftSection={<Play aria-hidden size={14} />} onClick={() => void start.mutateAsync(undefined).catch(notifyError)}>
                 {t("time.start")}
               </Button>
             )}
@@ -164,10 +158,10 @@ export function TimeCard({ woId, canEdit }: { woId: number; canEdit: boolean }) 
         <Group key={l.id} justify="space-between" wrap="nowrap" gap="xs">
           <Stack gap={0}>
             <Text size="sm" fw={600}>
-              {hm(l.duration)} · {labelOf(l.assignedTo)}
+              {hm(l.duration)} · {nameOf(l.assignedTo)}
             </Text>
             <Text size="xs" c="dimmed">
-              {formatDateTime(l.startedAt)} {labelOf(l.timeCategory)}
+              {formatDateTime(l.startedAt)} {nameOf(l.timeCategory)}
             </Text>
           </Stack>
           <Group gap="xs" wrap="nowrap">
@@ -247,7 +241,7 @@ export function CostsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
               {c.description} · {formatMoney(c.cost)}
             </Text>
             <Text size="xs" c="dimmed">
-              {formatDateTime(c.date)} {labelOf(c.category)}
+              {formatDateTime(c.date)} {nameOf(c.category)}
             </Text>
           </Stack>
           {canEdit && (
@@ -304,12 +298,11 @@ function AddCost({ woId }: { woId: number }) {
 
 export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean }) {
   const { t } = useTranslation("work-orders");
-  const report = useReport();
   const parts = useGet<PartQuantity[]>(`part-quantities/work-order/${woId}`);
   const ids = (parts.data ?? []).flatMap((p) => (p.part ? [p.part.id] : []));
   // The API replaces the whole set of part ids; quantities are patched one row at a time.
   const setIds = useWrite((next: number[]) => api.patch(`part-quantities/work-order/${woId}`, next), "part-quantities", "parts", "work-orders");
-  const setQty = useWrite((p: PartQuantity) => api.patch(`part-quantities/${p.id}`, { quantity: p.quantity }), "part-quantities");
+  const setQty = useWrite((p: PartQuantity) => api.patch(`part-quantities/${p.id}`, { quantity: p.quantity }), "part-quantities", "parts", "work-orders");
   return (
     <Section title={t("parts.title")}>
       {canEdit && (
@@ -318,14 +311,14 @@ export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
           placeholder={t("parts.add")}
           aria-label={t("parts.add")}
           value={null}
-          onChange={(id) => id && void setIds.mutateAsync([...ids, id]).catch(report)}
+          onChange={(id) => id && void setIds.mutateAsync([...ids, id]).catch(notifyError)}
         />
       )}
       {parts.data?.length === 0 && <Text c="dimmed">{t("parts.empty")}</Text>}
       {parts.data?.map((p) => (
         <Group key={p.id} justify="space-between" wrap="nowrap" gap="xs">
           <Text size="sm" style={{ overflowWrap: "anywhere", minWidth: 0 }}>
-            {labelOf(p.part)}
+            {nameOf(p.part)}
           </Text>
           <Group gap="xs" wrap="nowrap">
             <NumberInput
@@ -336,7 +329,7 @@ export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
               defaultValue={p.quantity}
               onBlur={(e) => {
                 const quantity = Number(e.currentTarget.value);
-                if (quantity !== p.quantity) void setQty.mutateAsync({ ...p, quantity }).catch(report);
+                if (quantity !== p.quantity) void setQty.mutateAsync({ ...p, quantity }).catch(notifyError);
               }}
             />
             {canEdit && (
@@ -344,7 +337,7 @@ export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
                 variant="subtle"
                 color="gray"
                 size="compact-sm"
-                onClick={() => void setIds.mutateAsync(ids.filter((x) => x !== p.part?.id)).catch(report)}
+                onClick={() => void setIds.mutateAsync(ids.filter((x) => x !== p.part?.id)).catch(notifyError)}
               >
                 {t("actions.remove")}
               </Button>
@@ -359,7 +352,6 @@ export function PartsCard({ woId, canEdit }: { woId: number; canEdit: boolean })
 export function CommentsCard({ woId, canComment }: { woId: number; canComment: boolean }) {
   const { t } = useTranslation("work-orders");
   const { user } = useAuth();
-  const report = useReport();
   const comments = useQuery({
     queryKey: ["comments", woId],
     queryFn: () => api.post<Comment[]>(`comments/search/${woId}`),
@@ -374,7 +366,7 @@ export function CommentsCard({ woId, canComment }: { woId: number; canComment: b
     setSending(true);
     sendOrQueue({ method: "post", path: "comments", body: { workOrder: { id: woId }, content }, refresh: ["comments"] })
       .then(() => setDraft(""))
-      .catch(report)
+      .catch(notifyError)
       .finally(() => setSending(false));
   };
   return (
@@ -385,7 +377,7 @@ export function CommentsCard({ woId, canComment }: { woId: number; canComment: b
           <Stack key={c.id} gap={2}>
             <Group justify="space-between" wrap="nowrap" gap="xs">
               <Text size="xs" c="dimmed">
-                {c.authorDeleted ? t("comments.deletedUser") : labelOf(c.user)} · {formatDateTime(c.createdAt)}
+                {c.authorDeleted ? t("comments.deletedUser") : nameOf(c.user)} · {formatDateTime(c.createdAt)}
               </Text>
               {canComment && c.user?.id === user?.id && (
                 <ConfirmButton size="compact-xs" onConfirm={() => remove.mutateAsync(c.id)} />

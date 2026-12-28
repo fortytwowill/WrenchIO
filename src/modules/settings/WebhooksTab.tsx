@@ -7,7 +7,7 @@ import { useGet, useRemove, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Empty, Failed, Loading } from "../../components/States";
 import { formatDateTime } from "../../lib/format";
-import { SecretModal } from "./SecretModal";
+import { SecretModal } from "../../components/SecretModal";
 import { WebhookDialog } from "./WebhookDialog";
 import type { Webhook } from "./webhooks";
 
@@ -54,7 +54,7 @@ export default function WebhooksTab() {
         </Card>
       ))}
       {editing && <WebhookDialog hook={editing === "new" ? null : editing} onClose={() => setEditing(null)} onCreated={setSecret} />}
-      <SecretModal title={t("webhooks.secretTitle")} help={t("webhooks.secretHelp")} value={secret} onClose={() => setSecret(null)} />
+      <SecretModal title={t("webhooks.secretTitle")} help={t("webhooks.secretHelp")} values={secret ? [{ value: secret }] : []} onClose={() => setSecret(null)} />
     </Stack>
   );
 }

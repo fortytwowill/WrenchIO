@@ -1,6 +1,6 @@
 import { Badge } from "@mantine/core";
 import { useTranslation } from "react-i18next";
-import type Request from "../../models/owns/request";
+import type { Request } from "./types";
 import { statusKey } from "./lib";
 
 /** Status as text and colour, never colour alone. */

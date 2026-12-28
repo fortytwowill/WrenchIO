@@ -2,9 +2,10 @@
 import { MultiSelect, Select, type MultiSelectProps, type SelectProps } from "@mantine/core";
 import { useGet } from "../api/hooks";
 import { useAuth } from "../app/auth";
-import { PermissionEntity } from "../models/owns/role";
+import { nameOf, type Named } from "../lib/format";
+import { PermissionEntity } from "../app/permissions";
 
-type Mini = { id: number; name?: string; title?: string; firstName?: string; lastName?: string; companyName?: string };
+type Mini = Named & { id: number };
 
 const PATHS = {
   user: "users/mini",
@@ -28,8 +29,6 @@ const PATHS = {
 
 export type EntityKind = keyof typeof PATHS;
 
-const label = (m: Mini) => m.name ?? m.title ?? m.companyName ?? `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim();
-
 /** Whether the server gives this person the list; asking for a refused one would only fail. */
 function useMayList(kind: EntityKind): boolean {
   const { canView, canCreate } = useAuth();
@@ -51,7 +50,7 @@ export function useOptions(kind: EntityKind, known: Mini[] = [], selected: numbe
   const byId = new Map<number, Mini>([...known, ...(query.data ?? [])].map((m) => [m.id, m]));
   if (query.data || !allowed) for (const id of selected) if (!byId.has(id)) byId.set(id, { id });
   return [...byId.values()]
-    .map((m) => ({ value: String(m.id), label: label(m) || `#${m.id}` }))
+    .map((m) => ({ value: String(m.id), label: nameOf(m) || `#${m.id}` }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 }
 
@@ -104,7 +103,3 @@ export function EntityMultiSelect({
     />
   );
 }
-
-/** The API takes relations as `{ id }`. */
-export const ref = (id: number | null | undefined) => (id ? { id } : null);
-export const refs = (ids: number[]) => ids.map((id) => ({ id }));

@@ -15,8 +15,6 @@ COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile --production
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server ./server
-# The server shares the language list with the web app.
-COPY --from=builder /app/src/i18n/locales.ts ./src/i18n/locales.ts
 USER bun
 EXPOSE 3201
 # Migrations run first; they are a no-op when the database is current.

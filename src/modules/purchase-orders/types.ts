@@ -1,6 +1,6 @@
-import type { FilterField } from "../../api/hooks";
-
-export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED";
+import type { ApprovalStatus } from "../../../server/lib/enums";
+import type { useAuth } from "../../app/auth";
+import { PermissionEntity } from "../../app/permissions";
 
 export type PORow = {
   id: number;
@@ -34,19 +34,7 @@ export type PartLine = {
   part: { id: number; name: string; cost: number; unit: string; description: string };
 };
 
-export const num = (v: number | string) => (typeof v === "number" ? v : Number(v) || 0);
-export const errorText = (e: unknown) => (e instanceof Error ? e.message : "");
-
-/** Case-insensitive "contains" over several fields, OR-ed by the server. */
-export const textFilter = (q: string, fields: string[]): FilterField[] => {
-  if (!q) return [];
-  const [first, ...rest] = fields;
-  return [
-    {
-      field: first,
-      operation: "cn",
-      value: q,
-      alternatives: rest.map((field) => ({ field, operation: "cn", value: q })),
-    },
-  ];
-};
+/** The server lets an approver edit any order, and its creator until it is approved. */
+export const canEditOrder = ({ canEdit, canEditOther }: Pick<ReturnType<typeof useAuth>, "canEdit" | "canEditOther">, order: PORow) =>
+  canEditOther(PermissionEntity.PURCHASE_ORDERS) ||
+  (order.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, order));

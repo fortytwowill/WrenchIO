@@ -1,5 +1,4 @@
-// Create or edit a purchase order. A new one is sent with its part lines, then optionally approved;
-// an edit sends the header, then the lines. Lines can only change while the order is pending.
+// Create or edit a purchase order with its part lines. Lines can only change while the order is pending.
 import { ActionIcon, Alert, Button, Group, NumberInput, SimpleGrid, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Plus, Trash2 } from "lucide-react";
@@ -8,14 +7,15 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../app/auth";
-import { api } from "../../api/client";
+import { api, failureText } from "../../api/client";
 import { useGet } from "../../api/hooks";
 import { EntitySelect } from "../../components/EntitySelect";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { draftOf, emptyPO, lineBody, linesChanged, poBody, type LineDraft, type PODraft } from "./body";
-import { errorText, num, type PORow } from "./types";
+import { num } from "../../lib/refs";
+import { canEditOrder, type PORow } from "./types";
 
 export default function PurchaseOrderNew() {
   const { id } = useParams();
@@ -34,7 +34,8 @@ function OrderForm({ order }: { order?: PORow }) {
   const { t: tc } = useTranslation("common");
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canCreate, canEdit, canEditOther } = useAuth();
+  const auth = useAuth();
+  const { canCreate, canEditOther } = auth;
   const linesEditable = !order || order.status === "PENDING";
   const back = order ? `/purchase-orders/${order.id}` : "/purchase-orders";
   const canApprove = canEditOther(PermissionEntity.PURCHASE_ORDERS);
@@ -73,24 +74,15 @@ function OrderForm({ order }: { order?: PORow }) {
     setError(null);
     try {
       const po = order
-        ? await api.patch<PORow>(`purchase-orders/${order.id}`, poBody(d))
-        : await api.post<PORow>("purchase-orders", { ...poBody(d), partQuantities: lineBody(valid) });
-      try {
-        if (saveLines) await api.patch(`part-quantities/purchase-order/${po.id}`, lineBody(valid));
-      } catch (e) {
-        notifications.show({ color: "red", autoClose: false, message: t("linesUpdateFailed", { message: errorText(e) }) });
-        await queryClient.invalidateQueries({ queryKey: ["purchase-orders"] });
-        navigate(`/purchase-orders/${po.id}`);
-        return;
-      }
-      // A workflow may have approved it already.
-      if (approve && !order && po.status === "PENDING") {
-        try {
-          await api.patch(`purchase-orders/${po.id}/respond?approved=true`);
-        } catch (e) {
-          notifications.show({ color: "red", autoClose: false, message: t("approveFailed", { message: errorText(e) }) });
-        }
-      }
+        ? await api.patch<PORow>(`purchase-orders/${order.id}`, {
+            ...poBody(d),
+            ...(saveLines ? { partQuantities: lineBody(valid) } : {}),
+          })
+        : await api.post<PORow>("purchase-orders", {
+            ...poBody(d),
+            partQuantities: lineBody(valid),
+            ...(approve ? { approve } : {}),
+          });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["purchase-orders"] }),
         queryClient.invalidateQueries({ queryKey: ["parts"] }),
@@ -98,15 +90,13 @@ function OrderForm({ order }: { order?: PORow }) {
       if (order) notifications.show({ color: "green", message: tc("saved") });
       navigate(`/purchase-orders/${po.id}`);
     } catch (e) {
-      setError(errorText(e) || tc("state.error"));
+      setError(failureText(e));
     } finally {
       setBusy(false);
     }
   };
 
-  const allowed = order
-    ? canApprove || (order.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, { createdBy: order.createdBy }))
-    : canCreate(PermissionEntity.PURCHASE_ORDERS);
+  const allowed = order ? canEditOrder(auth, order) : canCreate(PermissionEntity.PURCHASE_ORDERS);
   if (!allowed) {
     return (
       <Stack>

@@ -1,8 +1,8 @@
 import { Card, Stack, Switch, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useTranslation } from "react-i18next";
 import { Empty, Failed, Loading } from "../../components/States";
 import { usePreferences, useSavePreferences, type Preferences } from "./preferences";
+import { notifyError } from "../../lib/notify";
 
 const GROUPS = {
   workOrders: [
@@ -46,7 +46,7 @@ function Toggles({ prefs }: { prefs: Preferences }) {
                 onChange={(e) =>
                   save.mutate(
                     { [key]: e.currentTarget.checked },
-                    { onError: (error) => notifications.show({ color: "red", message: error.message || t("common:state.error") }) },
+                    { onError: notifyError },
                   )
                 }
               />

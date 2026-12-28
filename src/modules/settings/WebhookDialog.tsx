@@ -4,15 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { EntityMultiSelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
-import {
-  ASSET_STATUSES,
-  EVENTS,
-  PART_FIELDS,
-  WO_FIELDS,
-  WORK_ORDER_STATUSES,
-  type Webhook,
-  type WebhookEvent,
-} from "./webhooks";
+import { AssetStatus, PartField, StatusStatus, WebhookEvent, WOField } from "../../../server/lib/enums";
+import type { Webhook } from "./webhooks";
 
 export function WebhookDialog({
   hook,
@@ -24,7 +17,7 @@ export function WebhookDialog({
   /** Gets the new webhook's signing secret, which the server shows only this once. */
   onCreated: (secret: string) => void;
 }) {
-  const { t } = useTranslation("settings");
+  const { t, i18n } = useTranslation("settings");
   const save = useSave<Record<string, unknown>, Webhook>("webhook-endpoints");
   const [url, setUrl] = useState(hook?.url ?? "");
   const [event, setEvent] = useState<WebhookEvent>(hook?.event ?? "NEW_WORK_ORDER");
@@ -65,7 +58,7 @@ export function WebhookDialog({
             woFields: event === "WORK_ORDER_CHANGE" ? woFields : [],
             partFields: event === "PART_CHANGE" ? partFields : [],
             approved: event === "WORK_REQUEST_STATUS_CHANGE" && approved !== "any" ? approved === "yes" : null,
-            serialize: event.includes("_CHANGE") || (canSerialize && serialize),
+            serialize: canSerialize && serialize,
           },
         });
         if (!hook) onCreated(saved.secret);
@@ -76,19 +69,19 @@ export function WebhookDialog({
         label={t("webhooks.event")}
         allowDeselect={false}
         searchable
-        data={EVENTS.map((value) => ({ value, label: t(`webhooks.events.${value}`) }))}
+        data={WebhookEvent.map((value) => ({ value, label: t(`webhooks.events.${value}`) })).sort((a, b) => a.label.localeCompare(b.label, i18n.language))}
         value={event}
         onChange={(v) => setEvent(v as WebhookEvent)}
       />
       {event === "ASSET_STATUS_CHANGE" &&
-        filter(t("webhooks.assetStatuses"), ASSET_STATUSES, "assetStatuses", assetStatuses, setAssetStatuses)}
+        filter(t("webhooks.assetStatuses"), AssetStatus, "common:assetStatuses", assetStatuses, setAssetStatuses)}
       {event === "WORK_ORDER_STATUS_CHANGE" &&
-        filter(t("webhooks.statuses"), WORK_ORDER_STATUSES, "statuses", statuses, setStatuses)}
+        filter(t("webhooks.statuses"), StatusStatus, "common:statuses", statuses, setStatuses)}
       {event === "NEW_CATEGORY_ON_WORK_ORDER" && (
         <EntityMultiSelect kind="workOrderCategory" label={t("webhooks.categories")} value={categories} onChange={setCategories} />
       )}
-      {event === "WORK_ORDER_CHANGE" && filter(t("webhooks.fields"), WO_FIELDS, "webhooks.woFields", woFields, setWoFields)}
-      {event === "PART_CHANGE" && filter(t("webhooks.fields"), PART_FIELDS, "webhooks.partFields", partFields, setPartFields)}
+      {event === "WORK_ORDER_CHANGE" && filter(t("webhooks.fields"), WOField, "webhooks.woFields", woFields, setWoFields)}
+      {event === "PART_CHANGE" && filter(t("webhooks.fields"), PartField, "webhooks.partFields", partFields, setPartFields)}
       {event === "WORK_REQUEST_STATUS_CHANGE" && (
         <Select
           label={t("webhooks.approval")}

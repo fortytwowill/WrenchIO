@@ -3,13 +3,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../../app/auth";
-import { useSearch, type FilterField } from "../../api/hooks";
-import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
+import { textFilter, type FilterField } from "../../api/hooks";
+import { DataList, SearchBox, useListParams, useListSearch, type Column } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
-import { formatDate } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import type Request from "../../models/owns/request";
+import { formatDate, formatDay } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
+import type { Request } from "./types";
 import RequestForm from "./RequestForm";
 import { StatusBadge } from "./StatusBadge";
 
@@ -26,34 +26,17 @@ export default function RequestsPage() {
   // The server names the rejected state CANCELLED.
   const serverStatus = status === "REJECTED" ? "CANCELLED" : status;
   const filterFields: FilterField[] = [
-    ...(params.q
-      ? [
-          {
-            field: "title",
-            operation: "cn",
-            value: params.q,
-            alternatives: [
-              { field: "description", operation: "cn", value: params.q },
-              { field: "customId", operation: "cn", value: params.q },
-            ],
-          },
-        ]
-      : []),
-    ...(status ? [{ field: "status", operation: "in", value: "", values: [serverStatus] }] : []),
+    ...textFilter(params.q, ["title", "description", "customId"]),
+    ...(status ? [{ field: "status", operation: "in", values: [serverStatus] }] : []),
   ];
-
-  const query = useSearch<Request>(
-    "requests",
-    { filterFields, pageNum: params.page, pageSize: 20, sortField: params.sort, direction: params.dir },
-    canView(PermissionEntity.REQUESTS),
-  );
+  const query = useListSearch<Request>("requests", params, filterFields, { enabled: canView(PermissionEntity.REQUESTS) });
 
   const columns: Column<Request>[] = [
     { key: "title", label: t("fields.title"), render: (r) => r.title, sort: "title" },
     { key: "status", label: t("fields.status"), render: (r) => <StatusBadge request={r} /> },
-    { key: "priority", label: t("fields.priority"), render: (r) => t(`priority.${r.priority}`), sort: "priority" },
+    { key: "priority", label: t("fields.priority"), render: (r) => t(`common:priorities.${r.priority}`), sort: "priority" },
     { key: "asset", label: t("fields.asset"), render: (r) => r.asset?.name ?? "—" },
-    { key: "dueDate", label: t("fields.dueDate"), render: (r) => formatDate(r.dueDate), sort: "dueDate" },
+    { key: "dueDate", label: t("fields.dueDate"), render: (r) => formatDay(r.dueDate), sort: "dueDate" },
     { key: "createdAt", label: t("fields.createdAt"), render: (r) => formatDate(r.createdAt), sort: "createdAt" },
   ];
 

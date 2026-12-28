@@ -5,16 +5,17 @@ import { QRCodeSVG } from "qrcode.react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/auth";
-import { useRemove, useSave, useSearch } from "../../api/hooks";
+import { useRemove, useSave, textFilter } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { EntitySelect } from "../../components/EntitySelect";
 import { FormModal } from "../../components/FormModal";
-import { DataList, SearchBox, useListParams, type Column } from "../../components/DataList";
+import { DataList, SearchBox, useListParams, useListSearch, type Column } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
 import { formatDate } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import type { PortalFieldType, RequestPortal } from "../../models/owns/requestPortal";
+import { PermissionEntity } from "../../app/permissions";
+import type { PortalFieldType } from "../../../server/lib/enums";
+import type { RequestPortal } from "./types";
 import { downloadQr, printQr } from "./qr";
 
 const FIELD_ORDER: PortalFieldType[] = ["DESCRIPTION", "CONTACT", "IMAGE", "FILES", "LOCATION", "ASSET"];
@@ -51,17 +52,7 @@ export default function PortalsPage() {
   const remove = useRemove("request-portals");
   const allowed = canView(PermissionEntity.SETTINGS);
 
-  const query = useSearch<RequestPortal>(
-    "request-portals",
-    {
-      filterFields: params.q ? [{ field: "title", operation: "cn", value: params.q }] : [],
-      pageNum: params.page,
-      pageSize: 20,
-      sortField: params.sort,
-      direction: params.dir,
-    },
-    allowed,
-  );
+  const query = useListSearch<RequestPortal>("request-portals", params, textFilter(params.q, ["title"]), { enabled: allowed });
 
   if (!allowed) return <Forbidden />;
 

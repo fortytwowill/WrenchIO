@@ -1,6 +1,6 @@
 import { ShoppingCart } from "lucide-react";
 import type { ModuleDef } from "../../app/modules";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import PurchaseOrderNew from "./PurchaseOrderNew";
 import PurchaseOrderPage from "./PurchaseOrderPage";
 import PurchaseOrdersPage from "./PurchaseOrdersPage";

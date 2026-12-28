@@ -1,48 +1,25 @@
-/** The automation rules the server accepts, and which value each condition and action takes. */
-export const TRIGGERS = [
-  "WORK_ORDER_CREATED",
-  "WORK_ORDER_CLOSED",
-  "WORK_ORDER_ARCHIVED",
-  "REQUEST_CREATED",
-  "REQUEST_APPROVED",
-  "REQUEST_REJECTED",
-  "PURCHASE_ORDER_CREATED",
-  "PURCHASE_ORDER_UPDATED",
-  "TASK_UPDATED",
-  "PART_UPDATED",
-] as const;
-export type Trigger = (typeof TRIGGERS)[number];
-export type Family = "workOrder" | "request" | "purchaseOrder" | "task" | "part";
+// The editor's view of automation rules. What the server runs is listed in server/lib/workflow-catalogue.ts.
+import { ApprovalStatus, AssetStatus, Priority, StatusStatus, type WFMainCondition } from "../../../server/lib/enums";
+import {
+  WORKFLOW_ACTIONS,
+  WORKFLOW_CONDITIONS,
+  WORKFLOW_TRIGGERS,
+  type WorkflowFamily,
+} from "../../../server/lib/workflow-catalogue";
+import { dayEnd, dayStart, toDateInput } from "../../lib/dates";
 
-export const family = (trigger: Trigger): Family =>
-  trigger.startsWith("WORK_ORDER")
-    ? "workOrder"
-    : trigger.startsWith("REQUEST")
-      ? "request"
-      : trigger.startsWith("PURCHASE_ORDER")
-        ? "purchaseOrder"
-        : trigger === "TASK_UPDATED"
-          ? "task"
-          : "part";
+export const TRIGGERS: readonly WFMainCondition[] = Object.values(WORKFLOW_TRIGGERS).flat();
 
-const COMMON = ["PRIORITY_IS", "ASSET_IS", "LOCATION_IS", "USER_IS", "TEAM_IS", "CATEGORY_IS", "CREATED_AT_BETWEEN", "DUE_DATE_BETWEEN", "DUE_DATE_AFTER"];
-const ASSIGN = ["ASSIGN_PRIORITY", "ASSIGN_ASSET", "ASSIGN_LOCATION", "ASSIGN_USER", "ASSIGN_TEAM", "ASSIGN_CATEGORY", "ADD_CHECKLIST"];
+/** "part" rules come only from the old app: they load and can be changed, but never run. */
+export type Family = WorkflowFamily | "part";
 
-export const CONDITIONS: Record<Family, string[]> = {
-  workOrder: [...COMMON, "STATUS_IS", "TITLE_CONTAINS"],
-  request: [...COMMON, "TITLE_CONTAINS"],
-  purchaseOrder: ["VENDOR_IS", "CATEGORY_IS", "STATUS_IS", "DUE_DATE_BETWEEN", "DUE_DATE_AFTER"],
-  task: ["NAME_IS", "NAME_CONTAINS", "VALUE_IS", "VALUE_CONTAINS", "NUMBER_VALUE_SUPERIOR", "NUMBER_VALUE_INFERIOR"],
-  part: ["PART_IS", "QUANTITY_INFERIOR"],
-};
+export const family = (trigger: WFMainCondition): Family =>
+  (Object.keys(WORKFLOW_TRIGGERS) as WorkflowFamily[]).find((f) =>
+    (WORKFLOW_TRIGGERS[f] as readonly WFMainCondition[]).includes(trigger),
+  ) ?? "part";
 
-export const ACTIONS: Record<Family, string[]> = {
-  workOrder: [...ASSIGN, "SEND_REMINDER_EMAIL"],
-  request: [...ASSIGN, "APPROVE", "SEND_REMINDER_EMAIL"],
-  purchaseOrder: ["ASSIGN_VENDOR", "ASSIGN_CATEGORY", "APPROVE", "REJECT", "SEND_REMINDER_EMAIL"],
-  task: ["CREATE_REQUEST", "CREATE_WORK_ORDER", "SET_ASSET_STATUS"],
-  part: ["CREATE_PURCHASE_ORDER"],
-};
+export const CONDITIONS: Record<Family, readonly string[]> = { ...WORKFLOW_CONDITIONS, part: [] };
+export const ACTIONS: Record<Family, readonly string[]> = { ...WORKFLOW_ACTIONS, part: [] };
 
 export type Value = string | number | null;
 /** A condition or action being edited. `second` is the end of a range. */
@@ -51,17 +28,15 @@ export type Draft = { key: number; type: string; value: Value; second: Value };
 export type Kind =
   | { kind: "none" }
   | { kind: "text" | "number" | "date" | "dateRange" | "hourRange"; field: string }
-  | { kind: "entity"; field: string; entity: "asset" | "location" | "user" | "team" | "vendor" | "part" | "workOrderCategory" | "purchaseOrderCategory" | "checklist" }
+  | { kind: "entity"; field: string; entity: "asset" | "location" | "user" | "team" | "vendor" | "workOrderCategory" | "purchaseOrderCategory" }
   | { kind: "enum"; field: string; values: readonly string[]; labels: string };
-
-const PRIORITIES = ["NONE", "LOW", "MEDIUM", "HIGH"];
 
 export function kindOf(type: string, group: Family): Kind {
   const category = group === "purchaseOrder" ? "purchaseOrderCategory" : "workOrderCategory";
   switch (type) {
     case "PRIORITY_IS":
     case "ASSIGN_PRIORITY":
-      return { kind: "enum", field: "priority", values: PRIORITIES, labels: "priorities" };
+      return { kind: "enum", field: "priority", values: Priority, labels: "common:priorities" };
     case "ASSET_IS":
     case "ASSIGN_ASSET":
       return { kind: "entity", field: "asset", entity: "asset" };
@@ -77,30 +52,28 @@ export function kindOf(type: string, group: Family): Kind {
     case "VENDOR_IS":
     case "ASSIGN_VENDOR":
       return { kind: "entity", field: "vendor", entity: "vendor" };
-    case "PART_IS":
-      return { kind: "entity", field: "part", entity: "part" };
     case "CATEGORY_IS":
     case "ASSIGN_CATEGORY":
       return { kind: "entity", field: category, entity: category };
-    case "ADD_CHECKLIST":
-      return { kind: "entity", field: "checklist", entity: "checklist" };
     case "STATUS_IS":
       return group === "purchaseOrder"
-        ? { kind: "enum", field: "purchaseOrderStatus", values: ["PENDING", "APPROVED", "REJECTED"], labels: "approval" }
-        : { kind: "enum", field: "workOrderStatus", values: ["OPEN", "IN_PROGRESS", "ON_HOLD", "COMPLETE"], labels: "statuses" };
+        ? { kind: "enum", field: "purchaseOrderStatus", values: ApprovalStatus, labels: "approval" }
+        : { kind: "enum", field: "workOrderStatus", values: StatusStatus, labels: "common:statuses" };
+    case "APPROVE":
+      // The asset's status once the request is approved.
+      return group === "request"
+        ? { kind: "enum", field: "assetStatus", values: AssetStatus, labels: "common:assetStatuses" }
+        : { kind: "none" };
     case "SET_ASSET_STATUS":
-      return { kind: "enum", field: "assetStatus", values: ["OPERATIONAL", "DOWN"], labels: "assetStatuses" };
+      return { kind: "enum", field: "assetStatus", values: AssetStatus, labels: "common:assetStatuses" };
     case "NAME_IS":
     case "NAME_CONTAINS":
       return { kind: "text", field: "label" };
     case "VALUE_IS":
     case "VALUE_CONTAINS":
-    case "TITLE_CONTAINS":
       return { kind: "text", field: "value" };
     case "NUMBER_VALUE_SUPERIOR":
     case "NUMBER_VALUE_INFERIOR":
-    case "QUANTITY_INFERIOR":
-    case "CREATE_PURCHASE_ORDER":
       return { kind: "number", field: "numberValue" };
     case "DUE_DATE_AFTER":
       return { kind: "date", field: "endDate" };
@@ -119,9 +92,9 @@ export function toBody(draft: Draft, group: Family, suffix: "Condition" | "Actio
   const body: Record<string, unknown> = { [`${group}${suffix}`]: draft.type };
   if (kind.kind === "entity") body[kind.field] = { id: draft.value };
   else if (kind.kind === "dateRange") {
-    body.startDate = new Date(`${draft.value}T00:00:00`).toISOString();
-    body.endDate = new Date(`${draft.second}T23:59:59`).toISOString();
-  } else if (kind.kind === "date") body[kind.field] = new Date(`${draft.value}T00:00:00`).toISOString();
+    body.startDate = dayStart(String(draft.value));
+    body.endDate = dayEnd(String(draft.second));
+  } else if (kind.kind === "date") body[kind.field] = dayStart(String(draft.value));
   else if (kind.kind === "hourRange") {
     body.createdTimeStart = draft.value;
     body.createdTimeEnd = draft.second;
@@ -129,12 +102,12 @@ export function toBody(draft: Draft, group: Family, suffix: "Condition" | "Actio
   return body;
 }
 
-/** A local calendar day, as a date input takes it. */
-const day = (iso: unknown) => (typeof iso === "string" || typeof iso === "number" ? new Date(iso).toLocaleDateString("sv") : null);
+/** The viewer's calendar day of a stored instant. */
+const day = (iso: unknown) => (typeof iso === "string" ? toDateInput(iso) : null);
 
 /** Reads a saved condition or action back into the editor. */
 export function fromSaved(saved: Record<string, unknown>, group: Family, suffix: "Condition" | "Action", key: number): Draft {
-  const type = String(saved[`${group}${suffix}`] ?? (suffix === "Condition" ? CONDITIONS : ACTIONS)[group][0]);
+  const type = String(saved[`${group}${suffix}`] ?? (suffix === "Condition" ? CONDITIONS : ACTIONS)[group][0] ?? "");
   const kind = kindOf(type, group);
   const read = (field: string) => (saved[field] ?? null) as Value;
   if (kind.kind === "none") return { key, type, value: null, second: null };
@@ -142,6 +115,8 @@ export function fromSaved(saved: Record<string, unknown>, group: Family, suffix:
   if (kind.kind === "date") return { key, type, value: day(saved[kind.field]), second: null };
   if (kind.kind === "dateRange") return { key, type, value: day(saved.startDate), second: day(saved.endDate) };
   if (kind.kind === "hourRange") return { key, type, value: read("createdTimeStart"), second: read("createdTimeEnd") };
+  // A rule saved before this could be chosen sets the asset down.
+  if (type === "APPROVE") return { key, type, value: read(kind.field) ?? "DOWN", second: null };
   return { key, type, value: read(kind.field), second: null };
 }
 

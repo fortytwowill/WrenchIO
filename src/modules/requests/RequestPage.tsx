@@ -12,12 +12,12 @@ import { FormModal } from "../../components/FormModal";
 import { FileList } from "../../components/Files";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
-import { formatDate, personName } from "../../lib/format";
-import type { AssetStatus } from "../../models/owns/asset";
-import { PermissionEntity } from "../../models/owns/role";
-import type Request from "../../models/owns/request";
+import { formatDate, formatDay, personName } from "../../lib/format";
+import type { AssetStatus } from "../../../server/lib/enums";
+import { useAssetStatusOptions } from "../../components/status";
+import { PermissionEntity } from "../../app/permissions";
+import type { Request } from "./types";
 import RequestForm from "./RequestForm";
-import { ASSET_STATUSES, type RequestRecord } from "./lib";
 import { StatusBadge } from "./StatusBadge";
 
 export default function RequestPage() {
@@ -26,12 +26,13 @@ export default function RequestPage() {
   const { t } = useTranslation("requests");
   const { canView, canEdit, canEditOther, canDelete, canCreate, user } = useAuth();
   const navigate = useNavigate();
-  const query = useGet<RequestRecord>(`requests/${requestId}`, Number.isFinite(requestId));
+  const query = useGet<Request>(`requests/${requestId}`, Number.isFinite(requestId));
   const remove = useRemove("requests");
   const approve = useWrite(
     (assetStatus: AssetStatus | null) => api.patch<{ id: number }>(`requests/${requestId}/approve`, { assetStatus }),
     "requests",
     "work-orders",
+    "assets",
   );
   const reject = useWrite(
     (reason: string) => api.patch<Request>(`requests/${requestId}/cancel?reason=${encodeURIComponent(reason)}`),
@@ -104,8 +105,8 @@ export default function RequestPage() {
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <Field label={t("fields.id")}>{r.customId}</Field>
           <Field label={t("fields.createdAt")}>{formatDate(r.createdAt)}</Field>
-          <Field label={t("fields.priority")}>{t(`priority.${r.priority}`)}</Field>
-          <Field label={t("fields.dueDate")}>{formatDate(r.dueDate)}</Field>
+          <Field label={t("fields.priority")}>{t(`common:priorities.${r.priority}`)}</Field>
+          <Field label={t("fields.dueDate")}>{formatDay(r.dueDate)}</Field>
           <Field label={t("fields.contact")}>{r.contact}</Field>
           <Field label={t("fields.primaryUser")}>{r.primaryUser ? personName(r.primaryUser) : null}</Field>
           <Field label={t("fields.asset")}>
@@ -175,6 +176,7 @@ function ApproveDialog({
 }) {
   const { t } = useTranslation("requests");
   const [status, setStatus] = useState<AssetStatus>("INSPECTION_SCHEDULED");
+  const statusOptions = useAssetStatusOptions();
   return (
     <FormModal
       opened
@@ -187,7 +189,7 @@ function ApproveDialog({
         <Select
           label={t("dialogs.assetStatus")}
           allowDeselect={false}
-          data={ASSET_STATUSES.map((s) => ({ value: s, label: t(`assetStatus.${s}`) }))}
+          data={statusOptions}
           value={status}
           onChange={(v) => setStatus((v ?? status) as AssetStatus)}
         />

@@ -6,7 +6,8 @@ import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs } from "../../components/CustomFields";
 import { FormModal } from "../../components/FormModal";
 import { vendorBody, type VendorBody, type VendorDraft } from "./body";
-import { num, type VendorRow } from "./types";
+import { num } from "../../lib/refs";
+import type { VendorRow } from "./types";
 
 const draftOf = (v: VendorRow | undefined): VendorDraft => ({
   name: v?.name ?? "",
@@ -42,7 +43,7 @@ export default function VendorForm({
       onClose={onClose}
       title={vendor ? t("editVendorTitle") : t("addVendorTitle")}
       onSubmit={async () => {
-        const saved = await save.mutateAsync({ id: vendor?.id, values: vendorBody(d, vendor?.id) });
+        const saved = await save.mutateAsync({ id: vendor?.id, values: vendorBody(d) });
         onSaved?.(saved);
       }}
     >

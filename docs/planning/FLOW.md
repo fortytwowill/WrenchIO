@@ -115,7 +115,8 @@ What completing can require (`server/services/work-order-status.ts`):
   it, choosing an asset status if it names an asset they may edit, and lands on the new work order. Rejecting needs a reason.
 - **Request portal.** The visitor fills in the fields the portal shows and sends. They see a thank-you message
   and no link to the request. If the contact is an e-mail address, status changes are mailed to it.
-- **Preventive maintenance.** A job runs every minute and creates each due work order once. A reminder goes
+- **Preventive maintenance.** A job runs every minute and creates each due work order once, from the start of the
+  first day in the company's time zone. A reminder goes
   out the number of days before that the company set (one by default).
 - **Meter trigger.** A reading past the threshold creates a work order.
 - **Purchase order.** A new one starts as pending. Approving adds the quantities to stock; it cannot be
@@ -123,7 +124,8 @@ What completing can require (`server/services/work-order-status.ts`):
   workflow that approves or rejects follows the same rules, and leaves an order without parts pending.
 - **Edit a part.** The quantity is saved only when it was changed in the form. If the stock moved since the
   form was opened, a changed quantity is refused and the form says to open it again.
-- **Import.** Choose a CSV file, match columns, review, import; row errors are listed.
+- **Import.** Choose a CSV file, match columns, review, import; row errors are listed. Negative part numbers and
+  weekly schedules without a day are refused.
 - **Invitation.** Choose a role and addresses. The links are mailed, or shown to copy when mail is off.
 - **Switch company.** A super account switches from My account, Sessions. Saved offline data is cleared first.
 - **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, opens a page

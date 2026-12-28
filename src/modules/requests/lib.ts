@@ -1,15 +1,8 @@
-import type { CustomFieldValueInput, CustomFieldValueShow } from "../../components/CustomFields";
-import { ref, refs } from "../../components/EntitySelect";
+import type { CustomFieldValueInput } from "../../components/CustomFields";
+import { ref, refs } from "../../lib/refs";
 import type { UploadedFile } from "../../components/Files";
-import type Request from "../../models/owns/request";
-import type { Priority } from "../../models/owns/workOrder";
-import { assetStatuses } from "../../models/owns/asset";
-
-export const PRIORITIES: Priority[] = ["NONE", "LOW", "MEDIUM", "HIGH"];
-export const ASSET_STATUSES = assetStatuses.map((s) => s.status);
-
-// The server stores dates at UTC midnight, so the UTC calendar day is the stored day.
-export const dateInput = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "");
+import type { Priority } from "../../../server/lib/enums";
+import type { Request } from "./types";
 
 export type RequestFormValues = {
   title: string;
@@ -26,8 +19,6 @@ export type RequestFormValues = {
   customFields: CustomFieldValueInput[];
 };
 
-export type RequestRecord = Request & { customFieldValues?: CustomFieldValueShow[] };
-
 export const toRequestBody = (v: RequestFormValues) => ({
   title: v.title.trim(),
   description: v.description,
@@ -41,19 +32,6 @@ export const toRequestBody = (v: RequestFormValues) => ({
   files: refs(v.files.map((f) => f.id)),
   image: ref(v.image.at(-1)?.id),
   customFields: v.customFields,
-});
-
-/**
- * PATCH replaces every field it receives, and mapstruct writes nulls for
- * omitted ones. Fields the form does not show are sent back unchanged.
- */
-export const carryRequestFields = (r: Request) => ({
-  estimatedDuration: r.estimatedDuration,
-  estimatedStartDate: r.estimatedStartDate,
-  requiredSignature: r.requiredSignature,
-  customers: refs((r.customers ?? []).map((c) => c.id)),
-  assignedTo: refs((r.assignedTo ?? []).map((u) => u.id)),
-  audioDescription: r.audioDescription ? { id: r.audioDescription.id } : null,
 });
 
 export const statusKey = (r: Request) => (r.cancelled ? "REJECTED" : r.workOrder ? "APPROVED" : "PENDING");

@@ -1,5 +1,4 @@
 import { ActionIcon, Badge, Button, Card, Checkbox, Group, Select, Stack, TagsInput, Text, TextInput } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,15 +7,16 @@ import { useGet, useRemove, useSave, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { FormModal } from "../../components/FormModal";
 import { Empty, Failed, Loading } from "../../components/States";
+import { CustomFieldEntityType, CustomFieldType } from "../../../server/lib/enums";
+import { notifyError } from "../../lib/notify";
 
-const ENTITIES = ["WORK_ORDER", "ASSET", "LOCATION", "PART", "METER", "VENDOR", "CUSTOMER"] as const;
+// Purchase requests have no form in this app.
+const ENTITIES = CustomFieldEntityType.filter((e) => e !== "PURCHASE_REQUEST");
 type Entity = (typeof ENTITIES)[number];
-const TYPES = ["SHORT_TEXT", "LONG_TEXT", "NUMBER", "SINGLE_CHOICE", "DATE", "DATE_TIME", "LINK"] as const;
-type FieldType = (typeof TYPES)[number];
 type CustomField = {
   id: number;
   label: string;
-  fieldType: FieldType;
+  fieldType: CustomFieldType;
   entityType: string;
   required: boolean;
   copyOnRepeat: boolean;
@@ -39,9 +39,7 @@ export default function CustomFieldsTab() {
   const move = (index: number, by: number) => {
     const ids = rows.map((r) => r.id);
     [ids[index], ids[index + by]] = [ids[index + by]!, ids[index]!];
-    reorder.mutate(ids, {
-      onError: (error) => notifications.show({ color: "red", message: error.message || t("common:state.error") }),
-    });
+    reorder.mutate(ids, { onError: notifyError });
   };
 
   return (
@@ -113,7 +111,7 @@ function FieldDialog({ entity, field, onClose }: { entity: Entity; field: Custom
   const { t } = useTranslation("settings");
   const save = useSave<Record<string, unknown>>("custom-fields");
   const [label, setLabel] = useState(field?.label ?? "");
-  const [fieldType, setFieldType] = useState<FieldType>(field?.fieldType ?? "SHORT_TEXT");
+  const [fieldType, setFieldType] = useState<CustomFieldType>(field?.fieldType ?? "SHORT_TEXT");
   const [required, setRequired] = useState(field?.required ?? false);
   const [copyOnRepeat, setCopyOnRepeat] = useState(field?.copyOnRepeat ?? false);
   const [options, setOptions] = useState<string[]>(field?.options ?? []);
@@ -143,9 +141,9 @@ function FieldDialog({ entity, field, onClose }: { entity: Entity; field: Custom
       <Select
         label={t("customFields.type")}
         allowDeselect={false}
-        data={TYPES.map((value) => ({ value, label: t(`customFields.types.${value}`) }))}
+        data={CustomFieldType.map((value) => ({ value, label: t(`customFields.types.${value}`) }))}
         value={fieldType}
-        onChange={(v) => setFieldType(v as FieldType)}
+        onChange={(v) => setFieldType(v as CustomFieldType)}
       />
       {fieldType === "SINGLE_CHOICE" && (
         <TagsInput label={t("customFields.options")} description={t("optionsHelp")} value={options} onChange={setOptions} />

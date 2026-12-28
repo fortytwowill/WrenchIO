@@ -13,17 +13,15 @@ import {
   blankForm,
   formBody,
   formFrom,
-  PRIORITIES,
   toIso,
   type Prefill,
-  type Priority,
   type WOBody,
   type WOForm,
   type WorkOrder,
 } from "./api";
-import { useFieldConfig } from "./config";
-import { draftFrom, taskBodies } from "./TaskEditor";
-import type { TaskBase } from "../../models/owns/tasks";
+import { Priority } from "../../../server/lib/enums";
+import { useFieldConfig } from "../../components/field-config";
+import { draftFrom, taskBodies, type TaskBase } from "../../components/TaskEditor";
 
 /**
  * Create (no record), edit, or duplicate (`template`, which also copies the checklist).
@@ -48,9 +46,9 @@ export function WorkOrderForm({
     if (record) return formFrom(record);
     if (!template) return blankForm(prefill);
     const copy = formFrom(template);
-    return { ...copy, image: copied(copy.image ? [copy.image] : [])[0] ?? null, files: copied(copy.files), archived: false };
+    return { ...copy, image: copied(copy.image ? [copy.image] : [])[0] ?? null, files: copied(copy.files) };
   });
-  const save = useSave<WOBody, WorkOrder>("work-orders");
+  const save = useSave<WOBody & { tasks?: ReturnType<typeof taskBodies> }, WorkOrder>("work-orders");
   const set = <K extends keyof WOForm>(key: K, value: WOForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const title = record ? t("actions.edit") : template ? t("actions.duplicate") : t("actions.new");
 
@@ -68,13 +66,12 @@ export function WorkOrderForm({
       ["files", t("fields.files"), form.files],
     ]);
     if (missing.length) throw new Error(t("form.missing", { fields: missing.join(", ") }));
-    // Read the checklist first, so a failure cannot leave a copy without it.
-    const tasks = template ? await api.get<{ taskBase: TaskBase }[]>(`tasks/work-order/${template.id}`) : [];
-    const saved = await save.mutateAsync({ id: record?.id, values: formBody(form) });
-    if (!template) return;
-    if (tasks.length)
-      await api.patch(`tasks/work-order/${saved.id}`, taskBodies(tasks.map((x) => draftFrom(x.taskBase))));
-    navigate(`/work-orders/${saved.id}`);
+    if (!template) return save.mutateAsync({ id: record?.id, values: formBody(form) });
+    const tasks = await api.get<{ taskBase: TaskBase }[]>(`tasks/work-order/${template.id}`);
+    const copy = await save.mutateAsync({
+      values: { ...formBody(form), tasks: taskBodies(tasks.map((x) => draftFrom(x.taskBase))) },
+    });
+    navigate(`/work-orders/${copy.id}`);
   };
 
   return (
@@ -90,7 +87,7 @@ export function WorkOrderForm({
           <Select
             label={t("fields.priority")}
             allowDeselect={false}
-            data={PRIORITIES.map((p) => ({ value: p, label: t(`priorities.${p}`) }))}
+            data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
             value={form.priority}
             onChange={(v) => v && set("priority", v as Priority)}
           />

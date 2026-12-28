@@ -1,30 +1,16 @@
 import { Grid, TextInput } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
-import { useGet, useWrite } from "../../api/hooks";
+import { useWrite } from "../../api/hooks";
 import { FilePicker, type UploadedFile } from "../../components/Files";
 import { Failed, Loading } from "../../components/States";
-import { SaveForm } from "./SaveForm";
-
-type Company = {
-  id: number;
-  name: string;
-  address?: string | null;
-  phone?: string | null;
-  website?: string | null;
-  email?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zipCode?: string | null;
-  logo?: UploadedFile | null;
-};
-type CompanyValues = Omit<Company, "id" | "logo">;
+import { SaveForm } from "../../components/SaveForm";
+import { useCompany, type Company } from "../../api/company";
+import { ref } from "../../lib/refs";
 
 export default function CompanyTab() {
-  const { user } = useAuth();
-  const company = useGet<Company>(`companies/${user?.companyId}`, !!user);
+  const company = useCompany();
   if (company.isError) return <Failed error={company.error} onRetry={() => void company.refetch()} />;
   if (!company.data) return <Loading />;
   return <CompanyForm key={company.data.id} company={company.data} />;
@@ -35,7 +21,7 @@ const blankToNull = (s: string) => s.trim() || null;
 function CompanyForm({ company }: { company: Company }) {
   const { t } = useTranslation("settings");
   const save = useWrite((body: Record<string, unknown>) => api.patch(`companies/${company.id}`, body), "companies");
-  const [form, setForm] = useState<CompanyValues>({
+  const [form, setForm] = useState({
     name: company.name,
     address: company.address ?? "",
     phone: company.phone ?? "",
@@ -46,11 +32,11 @@ function CompanyForm({ company }: { company: Company }) {
     zipCode: company.zipCode ?? "",
   });
   const [logo, setLogo] = useState<UploadedFile[]>(company.logo ? [company.logo] : []);
-  const field = (key: keyof CompanyValues, required = false) => (
+  const field = (key: keyof typeof form, required = false) => (
     <TextInput
       label={t(`company.${key}`)}
       required={required}
-      value={form[key] ?? ""}
+      value={form[key]}
       onChange={(e) => setForm({ ...form, [key]: e.currentTarget.value })}
     />
   );
@@ -58,17 +44,16 @@ function CompanyForm({ company }: { company: Company }) {
   return (
     <SaveForm
       onSave={() =>
-        // The API sets omitted fields to null, so every field is sent.
         save.mutateAsync({
           name: form.name.trim(),
-          address: blankToNull(form.address ?? ""),
-          phone: blankToNull(form.phone ?? ""),
-          website: blankToNull(form.website ?? ""),
-          email: blankToNull(form.email ?? ""),
-          city: blankToNull(form.city ?? ""),
-          state: blankToNull(form.state ?? ""),
-          zipCode: blankToNull(form.zipCode ?? ""),
-          logo: logo[0] ? { id: logo[0].id } : null,
+          address: blankToNull(form.address),
+          phone: blankToNull(form.phone),
+          website: blankToNull(form.website),
+          email: blankToNull(form.email),
+          city: blankToNull(form.city),
+          state: blankToNull(form.state),
+          zipCode: blankToNull(form.zipCode),
+          logo: ref(logo[0]?.id),
         })
       }
     >

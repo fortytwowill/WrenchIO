@@ -4,13 +4,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { useAuth } from "../../app/auth";
-import { useSearch } from "../../api/hooks";
-import { type Column, DataList, SearchBox, useListParams } from "../../components/DataList";
+import { textFilter } from "../../api/hooks";
+import { type Column, DataList, SearchBox, useListParams, useListSearch } from "../../components/DataList";
 import { PageHeader } from "../../components/PageHeader";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import CustomerForm from "./CustomerForm";
 import DirectorySwitch from "./DirectorySwitch";
-import { textFilter, type CustomerRow } from "./types";
+import type { CustomerRow } from "./types";
 
 export default function CustomersPage() {
   const { t } = useTranslation("vendors");
@@ -19,13 +19,7 @@ export default function CustomersPage() {
   const params = useListParams({ sort: "name", dir: "ASC" });
   const [adding, setAdding] = useState(false);
 
-  const query = useSearch<CustomerRow>("customers", {
-    filterFields: textFilter(params.q, ["name", "email", "phone", "customerType", "billingName"]),
-    pageNum: params.page,
-    pageSize: 20,
-    sortField: params.sort,
-    direction: params.dir,
-  });
+  const query = useListSearch<CustomerRow>("customers", params, textFilter(params.q, ["name", "email", "phone", "customerType", "billingName"]));
 
   const columns: Column<CustomerRow>[] = [
     { key: "name", label: t("name"), sort: "name", render: (c) => c.name },
