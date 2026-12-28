@@ -38,6 +38,7 @@ import {
   type WorkOrderRow,
 } from "./work-order-access.ts";
 import { recordWorkOrderRevision, updateWorkOrder } from "./work-order-audit.ts";
+import { closureProblem, mayRecordHistory } from "./work-order-status.ts";
 import { workOrderFileRows, workOrderShow } from "./work-order-dto.ts";
 import { type WorkOrderPatch, type WorkOrderPost } from "./work-order-input.ts";
 import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
@@ -76,6 +77,7 @@ export interface CreateWorkOrderInput {
 /** Saves a work order. What it sets off (notices, mail, webhook, workflow rules) is added to `effects`, to run after the commit. */
 export async function createWorkOrder(tx: Tx, input: CreateWorkOrderInput, effects: AfterCommit[]): Promise<number> {
   const author = input.createdBy === undefined ? (actorOrNull()?.id ?? null) : input.createdBy;
+  const done = input.status === "COMPLETE";
   const [row] = await tx
     .insert(workOrder)
     .values({
@@ -88,6 +90,8 @@ export async function createWorkOrder(tx: Tx, input: CreateWorkOrderInput, effec
       feedback: cleanText(input.feedback ?? null),
       priority: ordinal(Priority, input.priority ?? "NONE"),
       status: ordinal(StatusStatus, input.status ?? "OPEN"),
+      completedById: done ? author : null,
+      completedOn: done ? new Date() : null,
       estimatedDuration: input.estimatedDuration ?? 0,
       dueDate: input.dueDate ?? null,
       estimatedStartDate: input.estimatedStartDate ?? null,
@@ -188,6 +192,10 @@ export async function createWorkOrderByUser(input: WorkOrderPost): Promise<numbe
       effects,
     );
     if (tasks?.length) await replaceTasks(tx, { workOrderId: created }, tasks, me.companyId);
+    if (input.status === "COMPLETE" && !mayRecordHistory()) {
+      const problem = await closureProblem(await lockWorkOrder(created, tx), tx);
+      if (problem) throw badRequest(problem);
+    }
     return created;
   });
   await afterCommit(effects);
