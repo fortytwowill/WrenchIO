@@ -5,7 +5,7 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
-import { FORMULA_CELL } from "../lib/csv.ts";
+import { toCsv } from "../lib/csv.ts";
 import { ImportEntity, type PermissionEntity } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
 import { assertCan } from "../lib/permissions.ts";
@@ -94,13 +94,10 @@ router.get("/import/download-template", requireClient, async (req, res) => {
   const fields = await customFieldDefinitions(importEntity);
   if (fields.length) {
     const [headers = [], ...rows] = Papa.parse<string[]>(csv, { skipEmptyLines: true }).data;
-    csv = Papa.unparse(
-      [
-        [...headers, ...fields.map((f) => `Custom field #${f.id}: ${f.label}`)],
-        ...rows.map((row) => [...headers.map((_, i) => row[i] ?? ""), ...fields.map(() => "")]),
-      ],
-      { escapeFormulae: FORMULA_CELL },
-    );
+    csv = toCsv([
+      [...headers, ...fields.map((f) => `Custom field #${f.id}: ${f.label}`)],
+      ...rows.map((row) => [...headers.map((_, i) => row[i] ?? ""), ...fields.map(() => "")]),
+    ]);
   }
   res
     .type("text/csv; charset=utf-8")
