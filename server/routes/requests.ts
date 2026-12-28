@@ -23,7 +23,7 @@ import { cleanText } from "../services/sanitize.ts";
 import { workOrderShow } from "../services/work-order-dto.ts";
 import { expandLocations } from "../services/work-order-search.ts";
 import { asCompanies } from "../db/scope.ts";
-import { zShort, zRef, zRequiredRef, complete } from "../lib/inputs.ts";
+import { zShort, zRef, zRequiredRef, zDate, complete } from "../lib/inputs.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -110,8 +110,8 @@ router.patch("/requests/:id/approve", requireClient, async (req, res) => {
   assertDecides();
   // Approval makes a work order.
   assertCan("create", "WORK_ORDERS");
-  const { assetStatus } = body(req, z.object({ assetStatus: z.enum(AssetStatus).nullish() }));
-  res.json(await workOrderShow(await approveRequest(intParam(req), assetStatus ?? null, false)));
+  const { assetStatus, updatedAt } = body(req, z.object({ assetStatus: z.enum(AssetStatus).nullish(), updatedAt: zDate }));
+  res.json(await workOrderShow(await approveRequest(intParam(req), assetStatus ?? null, { seen: updatedAt })));
 });
 
 router.patch("/requests/:id/cancel", requireClient, async (req, res) => {

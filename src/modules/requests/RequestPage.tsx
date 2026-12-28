@@ -29,7 +29,7 @@ export default function RequestPage() {
   const query = useGet<Request>(`requests/${requestId}`, Number.isFinite(requestId));
   const remove = useRemove("requests");
   const approve = useWrite(
-    (assetStatus: AssetStatus | null) => api.patch<{ id: number }>(`requests/${requestId}/approve`, { assetStatus }),
+    (input: { assetStatus: AssetStatus | null; updatedAt: string }) => api.patch<{ id: number }>(`requests/${requestId}/approve`, input),
     "requests",
     "work-orders",
     "assets",
@@ -39,7 +39,8 @@ export default function RequestPage() {
     "requests",
   );
   const [editing, setEditing] = useState(false);
-  const [approving, setApproving] = useState(false);
+  /** The version of the request the open dialog approves. The server refuses it once the request changed. */
+  const [approving, setApproving] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
 
   if (query.isPending) return <Loading />;
@@ -64,7 +65,7 @@ export default function RequestPage() {
                 {t("actions.edit")}
               </Button>
             )}
-            {canApprove && <Button onClick={() => setApproving(true)}>{t("actions.approve")}</Button>}
+            {canApprove && <Button onClick={() => setApproving(r.updatedAt)}>{t("actions.approve")}</Button>}
             {pending && decides && (
               <Button variant="default" color="red" onClick={() => setRejecting(true)}>
                 {t("actions.reject")}
@@ -145,9 +146,12 @@ export default function RequestPage() {
       {approving && (
         <ApproveDialog
           setsStatus={!!r.asset && canEditOther(PermissionEntity.ASSETS)}
-          onClose={() => setApproving(false)}
+          onClose={() => setApproving(null)}
           onApprove={async (assetStatus) => {
-            const workOrder = await approve.mutateAsync(assetStatus);
+            const workOrder = await approve.mutateAsync({ assetStatus, updatedAt: approving }).catch((error: unknown) => {
+              void query.refetch();
+              throw error;
+            });
             navigate(`/work-orders/${workOrder.id}`);
           }}
         />

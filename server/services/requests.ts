@@ -6,7 +6,7 @@ import { type Actor, actor, loadActor, runAs } from "../lib/context.ts";
 import { fileMini, byIds, auditFields } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
 import { AssetStatus, Priority } from "../lib/enums.ts";
-import { HttpError, notFound } from "../lib/errors.ts";
+import { conflict, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import type { FilterField, SearchFields } from "../lib/search.ts";
@@ -175,7 +175,7 @@ export async function createRequest(
     params: { requestLink: appLinks.request(row.id), requestTitle: row.title, requester: requesterName },
     locale,
   });
-  await runRequestWorkflows(company.id, row.id, (assetStatus) => asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, true)));
+  await runRequestWorkflows(company.id, row.id, (assetStatus) => asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, { fromWorkflow: true })));
   return row;
 }
 
@@ -204,9 +204,14 @@ async function lockRequest(tx: Tx, id: number): Promise<RequestRow> {
 
 /**
  * Turns a request into a work order as the current actor. A workflow approval (`fromWorkflow`) does
- * not run the approval rules again and is a no-op when the request is already approved.
+ * not run the approval rules again and is a no-op when the request is already approved. `seen`: the
+ * `updatedAt` of the request the person decided on; one that changed since is not approved.
  */
-export async function approveRequest(id: number, assetStatus: AssetStatus | null, fromWorkflow: boolean): Promise<number> {
+export async function approveRequest(
+  id: number,
+  assetStatus: AssetStatus | null,
+  { fromWorkflow = false, seen = null }: { fromWorkflow?: boolean; seen?: Date | null },
+): Promise<number> {
   const who = actor();
   const effects: AfterCommit[] = [];
   const outcome = await db.transaction(async (tx) => {
@@ -216,6 +221,7 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
       throw new HttpError(406, "planning.requestAlreadyApproved");
     }
     if (row.cancelled) throw new HttpError(406, "planning.requestCancelled");
+    if (seen && seen.getTime() !== row.updatedAt.getTime()) throw conflict("planning.requestChanged");
     if (!fromWorkflow) {
       await applyRequestWorkflows("REQUEST_APPROVED", row.companyId, id, tx);
       row = await lockRequest(tx, id);

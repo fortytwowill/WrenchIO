@@ -467,6 +467,9 @@ order is decided as it stands.
 | PATCH | `/api/requests/{id}/cancel` | signed in (client) | reason |  |
 | DELETE | `/api/requests/{id}` | signed in (client) |  |  |
 
+`approve` also takes the `updatedAt` of the request you decided on: if it has changed since, the answer is 409
+and nothing is approved. Without it, the request is approved as it stands.
+
 ## Roles
 
 | Method | Path | Access | Query | Body |

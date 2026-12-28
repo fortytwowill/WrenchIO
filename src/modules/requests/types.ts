@@ -13,6 +13,7 @@ export type Request = {
   /** A calendar day. */
   dueDate: string | null;
   createdAt: string;
+  updatedAt: string;
   createdBy: number | null;
   asset: Mini | null;
   location: Mini | null;
