@@ -142,7 +142,8 @@ Buttons show a spinner while working unless noted. "Notice" is a toast; error no
 | Sign in | Fields filled; server checks password and limits | Button spinner | Session starts | Alert in the form; a separate message for too many attempts | Page first asked for, or home |
 | Sign up | Fields filled, password length; server checks the rest | Button spinner | Signed in, or told to check e-mail (also when the address already has an account) | Alert in the form | Home |
 | Ask for a reset link | E-mail format | Button spinner | Message that a link was sent, whether or not the account exists | Alert | Same |
-| Save a dialog | Required fields; server checks the rest | Button spinner | Green "Saved" notice, dialog closes, lists refresh | Alert in the dialog, which stays open | Same |
+| Save a form that stays on screen | Required fields; server checks the rest | Button spinner | "Saved" on the button for 2 s | Alert near the form | Same |
+| Save a dialog | Required fields; server checks the rest | Button spinner | Dialog closes, lists refresh | Alert in the dialog, which stays open | Same |
 | Delete | Asks to confirm; server refuses a part, part category, meter, asset or work order [with history](BACKEND-SCHEMA.md#when-things-are-deleted) | Button spinner | Record removed | Red notice with the reason | The list; the same page after an error |
 | Start, hold, resume or reopen | Edit rights | No spinner | Status changes | Red notice with the reason | Same |
 | Complete | Rules above | Button spinner | Dialog closes, completed details show | Alert in the dialog | Same |
