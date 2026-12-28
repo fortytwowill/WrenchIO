@@ -408,19 +408,29 @@ export async function sendReport(
   await assertPickable(customer, customerIds, onOrder);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
-  const pdf = await pdfmake.createPdf(await reportDefinition(wo, config, true)).getBuffer();
-  await sendMail({
-    to: [...new Set([...(emails as string[]), me.email])],
-    subjectKey: "email.workOrderReportSubject",
-    template: "work-order-report-email",
-    params: {
-      userName: `${me.firstName} ${me.lastName}`,
-      customMessage: cleanText(message ?? ""),
-      workOrderTitle: wo.title,
-    },
-    locale: me.locale,
-    attachments: [
-      { filename: `${t(me.locale, "workOrders.report_fileName")}.pdf`, content: pdf, contentType: "application/pdf" },
-    ],
-  });
+  const mail = async (to: string[], forCustomers: boolean) =>
+    sendMail({
+      to,
+      subjectKey: "email.workOrderReportSubject",
+      template: "work-order-report-email",
+      params: {
+        userName: `${me.firstName} ${me.lastName}`,
+        customMessage: cleanText(message ?? ""),
+        workOrderTitle: wo.title,
+      },
+      locale: me.locale,
+      attachments: [
+        {
+          filename: `${t(me.locale, "workOrders.report_fileName")}.pdf`,
+          content: await pdfmake.createPdf(await reportDefinition(wo, config, forCustomers)).getBuffer(),
+          contentType: "application/pdf",
+        },
+      ],
+    });
+  // Customers see every cost; a sender who may not gets a copy of their own.
+  const labors = config.cost ? await laborsOfWorkOrder(wo.id) : [];
+  const seesAll = labors.every(await rateVisibility(labors));
+  const others = [...new Set(emails as string[])].filter((email) => email.toLowerCase() !== me.email.toLowerCase());
+  await mail(seesAll ? [...others, me.email] : others, true);
+  if (!seesAll) await mail([me.email], false);
 }
