@@ -113,7 +113,9 @@ export const auth = betterAuth({
       mailReset(who, url).catch(logFailure);
       return Promise.resolve();
     },
-    onPasswordReset: async ({ user: who }) => {
+    onPasswordReset: async ({ user: who }, request) => {
+      // Strangers' guesses may have used up the account's sign-in attempts; its owner has just shown who they are.
+      if (request) await resetLogin(accountKey(who.email), clientAddress(request));
       await invalidateSessions(who.id);
       // The reset link was mailed, so its user owns the address.
       await claimAccount(who.id, { deleteKeys: true });
