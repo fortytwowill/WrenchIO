@@ -61,4 +61,27 @@ describe.skipIf(!TEST_DATABASE_URL)("custom field limits", () => {
     expect(statuses.filter((s) => s === 400)).toHaveLength(10);
     expect((await make("METER")).status).toBe(200);
   });
+
+  test("an import checks a choice against a long list saved before the limit without holding the server up", async () => {
+    const { client, user } = await server.signUp("choice-import");
+    const made = await client.post<Row>("/custom-fields", { label: "Pick", fieldType: "SINGLE_CHOICE", entityType: "LOCATION", options: ["first"] });
+    expect(made.status).toBe(200);
+    // Dynamic: server modules read the environment that startServer() sets.
+    const { systemDb: db, companyCustomFieldOptions } = await import("../../server/db/index.ts");
+    const { loadActor, runAs } = await import("../../server/lib/context.ts");
+    const { customFieldDefinitions, ImportFailure, Row: ImportRow, validateCustomFields } = await import("../../server/services/import-rows.ts");
+    const fieldId = made.body.id as number;
+    for (let at = 0; at < 30_000; at += 5_000)
+      await db.insert(companyCustomFieldOptions).values(Array.from({ length: 5_000 }, (_, i) => ({ fieldId, optionValue: `option ${at + i}` })));
+    const me = (await asSystem(() => loadActor(user.id)))!;
+    await runAs(me, async () => {
+      const fields = await customFieldDefinitions("LOCATION");
+      const rows = (value: (i: number) => string) => Array.from({ length: 10_000 }, (_, i) => new ImportRow({}, i + 2, [{ id: fieldId, value: value(i) }]));
+      const started = performance.now();
+      const values = validateCustomFields(rows((i) => ` option ${20_000 + i} `), fields, new Set());
+      expect(() => validateCustomFields(rows((i) => `other ${i}`), fields, new Set())).toThrow(ImportFailure);
+      expect(performance.now() - started).toBeLessThan(500);
+      expect([...values.values()].at(-1)!.get(fieldId)).toBe("option 29999");
+    });
+  });
 });

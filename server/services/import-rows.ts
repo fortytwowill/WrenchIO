@@ -2,12 +2,13 @@
 import { and, eq } from "drizzle-orm";
 import Papa from "papaparse";
 import { z } from "zod";
-import { companyCustomFieldOptions, customField, db } from "../db/index.ts";
+import { customField, db } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
 import { unescapeCell } from "../lib/csv.ts";
 import type { CustomFieldType, ImportEntity } from "../lib/enums.ts";
 import { badRequest, HttpError } from "../lib/errors.ts";
+import { optionsByField } from "./custom-fields.ts";
 import { IMPORT_COLUMNS, matchHeader, normalizeHeader, type ImportColumn } from "./import-columns.ts";
 
 const MAX_ROWS = 10_000;
@@ -47,7 +48,7 @@ export interface RawRow {
   customFields: { id: number; value: string | null }[];
 }
 
-export type CustomFieldDef = { id: number; label: string; fieldType: string; required: boolean; fieldOrder: number; options: string[] };
+export type CustomFieldDef = { id: number; label: string; fieldType: string; required: boolean; fieldOrder: number; options: ReadonlySet<string> };
 
 export async function customFieldDefinitions(entity: ImportEntity): Promise<CustomFieldDef[]> {
   const type = entity === "PREVENTIVE_MAINTENANCE" ? "WORK_ORDER" : entity;
@@ -57,14 +58,14 @@ export async function customFieldDefinitions(entity: ImportEntity): Promise<Cust
     .where(and(eq(customField.companySettingsId, actor().companySettings.id), eq(customField.entityType, type)))
     .orderBy(customField.fieldOrder, customField.id);
   if (!rows.length) return [];
-  const options = await db.select().from(companyCustomFieldOptions);
+  const options = await optionsByField(rows.map((f) => f.id));
   return rows.map((f) => ({
     id: f.id,
     label: f.label,
     fieldType: f.fieldType,
     required: f.required,
     fieldOrder: f.fieldOrder,
-    options: options.flatMap((o) => (o.fieldId === f.id && o.optionValue != null ? [o.optionValue] : [])),
+    options: new Set(options.get(f.id)),
   }));
 }
 
@@ -240,7 +241,7 @@ function normalizeValue(field: CustomFieldDef, raw: string): string | null {
     case "NUMBER":
       return /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value)) ? value : null;
     case "SINGLE_CHOICE":
-      return field.options.includes(raw) ? raw : field.options.includes(value) ? value : null;
+      return field.options.has(raw) ? raw : field.options.has(value) ? value : null;
     case "DATE": {
       const date = new Date(`${value}T00:00:00Z`);
       return /^\d{4}-\d\d-\d\d$/.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : null;
