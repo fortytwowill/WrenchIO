@@ -67,11 +67,25 @@ export async function deleteObject(key: string): Promise<void> {
   await internal.delete(key);
 }
 
+/** Deletes every object whose key starts with `prefix` and that was stored before then. */
+export async function deleteObjectsBefore(prefix: string, before: Date): Promise<void> {
+  let continuationToken: string | undefined;
+  do {
+    const page = await internal.list({ prefix, continuationToken });
+    const old = (page.contents ?? []).filter((o) => o.lastModified && new Date(o.lastModified) < before);
+    await Promise.all(old.map((o) => deleteObject(o.key)));
+    continuationToken = page.isTruncated ? page.nextContinuationToken : undefined;
+  } while (continuationToken);
+}
+
+/** How long a link works. */
+export const LINK_SECONDS = 3 * 60 * 60;
+
 /**
  * Time-limited link. What storage answers with is part of the signature: a type that cannot run, or a
  * download, whatever type the object was stored under.
  */
-export function signedUrl(key: string, seconds = 3 * 60 * 60): string {
+export function signedUrl(key: string, seconds = LINK_SECONDS): string {
   const type = INLINE.get(/\.(\w+)$/.exec(key)?.[1]?.toLowerCase() ?? "");
   const url = presigner.presign(key, { expiresIn: seconds, method: "GET", ...(type ? { type } : { contentDisposition: "attachment" }) });
   if (config.S3_PUBLIC_ENDPOINT) return url;

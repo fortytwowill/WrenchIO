@@ -975,6 +975,8 @@ that may be deleted:
 - Files sent through a request portal that no record points at, 24 hours after upload, are deleted every hour
   with their stored objects (`server/jobs/portal-upload-cleanup.job.ts`). This includes files left behind by a
   deleted request. A request can attach an upload only within 23 hours.
+- CSV exports and report PDFs are deleted four hours after they were made, when their links no longer work
+  (`server/jobs/generated-file-cleanup.job.ts`).
 - There is no other automatic deletion or retention period.
 
 ## Open questions
