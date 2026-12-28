@@ -62,4 +62,24 @@ describe("scripts that write a copy of the data", () => {
     expect(good.exitCode, good.stderr.toString()).toBe(0);
     expect(readFileSync(restored, "utf8")).toBe("data\ndata\n");
   });
+
+  test("restores no plain copy while a passphrase is set, except the one an upgrade just made", () => {
+    const run = (script: string, args: string[], env: Record<string, string> = {}) =>
+      Bun.spawnSync([join(dir, "scripts", script), ...args], { env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, OLD_DB_USER: "atlas", ...env } });
+    writeFileSync(join(dir, "passphrase"), "correct horse\n");
+    const key = { BACKUP_PASSPHRASE_FILE: join(dir, "passphrase") };
+    const planted = join(dir, "planted");
+    mkdirSync(planted);
+    writeFileSync(join(planted, "database.dump"), "data\n");
+    const restored = join(dir, "restored");
+
+    const refused = run("restore.sh", [planted], { RESTORED: restored, ...key });
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.stderr.toString()).toContain("not encrypted");
+    expect(existsSync(restored)).toBe(false);
+    expect(run("restore.sh", [planted], { RESTORED: restored }).exitCode).toBe(0);
+
+    const upgrade = run("upgrade-from-atlas.sh", ["old-db", "old-files"], key);
+    expect(upgrade.exitCode, upgrade.stderr.toString()).toBe(0);
+  });
 });

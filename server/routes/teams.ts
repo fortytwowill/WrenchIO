@@ -76,8 +76,14 @@ router.patch("/teams/:id", requireClient, async (req, res) => {
   const found = await findOwned(team, intParam(req));
   assertCanEdit("PEOPLE_AND_TEAMS", found.createdBy);
   const input = patchBody(req, teamBody);
-  await assertRefs(ownUser, "users", input.users ?? []);
   const before = (await linked(teamUsers, [found.id])).get(found.id) ?? [];
+  // Members get at the team's work, so having created the team is not enough to choose them.
+  if (input.users && !can("create", "PEOPLE_AND_TEAMS") && !can("editOther", "PEOPLE_AND_TEAMS")) {
+    const [wanted, kept] = [new Set(input.users), new Set(before)];
+    if (wanted.size !== kept.size || before.some((id) => !wanted.has(id))) throw forbidden();
+    input.users = undefined;
+  }
+  await assertRefs(ownUser, "users", input.users ?? []);
   const updated = await db.transaction(async (tx) => {
     const [row] = await tx
       .update(team)

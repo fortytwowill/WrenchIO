@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, ownUser, role, shiftConfiguration, shiftConfigurationDays, shiftConfigurationExceptions, workOrder, workOrderAssignedTo } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
+import { groupBy } from "../lib/dto.ts";
 import { enumName, StatusStatus } from "../lib/enums.ts";
 import { forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam } from "../lib/http.ts";
@@ -63,10 +64,13 @@ async function capacities(shiftIds: (number | null)[]) {
         db.select().from(shiftConfigurationExceptions).where(inArray(shiftConfigurationExceptions.shiftConfigurationId, ids)),
       ])
     : [[], [], []];
+  const enabled = new Set(configs.filter((c) => c.enabled).map((c) => c.id));
+  // Reversed: of two for one date the first stays.
+  const exceptionOn = new Map(exceptions.toReversed().map((e) => [`${e.shiftConfigurationId} ${new Date(e.exceptionDate).toISOString().slice(0, 10)}`, e]));
   const weekdays = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
   return (shiftId: number | null, date: string): number => {
-    if (!configs.some((c) => c.id === shiftId && c.enabled)) return 0;
-    const exception = exceptions.find((e) => e.shiftConfigurationId === shiftId && new Date(e.exceptionDate).toISOString().slice(0, 10) === date);
+    if (shiftId === null || !enabled.has(shiftId)) return 0;
+    const exception = exceptionOn.get(`${shiftId} ${date}`);
     if (exception) return exception.enabled ? exception.availabilityMinutes : 0;
     const weekday = weekdays[new Date(`${date}T00:00:00Z`).getUTCDay()];
     return days.find((d) => d.shiftConfigurationId === shiftId && d.dayOfWeek === weekday && d.enabled)?.availabilityMinutes ?? 0;
@@ -104,7 +108,14 @@ router.get("/workload/overview", requireClient, async (req, res) => {
   const capacity = await capacities(people.map((p) => p.shiftId));
   const from = atHour(query.startDate, 0, zone);
   const to = addDays(atHour(query.endDate, 0, zone), 1, zone);
-  const orders = new Map(await Promise.all(people.map(async (p) => [p.id, await workOrdersOf(p.id, from, to)] as const)));
+  // Each order's day once: an order of a team is in the list of every member.
+  const dates = new Map<number, string>();
+  const dateOf = (w: WorkOrderRow) => {
+    const date = dates.get(w.id) ?? localDate(w.estimatedStartDate!, zone);
+    dates.set(w.id, date);
+    return date;
+  };
+  const orders = new Map(await Promise.all(people.map(async (p) => [p.id, groupBy(await workOrdersOf(p.id, from, to), dateOf)] as const)));
 
   const days = [];
   const weekdays = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -112,7 +123,7 @@ router.get("/workload/overview", requireClient, async (req, res) => {
     const day = new Date(start.getTime() + i * 86_400_000);
     const date = day.toISOString().slice(0, 10);
     const users = people.map((p) => {
-      const mine = orders.get(p.id)!.filter((w) => localDate(w.estimatedStartDate!, zone) === date);
+      const mine = orders.get(p.id)!.get(date) ?? [];
       return {
         userId: p.id,
         fullName: `${p.firstName} ${p.lastName}`,

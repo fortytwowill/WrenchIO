@@ -165,6 +165,7 @@ The operator is whoever runs the installation and holds its `.env`.
 - The request portal loads the reCAPTCHA script from Google (`src/modules/requests/recaptcha.ts`), but the
   content security policy allows scripts from the app's own address only (`server/lib/security-headers.ts`).
   By the code, setting the keys stops the portal from sending. This was not run.
+- Each process sends up to ten webhooks at once, two for one company. A company has at most 100.
 - Webhooks are signed with HMAC SHA-256 in `x-webhook-signature`, retried three times with a growing delay,
   and sent to public addresses only (`server/lib/webhooks.ts`, `server/jobs/webhook-delivery.job.ts`).
 

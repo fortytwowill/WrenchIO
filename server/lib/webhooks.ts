@@ -203,7 +203,7 @@ export async function emitWebhook(
         ...(field ? { [field]: endpoint.serialize ? (extra?.serialize ?? null) : null } : {}),
       });
       const delivery: Delivery = { endpointId: endpoint.id, event, deliveryId: crypto.randomUUID(), body };
-      await enqueue("webhook-delivery", delivery);
+      await enqueue("webhook-delivery", delivery, companyId);
     }
     return true;
   } catch (error) {

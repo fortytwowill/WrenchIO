@@ -30,6 +30,7 @@ import { enumName, Priority, RelationTypeInternal, StatusStatus } from "../lib/e
 import { badRequest } from "../lib/errors.ts";
 import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
 import { withoutMentionIds } from "../lib/mentions.ts";
+import { type EmbedImage, pdfImages } from "../lib/pdf-images.ts";
 import { logFailure } from "../lib/sentry.ts";
 import { assertPickable, assertRefs } from "../lib/tenant.ts";
 import { linked } from "./links.ts";
@@ -69,19 +70,12 @@ export interface ReportConfig {
   signature: boolean;
 }
 
-/** PNG and JPEG are the formats a PDF can embed; anything else is left out. */
-function dataUrl(bytes: ArrayBuffer): string | null {
-  const [a, b] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
-  const type = a === 0x89 && b === 0x50 ? "png" : a === 0xff && b === 0xd8 ? "jpeg" : null;
-  return type ? `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}` : null;
-}
-
-async function images(rows: (typeof file.$inferSelect | undefined)[]): Promise<Content[]> {
+async function images(embed: EmbedImage, rows: (typeof file.$inferSelect | undefined)[]): Promise<Content[]> {
   const out: Content[] = [];
   for (const row of rows) {
     if (!row || !/\.(png|jpe?g)$/i.test(row.name)) continue;
     // A file that has vanished from storage must not block the whole report.
-    const url = await readObject(row.path).then(dataUrl, (error: unknown) => void logFailure(error, `report: file ${row.id} left out`));
+    const url = await readObject(row.path).then(embed, (error: unknown) => void logFailure(error, `report: file ${row.id} left out`));
     if (url) out.push({ image: url, fit: [480, 280], margin: [0, 4, 0, 4] });
   }
   return out;
@@ -91,6 +85,7 @@ async function images(rows: (typeof file.$inferSelect | undefined)[]): Promise<C
 export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, forCustomers = false): Promise<TDocumentDefinitions> {
   const me = actor();
   const { locale, company: owner, preferences } = me;
+  const embed = pdfImages();
   const label = (key: string) => t(locale, `workOrders.${key}`);
   const color = /^#(?:[0-9a-f]{3}){1,2}$/i.test(preferences.color ?? "") ? preferences.color! : "#1f4e79";
   const dayFirst = preferences.dateFormat !== 0;
@@ -151,7 +146,7 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
     columns: [
       {
         stack: [
-          ...(await images([pictures.get(owner.logoId ?? 0)])).map((logo) => ({ ...(logo as object), fit: [120, 60] }) as Content),
+          ...(await images(embed, [pictures.get(owner.logoId ?? 0)])).map((logo) => ({ ...(logo as object), fit: [120, 60] }) as Content),
           { text: owner.name ?? "", bold: true, fontSize: 14 },
           { text: owner.phone ?? "" },
         ],
@@ -183,7 +178,7 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
     label("report_workOrder"),
     { text: wo.title, bold: true },
     ...(config.workOrderInformation && wo.description ? [{ text: wo.description }] : []),
-    ...(await images([pictures.get(wo.imageId ?? 0)])),
+    ...(await images(embed, [pictures.get(wo.imageId ?? 0)])),
   );
 
   if (config.workOrderInformation || config.locationAddress || config.estimatedTime) {
@@ -213,7 +208,7 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
     );
   }
 
-  if (config.tasks) await taskSection(wo.id, section, label);
+  if (config.tasks) await taskSection(wo.id, section, label, embed);
 
   if (config.cost) {
     const [labors, parts, costs] = await Promise.all([
@@ -299,15 +294,16 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
       );
   }
 
-  if (config.comments) await commentSection(wo, section, label, day);
+  if (config.comments) await commentSection(wo, section, label, day, embed);
 
   if (config.files) {
-    const pictured = await images(files);
+    const pictured = await images(embed, files);
     if (pictured.length) section(label("report_files"), ...pictured);
   }
 
   if (config.signature) {
-    const signed = wo.signature && /^data:image\/(png|jpe?g);base64,/.test(wo.signature) ? wo.signature : null;
+    const drawn = /^data:image\/(?:png|jpe?g);base64,/.exec(wo.signature ?? "");
+    const signed = drawn && (await embed(Buffer.from(wo.signature!.slice(drawn[0].length), "base64")));
     section(label("report_signature"), {
       columns: [
         signed ? { image: signed, fit: [200, 90] } : { text: "" },
@@ -329,7 +325,7 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
 type Section = (title: string, ...body: Content[]) => void;
 type Label = (key: string) => string;
 
-async function taskSection(workOrderId: number, section: Section, label: Label): Promise<void> {
+async function taskSection(workOrderId: number, section: Section, label: Label, embed: EmbedImage): Promise<void> {
   const tasks = await db
     .select({ task, label: taskBase.label })
     .from(task)
@@ -346,7 +342,7 @@ async function taskSection(workOrderId: number, section: Section, label: Label):
       { text: title, bold: true },
       { text: translated.includes(value) ? label(`status_${value}`) : value },
       { text: row.notes ?? "", margin: [0, 0, 0, 6] },
-      ...(await images(attached.filter((f) => f.taskId === row.id))),
+      ...(await images(embed, attached.filter((f) => f.taskId === row.id))),
     );
   }
   section(label("report_tasks"), ...body);
@@ -357,6 +353,7 @@ async function commentSection(
   section: Section,
   label: Label,
   day: (date: Date | null) => string,
+  embed: EmbedImage,
 ): Promise<void> {
   const rows = await db.select().from(comment).where(eq(comment.workOrderId, wo.id)).orderBy(asc(comment.createdAt));
   if (!rows.length) return;
@@ -375,7 +372,7 @@ async function commentSection(
       { text: author ? `${author.firstName} ${author.lastName}` : row.userId === null ? label("report_deletedUser") : "", bold: true },
       { text: day(row.updatedAt ?? row.createdAt), color: "#667085" },
       { text: withoutMentionIds(row.content), margin: [0, 0, 0, 6] },
-      ...(await images(attached.filter((a) => a.commentId === row.id).map((a) => a.file))),
+      ...(await images(embed, attached.filter((a) => a.commentId === row.id).map((a) => a.file))),
     );
   }
   section(label("report_comments"), ...body);
@@ -408,19 +405,29 @@ export async function sendReport(
   await assertPickable(customer, customerIds, onOrder);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
-  const pdf = await pdfmake.createPdf(await reportDefinition(wo, config, true)).getBuffer();
-  await sendMail({
-    to: [...new Set([...(emails as string[]), me.email])],
-    subjectKey: "email.workOrderReportSubject",
-    template: "work-order-report-email",
-    params: {
-      userName: `${me.firstName} ${me.lastName}`,
-      customMessage: cleanText(message ?? ""),
-      workOrderTitle: wo.title,
-    },
-    locale: me.locale,
-    attachments: [
-      { filename: `${t(me.locale, "workOrders.report_fileName")}.pdf`, content: pdf, contentType: "application/pdf" },
-    ],
-  });
+  const mail = async (to: string[], forCustomers: boolean) =>
+    sendMail({
+      to,
+      subjectKey: "email.workOrderReportSubject",
+      template: "work-order-report-email",
+      params: {
+        userName: `${me.firstName} ${me.lastName}`,
+        customMessage: cleanText(message ?? ""),
+        workOrderTitle: wo.title,
+      },
+      locale: me.locale,
+      attachments: [
+        {
+          filename: `${t(me.locale, "workOrders.report_fileName")}.pdf`,
+          content: await pdfmake.createPdf(await reportDefinition(wo, config, forCustomers)).getBuffer(),
+          contentType: "application/pdf",
+        },
+      ],
+    });
+  // Customers see every cost; a sender who may not gets a copy of their own.
+  const labors = config.cost ? await laborsOfWorkOrder(wo.id) : [];
+  const seesAll = labors.every(await rateVisibility(labors));
+  const others = [...new Set(emails as string[])].filter((email) => email.toLowerCase() !== me.email.toLowerCase());
+  await mail(seesAll ? [...others, me.email] : others, true);
+  if (!seesAll) await mail([me.email], false);
 }

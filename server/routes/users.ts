@@ -187,6 +187,11 @@ const personBody = z.object({
   role: zRequiredRef,
 });
 
+/** Nobody else takes the owner's access: only they can delete the company, and directory sign-in finds it through them. */
+function assertNotTheOwner(target: typeof ownUser.$inferSelect): void {
+  if (target.ownsCompany && target.id !== actor().id) throw new HttpError(406, "errors.forbidden");
+}
+
 /** The role, once the actor may give it to this person. */
 async function assignableRole(target: typeof ownUser.$inferSelect, roleId: number) {
   const me = actor();
@@ -196,6 +201,7 @@ async function assignableRole(target: typeof ownUser.$inferSelect, roleId: numbe
   if (!can("editOther", "PEOPLE_AND_TEAMS")) throw new HttpError(406, "errors.forbidden");
   await assertRoleWithinReach(target.roleId!);
   await assertRoleWithinReach(next.id);
+  assertNotTheOwner(target);
   return next.id;
 }
 
@@ -269,6 +275,7 @@ router.patch("/users/:id/role", requireClient, async (req, res) => {
 
 /** Takes someone's access away: no sign-in, no sessions, no API keys. */
 async function disable(target: typeof ownUser.$inferSelect, email?: string) {
+  assertNotTheOwner(target);
   await db.transaction(async (tx) => {
     await tx
       .update(ownUser)

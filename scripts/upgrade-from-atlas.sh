@@ -34,7 +34,8 @@ echo "2/4 Copying uploaded files"
 kiri run --rm -v "$old_files":/from:ro alpine:3.23 tar -C /from --exclude=./.minio.sys -cf - . > "$work/files.tar"
 
 echo "3/4 Restoring into PostgreSQL 19"
-scripts/restore.sh "$work"
+# The copy just made is plain, whatever passphrase the backups use.
+BACKUP_PASSPHRASE_FILE= scripts/restore.sh "$work"
 
 echo "4/4 Upgrading the schema"
 kiri compose run --rm --build app bun server/db/migrate.ts
