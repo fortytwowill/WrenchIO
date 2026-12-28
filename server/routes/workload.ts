@@ -1,28 +1,19 @@
 /** `/workload` (Java WorkloadController): resource planning by company-local day. */
-import { and, asc, between, eq, exists, inArray, isNull, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { workingRole } from "../services/audience.ts";
+import { and, asc, between, eq, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
-import {
-  db,
-  ownUser,
-  role,
-  shiftConfiguration,
-  shiftConfigurationDays,
-  shiftConfigurationExceptions,
-  tTeamUserAssociations,
-  workOrder,
-  workOrderAssignedTo,
-} from "../db/index.ts";
+import { db, ownUser, role, shiftConfiguration, shiftConfigurationDays, shiftConfigurationExceptions, workOrder, workOrderAssignedTo } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
-import { enumName, RoleCode, StatusStatus } from "../lib/enums.ts";
+import { enumName, StatusStatus } from "../lib/enums.ts";
 import { forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { addDays, fromWall, toWall } from "../services/recurrence.ts";
-import { canEditWorkOrder } from "../services/work-order-access.ts";
-import { recordWorkOrderRevision } from "../services/work-order-audit.ts";
+import { assignedToUser, canEditWorkOrder } from "../services/work-order-access.ts";
+import { updateWorkOrder } from "../services/work-order-audit.ts";
 
 export const router = Router();
 
@@ -55,12 +46,10 @@ const workloadShow = (row: WorkOrderRow) => ({
 
 /** Work orders a person works on (primary, assignee or team) starting within the range. */
 async function workOrdersOf(userId: number, from: Date, to: Date): Promise<WorkOrderRow[]> {
-  const assigned = db.select({ x: sql`1` }).from(workOrderAssignedTo).where(and(eq(workOrderAssignedTo.workOrderId, workOrder.id), eq(workOrderAssignedTo.assignedToId, userId)));
-  const inTeam = db.select({ x: sql`1` }).from(tTeamUserAssociations).where(and(eq(tTeamUserAssociations.idTeam, workOrder.teamId), eq(tTeamUserAssociations.idUser, userId)));
   return db
     .select()
     .from(workOrder)
-    .where(and(eq(workOrder.companyId, actor().companyId), or(eq(workOrder.primaryUserId, userId), exists(assigned), exists(inTeam)), between(workOrder.estimatedStartDate, from, to)))
+    .where(and(eq(workOrder.companyId, actor().companyId), assignedToUser(userId), between(workOrder.estimatedStartDate, from, to)))
     .orderBy(asc(workOrder.estimatedStartDate), asc(workOrder.id));
 }
 
@@ -108,7 +97,7 @@ router.get("/workload/overview", requireClient, async (req, res) => {
         eq(ownUser.companyId, actor().companyId),
         query.userIds.length
           ? inArray(ownUser.id, query.userIds)
-          : or(isNull(role.code), notInArray(role.code, [RoleCode.indexOf("REQUESTER"), RoleCode.indexOf("VIEW_ONLY")])),
+          : workingRole(),
       ),
     )
     .orderBy(asc(ownUser.id));
@@ -238,14 +227,9 @@ router.patch("/workload/work-orders/:id/schedule", requireClient, async (req, re
     start = new Date(cursor);
   }
 
-  await db.transaction(async (tx) => {
-    const [after] = await tx
-      .update(workOrder)
-      .set({ primaryUserId: person?.id ?? null, estimatedDuration: duration, estimatedStartDate: start, updatedBy: actor().id })
-      .where(eq(workOrder.id, row.id))
-      .returning();
-    await recordWorkOrderRevision(row, after!, tx);
-  });
+  await db.transaction((tx) =>
+    updateWorkOrder(tx, row, { primaryUserId: person?.id ?? null, estimatedDuration: duration, estimatedStartDate: start }),
+  );
   res.json({
     userId: person?.id ?? null,
     userFirstName: person?.firstName ?? null,

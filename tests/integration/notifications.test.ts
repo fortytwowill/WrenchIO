@@ -80,7 +80,7 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     const roles = await ok<Row[]>(boss.client.get("/roles"));
     const role = { id: roles.find((r) => r.code === code)!.id };
     await ok(boss.client.post("/users/invite", { role, emails: [email] }));
-    const link = /href="([^"]*\/account\/register[^"]*)"/.exec(box.to(email)[0]!.html)![1]!.replace(/&#38;/g, "&");
+    const link = /href="([^"]*\/sign-up[^"]*)"/.exec(box.to(email)[0]!.html)![1]!.replace(/&#38;/g, "&");
     const client = server.client();
     const made = await ok(
       client.post("/auth/signup", { email, password: PASSWORD, firstName: `Mate ${language}`, lastName: "Member", phone: "5550101", role, invitationToken: new URL(link).searchParams.get("token"), language }),

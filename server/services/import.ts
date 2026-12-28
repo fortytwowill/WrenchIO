@@ -1,37 +1,15 @@
 /** Java `ImportService`: rows with a known id update that record, all others create one. One transaction. */
-import { eq, inArray } from "drizzle-orm";
-import {
-  asset,
-  assetCategory,
-  db,
-  location,
-  meter,
-  meterCategory,
-  part,
-  partCategory,
-  preventiveMaintenance,
-  tAssetCustomerAssociations,
-  tAssetPartAssociations,
-  tAssetTeamAssociations,
-  tAssetUserAssociations,
-  tAssetVendorAssociations,
-  tLocationCustomerAssociations,
-  tLocationTeamAssociations,
-  tLocationUserAssociations,
-  tLocationVendorAssociations,
-  tMeterUserAssociations,
-  tPartCustomerAssociations,
-  tPartTeamAssociations,
-  tPartUserAssociations,
-  tPartVendorAssociations,
-  workOrder,
-  type Tx,
-} from "../db/index.ts";
+import { partLinks } from "./parts.ts";
+import { meterUsers } from "./meters.ts";
+import { locationLinks } from "./locations.ts";
+import { assetLinks } from "./asset-dto.ts";
+import { and, eq, inArray } from "drizzle-orm";
+import { asset, assetCategory, db, location, meter, meterCategory, part, partCategory, preventiveMaintenance, workOrder, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { AssetStatus, type ImportEntity } from "../lib/enums.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assetByName, category, customersByName, existingById, link, locationByName, mergeCustomFields, partsByName, teamsByName, usersByEmail, vendorsByName } from "./import-lookups.ts";
+import { assetByName, category, customersByName, existingById, linkNamed, locationByName, mergeCustomFields, partsByName, teamsByName, usersByEmail, vendorsByName } from "./import-lookups.ts";
 import { importPreventiveMaintenances, importWorkOrders } from "./import-work-orders.ts";
 import { customFieldDefinitions, forUpdate, ImportFailure, issue, rowFailure, typedRows, validateCustomFields, type CustomFieldDef, type RawRow, type Row } from "./import-rows.ts";
 import { enumFrom, isTrue } from "./import-values.ts";
@@ -96,10 +74,11 @@ async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult
     const current = row.id === null ? undefined : existing.get(row.id);
     const barCode = row.text("barCode");
     if (barCode?.trim()) {
-      const clash = await tx.query.asset.findFirst({
-        where: (a, { and }) => and(eq(a.companyId, companyId), eq(a.barCode, barCode)),
-        columns: { id: true },
-      });
+      const [clash] = await tx
+        .select({ id: asset.id })
+        .from(asset)
+        .where(and(eq(asset.companyId, companyId), eq(asset.barCode, barCode)))
+        .limit(1);
       if (clash && clash.id !== row.id) throw rowFailure(row.number, "barCode", "assetBarcodeExists", { barcode: barCode });
     }
     const parentName = row.text("parentAssetName");
@@ -131,11 +110,13 @@ async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult
     if (current) await tx.update(asset).set({ ...forUpdate(row, values), ...found, ...updatedByActor() }).where(eq(asset.id, id));
     result[current ? "updated" : "created"]++;
     imported.set(values.name, id);
-    if (row.has("assignedToEmails")) await link(tx, tAssetUserAssociations, tAssetUserAssociations.idAsset, id, await usersByEmail(tx, row.list("assignedToEmails")), (idUser) => ({ idAsset: id, idUser }));
-    if (row.has("teamsNames")) await link(tx, tAssetTeamAssociations, tAssetTeamAssociations.idAsset, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idAsset: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tAssetCustomerAssociations, tAssetCustomerAssociations.idAsset, id, await customersByName(tx, row.list("customersNames"), [tAssetCustomerAssociations.idAsset, tAssetCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idAsset: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tAssetVendorAssociations, tAssetVendorAssociations.idAsset, id, await vendorsByName(tx, row.list("vendorsNames"), [tAssetVendorAssociations.idAsset, tAssetVendorAssociations.idVendor, id]), (idVendor) => ({ idAsset: id, idVendor }));
-    if (row.has("partsNames")) await link(tx, tAssetPartAssociations, tAssetPartAssociations.idAsset, id, await partsByName(tx, row.list("partsNames")), (idPart) => ({ idAsset: id, idPart }));
+    await linkNamed(tx, row, id, [
+      ["assignedToEmails", assetLinks.assignedTo, usersByEmail],
+      ["teamsNames", assetLinks.teams, teamsByName],
+      ["customersNames", assetLinks.customers, customersByName],
+      ["vendorsNames", assetLinks.vendors, vendorsByName],
+      ["partsNames", assetLinks.parts, partsByName],
+    ]);
     await mergeCustomFields(tx, "ASSET", "assetId", id, custom.get(row)!, !!current);
   }
   return result;
@@ -156,7 +137,7 @@ async function importLocations({ tx, rows, custom }: Context): Promise<ImportRes
       address: cleanText(row.text("address")),
       longitude: row.num("longitude"),
       latitude: row.num("latitude"),
-      // Java left the parent as it was when the row named none.
+      // A row that names no parent keeps the one it has.
       ...(parentName === null ? {} : { parentLocationId: parentId }),
     };
     const id = current
@@ -165,10 +146,12 @@ async function importLocations({ tx, rows, custom }: Context): Promise<ImportRes
     if (current) await tx.update(location).set({ ...forUpdate(row, values), ...updatedByActor() }).where(eq(location.id, id));
     result[current ? "updated" : "created"]++;
     imported.set(values.name, id);
-    if (row.has("workersEmails")) await link(tx, tLocationUserAssociations, tLocationUserAssociations.idLocation, id, await usersByEmail(tx, row.list("workersEmails")), (idUser) => ({ idLocation: id, idUser }));
-    if (row.has("teamsNames")) await link(tx, tLocationTeamAssociations, tLocationTeamAssociations.idLocation, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idLocation: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tLocationCustomerAssociations, tLocationCustomerAssociations.idLocation, id, await customersByName(tx, row.list("customersNames"), [tLocationCustomerAssociations.idLocation, tLocationCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idLocation: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tLocationVendorAssociations, tLocationVendorAssociations.idLocation, id, await vendorsByName(tx, row.list("vendorsNames"), [tLocationVendorAssociations.idLocation, tLocationVendorAssociations.idVendor, id]), (idVendor) => ({ idLocation: id, idVendor }));
+    await linkNamed(tx, row, id, [
+      ["workersEmails", locationLinks.workers, usersByEmail],
+      ["teamsNames", locationLinks.teams, teamsByName],
+      ["customersNames", locationLinks.customers, customersByName],
+      ["vendorsNames", locationLinks.vendors, vendorsByName],
+    ]);
     await mergeCustomFields(tx, "LOCATION", "locationId", id, custom.get(row)!, !!current);
   }
   return result;
@@ -198,7 +181,7 @@ async function importMeters({ tx, rows, custom }: Context): Promise<ImportResult
       : (await tx.insert(meter).values({ isDemo: false, ...values, ...createdByActor() }).returning({ id: meter.id }))[0]!.id;
     if (current) await tx.update(meter).set({ ...forUpdate(row, values), ...updatedByActor() }).where(eq(meter.id, id));
     result[current ? "updated" : "created"]++;
-    if (row.has("usersEmails")) await link(tx, tMeterUserAssociations, tMeterUserAssociations.idMeter, id, await usersByEmail(tx, row.list("usersEmails")), (idUser) => ({ idMeter: id, idUser }));
+    await linkNamed(tx, row, id, [["usersEmails", meterUsers, usersByEmail]]);
     await mergeCustomFields(tx, "METER", "meterId", id, custom.get(row)!, !!current);
   }
   return result;
@@ -212,10 +195,11 @@ async function importParts({ tx, rows, custom }: Context): Promise<ImportResult>
     const current = row.id === null ? undefined : existing.get(row.id);
     const barcode = row.text("barcode");
     if (barcode?.trim()) {
-      const clash = await tx.query.part.findFirst({
-        where: (p, { and }) => and(eq(p.companyId, companyId), eq(p.barcode, barcode)),
-        columns: { id: true },
-      });
+      const [clash] = await tx
+        .select({ id: part.id })
+        .from(part)
+        .where(and(eq(part.companyId, companyId), eq(part.barcode, barcode)))
+        .limit(1);
       if (clash && clash.id !== row.id) throw rowFailure(row.number, "barcode", "partBarcodeExists", { barcode });
     }
     const categoryId = await category(tx, partCategory, row.text("category"));
@@ -223,7 +207,6 @@ async function importParts({ tx, rows, custom }: Context): Promise<ImportResult>
       companyId,
       name: cleanText(row.text("name")!),
       cost: row.num("cost") ?? 0,
-      // Java read the category cell here, which lost the flag on every import.
       nonStock: isTrue(row.text("nonStock")),
       description: cleanText(row.text("description")),
       quantity: row.num("quantity") ?? 0,
@@ -238,10 +221,12 @@ async function importParts({ tx, rows, custom }: Context): Promise<ImportResult>
       : (await tx.insert(part).values({ isDemo: false, version: 0, ...values, ...createdByActor() }).returning({ id: part.id }))[0]!.id;
     if (current) await tx.update(part).set({ ...forUpdate(row, values), version: current.version + 1, ...updatedByActor() }).where(eq(part.id, id));
     result[current ? "updated" : "created"]++;
-    if (row.has("assignedToEmails")) await link(tx, tPartUserAssociations, tPartUserAssociations.idPart, id, await usersByEmail(tx, row.list("assignedToEmails")), (idUser) => ({ idPart: id, idUser }));
-    if (row.has("teamsNames")) await link(tx, tPartTeamAssociations, tPartTeamAssociations.idPart, id, await teamsByName(tx, row.list("teamsNames")), (idTeam) => ({ idPart: id, idTeam }));
-    if (row.has("customersNames")) await link(tx, tPartCustomerAssociations, tPartCustomerAssociations.idPart, id, await customersByName(tx, row.list("customersNames"), [tPartCustomerAssociations.idPart, tPartCustomerAssociations.idCustomer, id]), (idCustomer) => ({ idPart: id, idCustomer }));
-    if (row.has("vendorsNames")) await link(tx, tPartVendorAssociations, tPartVendorAssociations.idPart, id, await vendorsByName(tx, row.list("vendorsNames"), [tPartVendorAssociations.idPart, tPartVendorAssociations.idVendor, id]), (idVendor) => ({ idPart: id, idVendor }));
+    await linkNamed(tx, row, id, [
+      ["assignedToEmails", partLinks.assignedTo, usersByEmail],
+      ["teamsNames", partLinks.teams, teamsByName],
+      ["customersNames", partLinks.customers, customersByName],
+      ["vendorsNames", partLinks.vendors, vendorsByName],
+    ]);
     await mergeCustomFields(tx, "PART", "partId", id, custom.get(row)!, !!current);
   }
   return result;

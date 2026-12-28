@@ -1,16 +1,6 @@
-import { and, avg, count, desc, eq, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, avg, count, desc, eq, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
 import { Router } from "express";
-import {
-  asset,
-  db,
-  revinfo,
-  tTeamUserAssociations,
-  workOrder,
-  workOrderAssignedTo,
-  workOrderAud,
-  workOrderCategory,
-  company,
-} from "../../db/index.ts";
+import { asset, db, revinfo, workOrder, workOrderAud, workOrderCategory, company } from "../../db/index.ts";
 import { requireClient } from "../../auth/require-actor.ts";
 import { actor } from "../../lib/context.ts";
 import { Priority, StatusStatus } from "../../lib/enums.ts";
@@ -37,7 +27,9 @@ import {
   workOrders,
   type Range,
   type WorkOrderRow,
+  includeLabor,
 } from "../../services/analytics.ts";
+import { assignedToUser } from "../../services/work-order-access.ts";
 
 export const router = Router();
 const base = "/analytics/work-orders";
@@ -56,21 +48,6 @@ const byStatus = (rows: { status: number | null }[]) => ({
 const isCompliant = (w: WorkOrderRow) => w.dueDate == null || (w.completedOn != null && w.completedOn < w.dueDate);
 const incomplete = (rows: WorkOrderRow[]) => rows.filter((w) => w.status !== COMPLETE);
 const completed = (rows: WorkOrderRow[]) => rows.filter((w) => w.status === COMPLETE);
-
-/** Work orders where the person is primary user, assignee or team member. */
-function assignedTo(userId: number) {
-  return or(
-    eq(workOrder.primaryUserId, userId),
-    inArray(
-      workOrder.id,
-      db.select({ id: workOrderAssignedTo.workOrderId }).from(workOrderAssignedTo).where(eq(workOrderAssignedTo.assignedToId, userId)),
-    ),
-    inArray(
-      workOrder.teamId,
-      db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, userId)),
-    ),
-  );
-}
 
 const userCount = (u: { id: number; firstName: string; lastName: string }) => ({
   id: u.id,
@@ -110,7 +87,7 @@ router.get(`${base}/mobile/overview`, requireClient, async (req, res) => {
   const who = actor();
   const all = await workOrders(
     eq(workOrder.companyId, who.companyId),
-    req.query.assignedToMe === "true" ? assignedTo(who.id) : undefined,
+    req.query.assignedToMe === "true" ? assignedToUser(who.id) : undefined,
   );
   const active = all.filter((w) => !w.archived && w.status !== COMPLETE);
   const today = startOfDay(new Date());
@@ -204,7 +181,7 @@ router.post(`${base}/incomplete/age/users`, requireClient, async (req, res) => {
   const now = new Date();
   const result = await Promise.all(
     (await workers(companyId)).map(async (u) => {
-      const rows = incomplete(await workOrders(assignedTo(u.id), inRange(workOrder.createdAt, range)));
+      const rows = incomplete(await workOrders(assignedToUser(u.id), inRange(workOrder.createdAt, range)));
       return {
         ...userCount(u),
         count: rows.length,
@@ -234,7 +211,7 @@ router.post(`${base}/complete/counts/primaryUser`, requireClient, async (req, re
   const result = await Promise.all(
     (await workers(companyId)).map(async (u) => ({
       ...userCount(u),
-      count: completed(await workOrders(assignedTo(u.id), inRange(workOrder.createdAt, range))).length,
+      count: completed(await workOrders(assignedToUser(u.id), inRange(workOrder.createdAt, range))).length,
     })),
   );
   res.json(result);
@@ -318,7 +295,7 @@ router.post(`${base}/complete/costs-time`, requireClient, async (req, res) => {
   const { range, companyId } = rangeAndCompany(req);
   const done = completed(await createdBetween(companyId, range));
   const costs = await workOrderCosts(done);
-  const total = costs.laborCost + costs.partCost + costs.additionalCost;
+  const total = costs.partCost + costs.additionalCost + (includeLabor() ? costs.laborCost : 0);
   res.json({
     total,
     average: done.length ? total / done.length : 0,
