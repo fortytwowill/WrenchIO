@@ -201,7 +201,7 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 
 | Method | Path | Access | Query | Body |
 |---|---|---|---|---|
-| POST | `/api/files/upload` | signed in | files, hidden, type, bypass, taskId? | `multipart` |
+| POST | `/api/files/upload` | signed in | files, hidden, type, bypass, taskId?; `bypass` and its `taskId` in the address only | `multipart` |
 | POST | `/api/files/upload/request-portal/{uuid}` | public | files, type | `multipart` |
 | POST | `/api/files/search` | signed in |  | `SearchCriteria` |
 | GET | `/api/files/{id}` | signed in |  |  |

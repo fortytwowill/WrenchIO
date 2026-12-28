@@ -3,7 +3,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { asSystem } from "../../server/db/scope.ts";
-import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
+import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
 interface Stored {
   id: number;
@@ -90,6 +90,33 @@ describe.skipIf(!TEST_DATABASE_URL)("files", () => {
     expect(big.status).toBe(413);
     expect(await count()).toBe(before);
     expect((await client.post("/files/upload?hidden=false&type=OTHER", form(["exact.bin", new Uint8Array(1024 * 1024)]))).status).toBe(200);
+  });
+
+  test("reads nothing of an upload it refuses", async () => {
+    const { id } = (await client.get<{ id: number; code: string }[]>("/roles")).body.find((r) => r.code === "VIEW_ONLY")!;
+    const role = { id };
+    const invited = await client.post<{ links: { url: string }[] }>("/users/invite", { role, emails: ["viewer@example.test"] });
+    const invitationToken = new URL(invited.body.links[0]!.url).searchParams.get("token");
+    const viewer = server.client();
+    const joined = await viewer.post("/auth/signup", { email: "viewer@example.test", password: PASSWORD, firstName: "View", lastName: "Only", role, invitationToken });
+    expect(joined.status, JSON.stringify(joined.body)).toBe(200);
+    // Too large as well: had the body been read, that would be the answer.
+    const large = () => form(["big.bin", new Uint8Array(1024 * 1024 + 1)]);
+    expect((await viewer.post("/files/upload?hidden=false&type=OTHER", large())).status).toBe(403);
+    expect((await viewer.post("/files/upload?hidden=false&type=OTHER&bypass=true", large())).status).toBe(403);
+    expect((await viewer.post("/files/upload?hidden=false&type=OTHER&bypass=true&taskId=999999", large())).status).toBe(400);
+    // Asking for the bypass in the body is asking too late.
+    const late = form(["a.txt", "a"]);
+    late.set("bypass", "true");
+    expect((await viewer.post("/files/upload?hidden=false&type=OTHER", late)).status).toBe(403);
+
+    // The attempt counts before the body is read, so refused bodies use up the allowance.
+    const { tryConsume } = await import("../../server/lib/rate-limit.ts");
+    const me = (await client.get<{ id: number }>("/auth/me")).body.id;
+    while (await asSystem(() => tryConsume("upload", String(me)))) continue;
+    expect((await client.post("/files/upload?hidden=false&type=OTHER", large())).status).toBe(429);
+    const { systemDb, rateLimitBucket } = await import("../../server/db/index.ts");
+    await systemDb.delete(rateLimitBucket);
   });
 
   test("refuses empty uploads and strangers", async () => {
