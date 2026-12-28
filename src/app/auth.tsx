@@ -68,19 +68,27 @@ const Context = createContext<Auth | null>(null);
 // The cookie is invisible to scripts; this remembers that there is one, so the app opens offline.
 const SIGNED_IN = "wrenchio-signed-in";
 const SIGN_OUT_RETRY_MS = 30_000;
+// Written when the session of this browser ends or becomes another one: its other tabs see the write.
+const CHANGE = "wrenchio-session-change";
+type Change = "ended" | "expired" | "replaced";
+const tellOtherTabs = (change: Change) => localStorage.setItem(CHANGE, `${change} ${Math.random()}`);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const [signedIn, setSignedIn] = useState(() => localStorage.getItem(SIGNED_IN) === "1" && !signOutPending());
-  const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => api.get<Me>("auth/me"), enabled: signedIn });
+  // Always asked when the app opens: the cookie may belong to someone else by now than the stored answer.
+  const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => api.get<Me>("auth/me"), enabled: signedIn, refetchOnMount: "always" });
   const user = signedIn ? me.data : undefined;
 
   const [expired, setExpired] = useState(false);
   // This tab's own view of the session: a 401 that arrives after a sign-out here is a late answer, not an expiry.
   const live = useRef(signedIn);
+  /** Whose data this tab holds. */
+  const shown = useRef<number>(undefined);
 
   const reset = () => {
     live.current = false;
+    shown.current = undefined;
     localStorage.removeItem(SIGNED_IN);
     client.clear();
     // A signed-out phone must not keep the previous user's records.
@@ -89,21 +97,62 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
   // A 401 ends the session without the person asking: their unsent changes wait for their next sign-in.
   // The id comes from the cache: this handler is registered once, so `user` in its closure is stale.
-  const expire = () => {
-    if (!live.current) return;
+  const keep = () => {
     try {
       keepUnsent(client.getQueryData<Me>(["auth", "me"])?.id);
     } catch {
-      // Storage is full: nothing more can be kept, and the wipe below must still happen.
+      // Storage is full: nothing more can be kept, and the wipe that follows must still happen.
     }
+  };
+  const expire = () => {
+    if (!live.current) return;
+    keep();
     setExpired(true);
     reset();
   };
-  useEffect(() => setSignedOutHandler(expire), []);
+  useEffect(
+    () =>
+      setSignedOutHandler(() => {
+        if (!live.current) return;
+        expire();
+        tellOtherTabs("expired");
+      }),
+    [],
+  );
+
+  /** Opens the app anew for whoever the cookie belongs to now. Nothing cached or queued for one account may leak into the other. */
+  const restart = async () => {
+    live.current = false;
+    client.clear();
+    await clearOfflineData();
+    window.location.assign("/");
+  };
+  useEffect(() => {
+    const follow = ({ key, newValue }: StorageEvent) => {
+      if (key !== CHANGE || !newValue) return;
+      const change = newValue.split(" ")[0] as Change;
+      if (change === "expired") return expire();
+      if (change === "ended") return reset();
+      const { pathname } = window.location;
+      // Kept for this tab's own user: anyone else's sign-in deletes them.
+      if (live.current) keep();
+      if (pathname.startsWith("/request-portal/")) {
+        // Someone may be writing a request here, which needs no session: only the former user's data goes.
+        live.current = false;
+        client.clear();
+        setSignedIn(false);
+      } else if (live.current || pathname === "/sign-in") void restart();
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
+  }, []);
 
   const userId = user?.id;
   useEffect(() => {
-    if (userId !== undefined) resendKept(userId);
+    if (userId === undefined) return;
+    if (shown.current !== undefined && shown.current !== userId) return void restart();
+    shown.current = userId;
+    resendKept(userId);
   }, [userId]);
 
   const [signOutUnconfirmed, setSignOutUnconfirmed] = useState(false);
@@ -134,7 +183,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setExpired(false);
     localStorage.setItem(SIGNED_IN, "1");
     client.clear();
+    shown.current = undefined;
     setSignedIn(true);
+    tellOtherTabs("replaced");
   };
 
   const signInWith = async (request: () => Promise<unknown>) => {
@@ -165,17 +216,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signOut: () => {
       void settle(startSignOut());
       reset();
+      tellOtherTabs("ended");
     },
     signOutEverywhere: async () => {
       await api.post("auth/logout-all");
       reset();
+      tellOtherTabs("ended");
     },
     switchAccount: async (userId) => {
       await api.post(`auth/switch-account?id=${userId}`);
-      // Nothing cached or queued for one account may leak into the other.
-      client.clear();
-      await clearOfflineData();
-      window.location.assign("/");
+      tellOtherTabs("replaced");
+      await restart();
     },
     // The server enforces permissions; these only hide what would be refused.
     canView: (e) => !!role?.viewPermissions.includes(e),

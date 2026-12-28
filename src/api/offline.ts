@@ -59,7 +59,8 @@ queryClient.setMutationDefaults(["queued"], {
 export const persistOptions = { persister, maxAge: WEEK, buster: "1" };
 
 const KEPT_KEY = "wrenchio-unsent";
-type Kept = { userId: number; requests: QueuedRequest[] };
+/** `at`: when the change was made, which tells apart two that ask for the same. */
+type Kept = { userId: number; requests: (QueuedRequest & { at: number })[] };
 const readKept = () => JSON.parse(localStorage.getItem(KEPT_KEY) ?? "null") as Kept | null;
 
 /** How many changes wait on this device for their user to sign in again. */
@@ -75,10 +76,12 @@ export function keepUnsent(userId: number | undefined): void {
   const unsent = queryClient
     .getMutationCache()
     .findAll({ mutationKey: ["queued"], status: "pending" })
-    .map((m) => m.state.variables as QueuedRequest);
+    .map((m) => ({ ...(m.state.variables as QueuedRequest), at: m.state.submittedAt }));
   if (userId === undefined || unsent.length === 0) return;
-  const earlier = readKept();
-  const requests = earlier?.userId === userId ? [...earlier.requests, ...unsent] : unsent;
+  const kept = readKept();
+  const earlier = kept?.userId === userId ? kept.requests : [];
+  // Another tab opened with the same stored queue may have kept these already.
+  const requests = [...earlier, ...unsent.filter((u) => !earlier.some((e) => e.at === u.at && e.path === u.path))];
   localStorage.setItem(KEPT_KEY, JSON.stringify({ userId, requests } satisfies Kept));
 }
 
