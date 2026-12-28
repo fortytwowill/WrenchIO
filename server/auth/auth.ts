@@ -3,7 +3,7 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { config, isProduction, ssoProviderId, trustedOrigins, trustedSsoProviders } from "../config.ts";
 import { addressKey } from "../lib/client-ip.ts";
@@ -209,7 +209,11 @@ export const auth = betterAuth({
         },
         after: async (made) => {
           if (made.providerId !== oauthProvider) return;
-          await db.update(ownUser).set({ ssoProvider: made.providerId, ssoProviderId: made.accountId }).where(eq(ownUser.authUserId, made.userId));
+          // The directory sync finds its people by this binding, and must go on disabling those who leave.
+          await db
+            .update(ownUser)
+            .set({ ssoProvider: made.providerId, ssoProviderId: made.accountId })
+            .where(and(eq(ownUser.authUserId, made.userId), sql`${ownUser.ssoProvider} is distinct from 'LDAP'`));
         },
       },
       update: {
