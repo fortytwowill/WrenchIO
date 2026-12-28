@@ -913,7 +913,7 @@ Search lists show exactly the records the View column allows.
 | Change an approved purchase order | Its details: E on purchase orders. Its part lines: nobody |
 | Delete an approved purchase order | D on purchase orders, or its creator with E |
 | Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
-| A workflow that approves or rejects | Also the rights to do so by hand; to set an asset's status with it, E on assets |
+| A workflow that approves or rejects | Also the rights to do so by hand; for approving requests, E on assets too, since the rule sets the asset's status |
 | API keys | V on settings, and only one's own keys |
 | Change or delete a custom role | V on settings, for a role that can do no more than theirs |
 | Create a work order for a preventive maintenance | C on work orders, and may view the preventive maintenance |

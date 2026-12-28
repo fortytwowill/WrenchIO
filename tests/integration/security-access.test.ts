@@ -348,7 +348,8 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
 
     it("take the rights deciding by hand takes, to make and to change", async () => {
       const settings = await custom("rules", { viewPermissions: ["SETTINGS"] });
-      const requests = await custom("rulesrequests", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS"], createPermissions: ["WORK_ORDERS"] });
+      const requests = await custom("rulesrequests", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS", "ASSETS"], createPermissions: ["WORK_ORDERS"] });
+      const noAssets = await custom("rulesnoassets", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS"], createPermissions: ["WORK_ORDERS"] });
       const orders = await custom("rulesorders", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["PURCHASE_ORDERS"] });
       const make = async (client: Client, body: object) => {
         const reply = await client.post<any>("/workflows", body);
@@ -359,7 +360,9 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await make(settings.client, rejectOrders)).toBe(403);
       expect(await make(orders.client, approveRequests)).toBe(403);
       expect(await make(requests.client, rejectOrders)).toBe(403);
-      expect(await make(requests.client, rule("REQUEST_CREATED", { requestAction: "APPROVE", assetStatus: "DOWN" }))).toBe(403);
+      expect(await make(noAssets.client, rule("REQUEST_CREATED", { requestAction: "APPROVE", assetStatus: "DOWN" }))).toBe(403);
+      // Without a status the rule sets the asset down.
+      expect(await make(noAssets.client, approveRequests)).toBe(403);
       expect(await make(requests.client, approveRequests)).toBe(200);
       expect(await make(orders.client, rejectOrders)).toBe(200);
 
