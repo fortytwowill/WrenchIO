@@ -248,6 +248,74 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     });
   });
 
+  describe("API keys of an account someone else had got into", () => {
+    async function withKey(who: string) {
+      const { client, email } = await activated(who);
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      return { client, email, works: async () => (await server.client({ "x-api-key": code }).get("/auth/me")).status === 200 };
+    }
+
+    it("end with a mailed reset, which says so", async () => {
+      const { email, works } = await withKey("keys-reset");
+      // Proven before, so this reset is not the first proof, which deletes keys anyway.
+      const { db, user, eq } = await database();
+      await db.update(user).set({ emailVerified: true }).where(eq(user.email, email));
+      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      expect(box.to(email).at(-1)!.html).toContain("deletes your API keys");
+      expect(await works()).toBe(true);
+      expect((await server.client().post("/auth/reset-password", { token: tokenFor(email), newPassword: `${PASSWORD}-new` })).status).toBe(200);
+      expect(await works()).toBe(false);
+    });
+
+    it("end with signing out everywhere, and with a password change that asks for it", async () => {
+      const left = await withKey("keys-everywhere");
+      expect((await left.client.post("/auth/logout-all")).status).toBe(200);
+      expect(await left.works()).toBe(false);
+
+      const changed = await withKey("keys-changed");
+      expect((await changed.client.post("/auth/updatepwd", { oldPassword: PASSWORD, newPassword: `${PASSWORD}-2` })).status).toBe(200);
+      expect(await changed.works()).toBe(true);
+      expect((await changed.client.post("/auth/updatepwd", { oldPassword: `${PASSWORD}-2`, newPassword: `${PASSWORD}-3`, revokeApiKeys: true })).status).toBe(200);
+      expect(await changed.works()).toBe(false);
+    });
+
+    it("end with a password an administrator sets", async () => {
+      const admin = await activated("keys-admin");
+      const { email, works } = await withKey("keys-set");
+      const { db, ownUser, eq } = await database();
+      const { companyId, roleId } = (await person(admin.email))!;
+      const id = (await person(email))!.id;
+      await db.update(ownUser).set({ companyId, roleId, ownsCompany: false }).where(eq(ownUser.id, id));
+      const { config } = await import("../../server/config.ts");
+      const before = config.INVITATION_VIA_EMAIL;
+      config.INVITATION_VIA_EMAIL = false;
+      try {
+        const set = await admin.client.patch(`/users/${id}`, { newPassword: `${PASSWORD}-set` });
+        expect(set.status, JSON.stringify(set.body)).toBe(200);
+      } finally {
+        config.INVITATION_VIA_EMAIL = before;
+      }
+      expect(await works()).toBe(false);
+    });
+
+    it("end also where they were made in a linked account", async () => {
+      const parent = await activated("ending-parent");
+      const child = await activated("ending-child");
+      const { db, superAccountRelation } = await database();
+      const [superUserId, childUserId] = [(await person(parent.email))!.id, (await person(child.email))!.id];
+      await db.insert(superAccountRelation).values({ superUserId, childUserId });
+      const { client } = await signIn(parent.email);
+      expect((await client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+      const code = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body.code;
+      const own = (await child.client.post<{ code: string }>("/api-keys", { label: "own" })).body.code;
+      const works = async (key: string) => (await server.client({ "x-api-key": key }).get("/auth/me")).status;
+      expect(await works(code)).toBe(200);
+      expect((await parent.client.post("/auth/logout-all")).status).toBe(200);
+      expect(await works(code)).toBe(401);
+      expect(await works(own)).toBe(200);
+    });
+  });
+
   describe("signing up with an address that has an account", () => {
     it("answers as for a new address, changes nothing and tells the owner by mail", async () => {
       const { email } = await activated("taken");

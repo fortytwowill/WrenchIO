@@ -15,7 +15,7 @@ import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys } from "./credentials.ts";
+import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys, revokeKeys } from "./credentials.ts";
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem, verifyPassword } from "./password.ts";
 import { withHashedSessionTokens } from "./session-storage.ts";
 
@@ -101,13 +101,15 @@ export const auth = betterAuth({
         .where(eq(ownUser.authUserId, who.id));
       // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
       if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
-      // Say so in the mail when using the link will delete API keys (see onPasswordReset).
+      // Say so in the mail when using the link will end API keys (see onPasswordReset).
       await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
     },
     onPasswordReset: async ({ user: who }) => {
       await invalidateSessions(who.id);
       // The reset link was mailed, so its user owns the address.
       await claimAccount(who.id, { deleteKeys: true });
+      const [person] = await db.select({ id: ownUser.id, authUserId: ownUser.authUserId }).from(ownUser).where(eq(ownUser.authUserId, who.id));
+      if (person) await revokeKeys(person);
     },
     password: {
       hash: hashPassword,

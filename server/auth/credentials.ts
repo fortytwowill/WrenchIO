@@ -1,6 +1,6 @@
-import { and, eq, inArray, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
 import { trustedSsoProviders } from "../config.ts";
-import { account, apiKey, db, ownUser, session, type Tx, user, verificationToken } from "../db/index.ts";
+import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verificationToken } from "../db/index.ts";
 
 /** A person as far as signing in is concerned. */
 export interface SignInOwner {
@@ -31,16 +31,15 @@ export async function awaitsConfirmation(personId: number): Promise<boolean> {
   return !!link;
 }
 
-/** Whether proving the address through a password reset will delete API keys. */
+/** Whether a password reset will end API keys (see revokeKeys). */
 export async function resetDeletesKeys(authUserId: string): Promise<boolean> {
-  const [key] = await db
-    .select({ verified: user.emailVerified })
+  const [key] = await systemDb
+    .select({ id: apiKey.id })
     .from(apiKey)
-    .innerJoin(ownUser, eq(apiKey.userId, ownUser.id))
-    .innerJoin(user, eq(user.id, ownUser.authUserId))
-    .where(eq(user.id, authUserId))
+    .leftJoin(ownUser, eq(apiKey.userId, ownUser.id))
+    .where(and(isNull(apiKey.revokedAt), or(eq(ownUser.authUserId, authUserId), eq(apiKey.switchedFrom, authUserId))))
     .limit(1);
-  return !!key && !key.verified && !(await providerVouches(authUserId, db));
+  return !!key;
 }
 
 /**
@@ -124,6 +123,19 @@ export async function switchedFrom(credential: { sessionId: string } | { apiKeyI
 export async function endSessions(person: SignInOwner, tx: Tx | typeof db = db): Promise<void> {
   await tx.update(ownUser).set({ sessionInvalidatedAt: new Date() }).where(eq(ownUser.id, person.id));
   if (person.authUserId) await tx.delete(session).where(openedBy(person.authUserId));
+}
+
+/**
+ * Ends the person's API keys, and those they made while switched to a linked account, which is in another
+ * company. For recovering an account: a key made by whoever broke in would go on working. Call it after
+ * their sessions ended, so none can make another.
+ */
+export async function revokeKeys(person: SignInOwner): Promise<void> {
+  const made = eq(apiKey.userId, person.id);
+  await systemDb
+    .update(apiKey)
+    .set({ revokedAt: new Date() })
+    .where(and(isNull(apiKey.revokedAt), person.authUserId ? or(made, eq(apiKey.switchedFrom, person.authUserId)) : made));
 }
 
 /** Stores the hash on the person's credential account and ends their sessions. */

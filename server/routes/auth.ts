@@ -7,7 +7,7 @@ import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
-import { credentialHash, deleteSignIns, endSessions, setPassword, switchedFrom } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endSessions, revokeKeys, setPassword, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -181,7 +181,7 @@ router.get("/auth/me", async (req, res) => {
 });
 
 router.post("/auth/updatepwd", async (req, res) => {
-  const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1) }));
+  const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1), revokeApiKeys: z.boolean().default(false) }));
   assertValidPassword(input.newPassword);
   const person = actor().user;
   await db.transaction(async (tx) => {
@@ -190,6 +190,7 @@ router.post("/auth/updatepwd", async (req, res) => {
     if (!current || !(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
     await setPassword(person, await hashPassword(input.newPassword), tx);
   });
+  if (input.revokeApiKeys) await revokeKeys(person);
   // Every session ended above; this browser gets a new one.
   if (!req.get("x-api-key")) await startSession(req, res, person.authUserId);
   res.json(ok());
@@ -197,6 +198,7 @@ router.post("/auth/updatepwd", async (req, res) => {
 
 router.post("/auth/logout-all", async (_req, res) => {
   await endSessions(actor().user);
+  await revokeKeys(actor().user);
   res.json(ok("Logged out from all devices successfully"));
 });
 
