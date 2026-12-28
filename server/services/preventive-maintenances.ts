@@ -140,7 +140,7 @@ export async function latestWorkOrders(pmIds: number[]): Promise<Map<number, Lat
 
 /**
  * When a completion-based schedule runs: on its start date, then `frequency` periods after the last
- * work order is completed. Null while that work order is open.
+ * work order is completed. Null while that work order is open, or when that is past `LAST_DATE`.
  */
 export function completionDue(row: ScheduleWithDays, latest: LatestWorkOrder | undefined, timeZone: string): Date | null {
   if (!latest) return row.startsOn;

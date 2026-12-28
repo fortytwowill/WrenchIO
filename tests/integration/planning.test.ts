@@ -143,6 +143,15 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     expect((await ok(admin.get(`/requests/${made.id}`))).workOrder).toBeNull();
   });
 
+  test("a completion-based maintenance whose next run no date can hold leaves the lists working", async () => {
+    const plan = { name: "Never", title: "Never", frequency: 2_000_000_000, recurrenceType: "DAILY", recurrenceBasedOn: "COMPLETED_DATE", startsOn: "2040-01-01" };
+    const { id } = await ok(admin.post("/preventive-maintenances", plan));
+    await ok(admin.post("/work-orders", { title: "Done", status: "COMPLETE", parentPreventiveMaintenance: { id } }));
+    const list = await ok(admin.post("/preventive-maintenances/search", { pageSize: 100 }));
+    expect(list.content.find((row: Row) => row.id === id)).toMatchObject({ nextWorkOrderDate: null });
+    await ok(admin.del(`/preventive-maintenances/${id}`));
+  });
+
   test("a request can be cancelled once, with a reason, and deleted", async () => {
     const { id } = await ok(admin.post("/requests", { title: "Paint" }));
     expect((await admin.patch(`/requests/${id}/cancel?reason=`)).status).toBe(406);

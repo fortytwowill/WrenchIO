@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { latestOccurrence, nextOccurrence, occurrences, type Rule } from "./recurrence.ts";
+import { addPeriod, latestOccurrence, nextOccurrence, occurrences, type Rule } from "./recurrence.ts";
 
 const rule = (over: Partial<Rule>): Rule => ({
   startsOn: new Date("2026-01-31T14:00:00Z"),
@@ -61,6 +61,12 @@ describe("recurrence", () => {
       expect(latestOccurrence(plan, new Date("2026-06-01T00:00:00Z"))).not.toBeNull();
       expect(nextOccurrence(plan, new Date("2026-06-01T00:00:00Z"))).toBeNull();
     }
+  });
+
+  test("a completion date plus a period longer than dates reach gives no date", () => {
+    const done = new Date("2026-01-31T14:00:00Z");
+    for (const type of ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"] as const) expect(addPeriod(done, type, 2_000_000_000, "America/Toronto"), type).toBeNull();
+    expect(addPeriod(done, "MONTHLY", 1, "America/Toronto")).toEqual(new Date("2026-02-28T14:00:00Z"));
   });
 
   test("nothing runs at or after the end date", () => {
