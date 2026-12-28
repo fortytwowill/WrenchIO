@@ -82,11 +82,12 @@ function assertFamily(trigger: string | null, conditions: object[], action: obje
 }
 
 /** A rule that decides on requests or orders takes the rights deciding on them by hand takes. */
-function assertMayDecide(action: { requestAction?: string | null; purchaseOrderAction?: string | null; assetStatus?: string | null }): void {
+function assertMayDecide(action: { requestAction?: string | null; purchaseOrderAction?: string | null }): void {
   if (action.requestAction === "APPROVE") {
     assertCan("editOther", "REQUESTS");
     assertCan("create", "WORK_ORDERS");
-    if (action.assetStatus) assertCan("editOther", "ASSETS");
+    // Always: an approval without a status chosen sets the asset down.
+    assertCan("editOther", "ASSETS");
   }
   if (action.purchaseOrderAction === "APPROVE" || action.purchaseOrderAction === "REJECT") assertCan("editOther", "PURCHASE_ORDERS");
 }
