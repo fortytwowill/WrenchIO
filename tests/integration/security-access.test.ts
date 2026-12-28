@@ -484,6 +484,14 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(requester.client, "DELETE", path)).toBe(403);
     });
 
+    it("share no line with a work order", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "apart" })).id;
+      const work = (await made(admin, "POST", "/work-orders", { title: "apart" })).id;
+      expect(await status(admin, "POST", "/part-quantities", { ...line(1), purchaseOrder: ref(id), workOrder: ref(work) })).toBe(400);
+      for (const holder of [{ purchaseOrder: ref(id) }, { workOrder: ref(work) }])
+        expect(await status(admin, "POST", "/part-quantities", { ...line(0), ...holder })).toBe(200);
+    });
+
     it("take only parts of the company, all or nothing", async () => {
       const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
       expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);

@@ -115,7 +115,8 @@ router.get("/part-quantities/:id", async (req, res) => {
 
 router.post("/part-quantities", requireClient, async (req, res) => {
   const input = body(req, z.object({ quantity, part: zRequiredRef, workOrder: zRef, purchaseOrder: zRef }));
-  if (!input.purchaseOrder && !input.workOrder) throw badRequest("errors.invalidField", { field: "workOrder" });
+  // One order, never both: whoever edits one would change the other, and its stock, along with it.
+  if (!input.purchaseOrder === !input.workOrder) throw badRequest("errors.invalidField", { field: "workOrder" });
   const order = input.purchaseOrder ? await editablePurchaseOrder(input.purchaseOrder) : undefined;
   const work = input.workOrder ? await editableWorkOrder(input.workOrder) : undefined;
   await assertRefs(part, "part", input.part);
