@@ -168,6 +168,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("renaming a file", () => {
+    it("gives no download link to someone who may not open it", async () => {
+      const id = await upload(admin);
+      const renamer = await custom("renamer", { viewPermissions: ["FILES"], editOtherPermissions: ["FILES"], createPermissions: ["FILES"] });
+      expect(await status(renamer.client, "GET", `/files/${id}`)).toBe(403);
+      expect(await made(renamer.client, "PATCH", `/files/${id}`, { name: "new.txt" })).toMatchObject({ name: "new.txt", url: null });
+      for (const [client, file] of [[admin, id], [renamer.client, await upload(renamer.client)]] as const)
+        expect((await made(client, "PATCH", `/files/${file}`, { name: "own.txt" })).url).toContain("/storage/");
+    });
+  });
+
   describe("API keys", () => {
     it("are listed, read and deleted only by the person they act for, and never show what is stored", async () => {
       const colleague = await custom("settings", { viewPermissions: ["SETTINGS"] });

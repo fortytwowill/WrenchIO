@@ -204,9 +204,11 @@ router.post("/files/search", async (req, res) => {
   res.json(await searchRows(file, fields, criteria, scope, (rows) => rows.map(fileShow)));
 });
 
+const mayOpen = (row: typeof file.$inferSelect) => can("view", "FILES") && (can("viewOther", "FILES") || row.createdBy === actor().id);
+
 router.get("/files/:id", async (req, res) => {
   const row = await findOwned(file, intParam(req));
-  if (!can("view", "FILES") || (!can("viewOther", "FILES") && row.createdBy !== actor().id)) throw forbidden();
+  if (!mayOpen(row)) throw forbidden();
   res.json(fileShow(row));
 });
 
@@ -215,7 +217,8 @@ router.patch("/files/:id", requireClient, async (req, res) => {
   if (!can("editOther", "FILES") && row.createdBy !== actor().id) throw forbidden();
   const { name } = body(req, z.object({ name: zName }));
   const [saved] = await db.update(file).set({ name, updatedBy: actor().id }).where(eq(file.id, row.id)).returning();
-  res.json(fileShow(saved!));
+  // The right to rename a file is not the right to download it.
+  res.json({ ...fileShow(saved!), ...(!mayOpen(saved!) && { url: null }) });
 });
 
 router.delete("/files/:id", requireClient, async (req, res) => {
