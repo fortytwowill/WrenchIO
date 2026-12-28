@@ -402,8 +402,12 @@ Deleting a part that [has history](planning/BACKEND-SCHEMA.md#when-things-are-de
 | GET | `/api/purchase-orders/{id}` | signed in |  |  |
 | POST | `/api/purchase-orders` | signed in (client) |  | `PurchaseOrder` |
 | PATCH | `/api/purchase-orders/{id}` | signed in (client) |  | `PurchaseOrderPatchDTO` |
-| PATCH | `/api/purchase-orders/{id}/respond` | signed in (client) | approved |  |
+| PATCH | `/api/purchase-orders/{id}/respond` | signed in (client) | approved, revision? |  |
 | DELETE | `/api/purchase-orders/{id}` | signed in (client) |  |  |
+
+An order carries a `revision` that changes with its terms and lines. Send the one you decided on to
+`respond`: if the order has changed since, the answer is 409 and nothing is decided. Without it, the
+order is decided as it stands.
 
 ## Readings
 

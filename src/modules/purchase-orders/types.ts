@@ -24,6 +24,8 @@ export type PORow = {
   additionalInfoTerm: string;
   additionalInfoNotes: string;
   partQuantities: PartLine[];
+  /** Changes with the terms and lines; an answer names the one it is for. */
+  revision: string;
   createdBy: number | null;
   createdAt: string;
 };

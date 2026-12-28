@@ -1,4 +1,5 @@
 /** What approval means for a purchase order. Call these inside a transaction, on the locked order. */
+import { createHash } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { zRequiredRef } from "../lib/inputs.ts";
@@ -31,6 +32,16 @@ export const strings = [
 ] as const;
 export type StringField = (typeof strings)[number];
 
+type Line = Pick<typeof partQuantity.$inferSelect, "partId" | "quantity">;
+
+/** Names the terms and lines of an order, so an approval can say which ones it is for. */
+export function orderRevision(order: Row, lines: Line[]): string {
+  const terms = [order.name, order.categoryId, order.vendorId, order.shippingDueDate, order.additionalInfoDate, ...strings.map((s) => order[s])];
+  return createHash("sha256")
+    .update(JSON.stringify([terms, lines.map((l) => [l.partId, l.quantity])]))
+    .digest("base64url");
+}
+
 export async function showPurchaseOrders(rows: Row[]) {
   if (!rows.length) return [];
   const [categories, vendors, lines] = await Promise.all([
@@ -53,6 +64,7 @@ export async function showPurchaseOrders(rows: Row[]) {
     additionalInfoDate: r.additionalInfoDate,
     vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
     partQuantities: shown.filter((_, i) => lines[i]!.purchaseOrderId === r.id),
+    revision: orderRevision(r, lines.filter((l) => l.purchaseOrderId === r.id)),
   }));
 }
 
