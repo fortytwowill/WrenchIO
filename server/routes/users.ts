@@ -3,7 +3,7 @@ import { workingRoleIds } from "../services/audience.ts";
 import { and, asc, desc, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { endSessions, revokeKeys, setPassword } from "../auth/credentials.ts";
+import { endResetLinks, endSessions, revokeKeys, setPassword } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
 import { requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
@@ -256,7 +256,10 @@ router.patch("/users/:id", requireClient, async (req, res) => {
     if (passwordHash) await setPassword(target, passwordHash, tx);
     if (roleId !== undefined) await giveRole(tx, target, roleId);
   });
-  if (passwordHash) await revokeKeys(target);
+  if (passwordHash) {
+    if (target.authUserId) await endResetLinks(target.authUserId);
+    await revokeKeys(target);
+  }
   res.json(await userDtoById(target.id));
 });
 

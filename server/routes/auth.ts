@@ -7,7 +7,7 @@ import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
-import { credentialHash, deleteSignIns, endSessions, managedElsewhere, revokeKeys, setPassword, type SignInOwner, switchedFrom } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endResetLinks, endSessions, managedElsewhere, revokeKeys, setPassword, type SignInOwner, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSession, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -199,6 +199,7 @@ router.post("/auth/updatepwd", async (req, res) => {
     await setPassword(person, next, tx);
     return next;
   });
+  if (person.authUserId) await endResetLinks(person.authUserId);
   if (input.revokeApiKeys) await revokeKeys(person);
   // Every session ended above; this browser gets a new one.
   if (!req.get("x-api-key")) {
