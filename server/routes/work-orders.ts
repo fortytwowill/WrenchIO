@@ -49,7 +49,9 @@ const dateRange = z.object({
 
 router.post("/work-orders/events", requireClient, async (req, res) => {
   const companyId = req.query.companyId === undefined ? null : intParam(req, "companyId");
-  res.json(await calendarEvents(body(req, dateRange), companyId));
+  const { events, truncated } = await calendarEvents(body(req, dateRange), companyId);
+  if (truncated) res.set("X-Events-Truncated", "true");
+  res.json(events);
 });
 
 router.get("/work-orders/urgent", async (_req, res) => {

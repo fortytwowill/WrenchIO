@@ -15,7 +15,7 @@ import { forbidden } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
 import { type FilterField, searchCriteria, type SearchFields, searchWhere } from "../lib/search.ts";
 import { baseLinks, workers } from "./planning-base.ts";
-import { addDays, addPeriod, nextOccurrence, occurrences, type Rule } from "./recurrence.ts";
+import { addDays, addPeriod, LAST_DATE, nextOccurrence, occurrences, type Rule } from "./recurrence.ts";
 import { workOrderBaseShows } from "./work-order-dto.ts";
 import { joined, linked } from "./links.ts";
 import { listedCompanies } from "../lib/tenant.ts";
@@ -174,35 +174,57 @@ export async function pmShows(rows: PmRow[]): Promise<Record<string, unknown>[]>
   });
 }
 
-/** Upcoming runs of the schedules that match, for the calendar. Java returned at most 1001 each. */
-export async function pmCalendarEvents(filterFields: FilterField[], end: Date) {
-  if (!can("view", "PREVENTIVE_MAINTENANCES")) return [];
+const DAY = 86_400_000;
+/** Runs one calendar request returns, over all its schedules. */
+const MAX_EVENTS = 20_000;
+
+/**
+ * Upcoming runs of the schedules that match, for the days the calendar shows. Java returned at most 1001 each.
+ * `truncated`: a limit left runs out.
+ */
+export async function pmCalendarEvents(filterFields: FilterField[], { start, end }: { start: Date; end: Date }) {
+  if (!can("view", "PREVENTIVE_MAINTENANCES")) return { events: [], truncated: false };
   const names = new Set(Object.keys(pmSearchFields));
   const criteria = searchCriteria.parse({ filterFields: filterFields.filter((f) => names.has(f.field) && f.field !== "company") });
   const rows = await db
     .select()
     .from(pm)
     .where(and(pmListScope(), sql`${pm.createdAt} <= ${end.toISOString()}`, searchWhere(criteria, pmSearchFields)));
-  if (!rows.length) return [];
+  if (!rows.length) return { events: [], truncated: false };
   const schedules = await db
     .select()
     .from(schedule)
     .where(and(inArray(schedule.id, rows.map((r) => r.scheduleId!).filter(Boolean)), eq(schedule.disabled, false), eq(schedule.recurrenceBasedOn, "SCHEDULED_DATE")))
     .then(withDays);
   const zones = await timeZonesOf([...new Set(rows.map((r) => r.companyId))]);
+  const planOf = new Map(schedules.map((s) => [s.id, s]));
   const now = new Date();
-  return rows.flatMap((row) => {
-    const plan = schedules.find((s) => s.id === row.scheduleId);
-    if (!plan) return [];
+  const until = Math.min(end.getTime(), LAST_DATE);
+  let left = MAX_EVENTS;
+  let truncated = false;
+  const found = rows.flatMap((row) => {
+    const plan = planOf.get(row.scheduleId!);
+    if (!plan || (truncated && left <= 0)) return [];
     const timeZone = zones.get(row.companyId) ?? "UTC";
     const rule = ruleOf(inZone(plan, timeZone), timeZone);
     const duration = (row.estimatedDuration > 0 ? row.estimatedDuration : 1) * 3_600_000;
-    const events = [];
-    for (const at of occurrences(rule, now)) {
-      if (at <= now) continue;
+    // A run shows from `delay - duration` after it fires until `delay` after. Go straight to the first that
+    // can show, a day early for clock changes, instead of walking there.
+    const delay = (plan.dueDateDelay ?? 0) * DAY;
+    const first = Math.max(now.getTime(), now.getTime() + duration - delay - DAY, start.getTime() - delay - DAY);
+    // Runs due after the last date are not shown.
+    if (first > LAST_DATE || first + delay > LAST_DATE || first + delay - duration > until + DAY) return [];
+    const events: { type: string; event: object; date: Date; endDate: Date }[] = [];
+    for (const at of occurrences(rule, new Date(first))) {
+      if (at <= now || at.getTime() < first) continue;
       const endDate = plan.dueDateDelay === null ? at : addDays(at, plan.dueDateDelay, timeZone);
       const date = new Date(endDate.getTime() - duration);
-      if (date > now) {
+      if (date.getTime() > until) break;
+      if (date > now && endDate >= start) {
+        if (events.length > 1000 || left <= 0) {
+          truncated = true;
+          break;
+        }
         const event = {
           id: row.id,
           title: row.title,
@@ -213,9 +235,10 @@ export async function pmCalendarEvents(filterFields: FilterField[], end: Date) {
           customId: row.customId,
         };
         events.push({ type: "PREVENTIVE_MAINTENANCE", event, date, endDate });
+        left--;
       }
-      if (events.length > 1000) break;
     }
     return events;
   });
+  return { events: found, truncated };
 }

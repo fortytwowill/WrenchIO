@@ -93,8 +93,27 @@ export function addPeriod(date: Date, type: RecurrenceType, frequency: number, t
 }
 
 /**
- * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets daily and weekly rules skip
- * ahead; some earlier dates are still produced, so callers filter.
+ * The wall clock `periods` steps of `months` later, as if stepped one at a time: a day clamped by a short
+ * month on the way stays clamped. Steps only while a later month can still clamp it.
+ */
+function skipMonths(start: Wall, months: number, periods: number): Wall {
+  let wall = start;
+  let meetsFebruary = false;
+  for (let k = 0; k < periods; k++) {
+    // The same months come round after at most 12 steps; from then on only a February can be shorter.
+    if (wall.day <= 28 || (k >= 12 && !meetsFebruary)) return addMonths(wall, months * (periods - k));
+    wall = addMonths(wall, months);
+    meetsFebruary ||= wall.month === 2;
+  }
+  return wall;
+}
+
+/** No schedule runs from this date on: a date object holds a few hundred thousand years more, then fails. */
+export const LAST_DATE = Date.UTC(9999, 0, 1);
+
+/**
+ * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets the rule skip ahead; some earlier
+ * dates are still produced, so callers filter.
  */
 export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<Date> {
   const { startsOn, endsOn, timeZone, type } = rule;
@@ -107,7 +126,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
 
   if (type === "DAILY") {
     for (let k = skip(frequency); ; k++) {
-      const at = fromWall({ ...start, day: start.day + k * frequency }, timeZone, millisecond);
+      const wall = { ...start, day: start.day + k * frequency };
+      if (!(asUtc(wall) < LAST_DATE)) return;
+      const at = fromWall(wall, timeZone, millisecond);
       if (ended(at)) return;
       yield at;
     }
@@ -121,7 +142,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
       for (let offset = 0; offset < 7; offset++) {
         if (!days.has((startDay + offset) % 7)) continue;
         // The Java cron expression fired on the minute.
-        const at = fromWall({ ...start, day: start.day + week * 7 + offset, second: 0 }, timeZone);
+        const wall = { ...start, day: start.day + week * 7 + offset, second: 0 };
+        if (!(asUtc(wall) < LAST_DATE)) return;
+        const at = fromWall(wall, timeZone);
         if (ended(at)) return;
         if (at >= startsOn) yield at;
       }
@@ -129,7 +152,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
   }
   const months = frequency * (type === "YEARLY" ? 12 : 1);
   // Stepped one period at a time, so a clamped day (31 -> 28) stays clamped, as in Quartz.
-  for (let wall = start; wall.year < 9999; wall = addMonths(wall, months)) {
+  const near = toWall(from, timeZone);
+  const between = (near.year - start.year) * 12 + near.month - start.month;
+  for (let wall = skipMonths(start, months, Math.floor((between - 1) / months)); wall.year < 9999; wall = addMonths(wall, months)) {
     const at = fromWall(wall, timeZone, millisecond);
     if (ended(at)) return;
     yield at;
@@ -140,7 +165,7 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
 export function latestOccurrence(rule: Rule, now: Date): Date | null {
   const periodDays = Math.max(1, rule.frequency) * (rule.type === "WEEKLY" ? 7 : 1);
   const until = rule.endsOn && rule.endsOn < now ? rule.endsOn : now;
-  const from = new Date(until.getTime() - (periodDays + 8) * DAY);
+  const from = new Date(Math.max(rule.startsOn.getTime(), until.getTime() - (periodDays + 8) * DAY));
   let latest: Date | null = null;
   for (const at of occurrences(rule, from)) {
     if (at > now) break;
