@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db, type Tx, part, partQuantity, purchaseOrder, workOrder } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { notFound } from "../lib/errors.ts";
+import { badRequest, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { can, canEdit } from "../lib/permissions.ts";
 import { assertRefs, findOwned } from "../lib/tenant.ts";
@@ -44,6 +44,8 @@ const orderChanged = ({ purchaseOrderId }: PartQuantityRow): AfterCommit[] =>
 /** Loads a line of the actor's company and checks the right on the order that holds it. */
 async function line(id: number, mode: "view" | "edit"): Promise<PartQuantityRow> {
   const row = await findOwned(partQuantity, id);
+  // No order to hold a right on. Only an earlier version stored such lines.
+  must(row.purchaseOrderId !== null || row.workOrderId !== null);
   if (row.purchaseOrderId) {
     const order = await findOwned(purchaseOrder, row.purchaseOrderId);
     must((mode === "view" ? canView : canEdit)(PO, order.createdBy));
@@ -113,6 +115,7 @@ router.get("/part-quantities/:id", async (req, res) => {
 
 router.post("/part-quantities", requireClient, async (req, res) => {
   const input = body(req, z.object({ quantity, part: zRequiredRef, workOrder: zRef, purchaseOrder: zRef }));
+  if (!input.purchaseOrder && !input.workOrder) throw badRequest("errors.invalidField", { field: "workOrder" });
   const order = input.purchaseOrder ? await editablePurchaseOrder(input.purchaseOrder) : undefined;
   const work = input.workOrder ? await editableWorkOrder(input.workOrder) : undefined;
   await assertRefs(part, "part", input.part);
