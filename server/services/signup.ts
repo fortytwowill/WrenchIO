@@ -15,7 +15,7 @@ import { hashToken } from "../lib/tokens.ts";
 import type { Locale } from "../i18n/locales.ts";
 import { createCompany } from "./company.ts";
 import type { MailLinkKind } from "./accounts.ts";
-import { defaultRole } from "./roles.ts";
+import { defaultRole, mayInviteInto } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 
 const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -165,9 +165,18 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       // Role ids are small numbers anyone can guess, so joining takes the secret from an unexpired link.
       const invitation = await usableInvitation(tx, joined.id, email, input.invitationToken);
       if (!invitation) throw invalidInvitation();
-      // A link dies with its sender: once a disabled person sent it, nobody can join with it. Bootstrap links have no sender.
-      const sender = invitation.createdBy == null ? undefined : (await tx.select({ id: ownUser.companyId, enabled: ownUser.enabled, active: ownUser.enabledInSubscription }).from(ownUser).where(eq(ownUser.id, invitation.createdBy)))[0];
-      if (invitation.createdBy != null && !(sender?.enabled && sender.active)) throw invalidInvitation();
+      // A link lasts as long as its sender could send it: not once they are disabled or may no longer give the role. Bootstrap links have no sender.
+      const sender =
+        invitation.createdBy == null
+          ? undefined
+          : (
+              await tx
+                .select({ id: ownUser.companyId, enabled: ownUser.enabled, active: ownUser.enabledInSubscription, role: { id: role.id, code: role.code, roleType: role.roleType } })
+                .from(ownUser)
+                .innerJoin(role, eq(role.id, ownUser.roleId))
+                .where(eq(ownUser.id, invitation.createdBy))
+            )[0];
+      if (invitation.createdBy != null && !(sender?.enabled && sender.active && (await mayInviteInto(sender.role, joined.id)))) throw invalidInvitation();
       const [target] =
         joined.companySettingsId === null && sender
           ? [{ id: sender.id }]
