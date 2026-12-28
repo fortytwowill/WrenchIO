@@ -13,7 +13,7 @@ vi.mock("../../server/lib/webhooks.ts", async (importOriginal) => {
   const real = await importOriginal<typeof Webhooks>();
   const postToTarget: typeof real.postToTarget = (target, ...rest) =>
     real.postToTarget(
-      reroute.port ? { url: new URL(`http://127.0.0.1:${reroute.port}/hook`), address: "127.0.0.1", family: 4 } : target,
+      reroute.port ? { url: new URL(`http://127.0.0.1:${reroute.port}${target.url.pathname}`), address: "127.0.0.1", family: 4 } : target,
       ...rest,
     );
   return { ...real, postToTarget };
@@ -287,6 +287,55 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     expect(sent.headers.get("x-webhook-id")).toBe(first[0].deliveryId);
     expect(JSON.parse(sent.body)).toMatchObject({ workOrderId: order.id, newWorkOrder: { title: "Hooked" } });
   });
+  test("delivers one company's webhooks while another's receivers do not answer", async () => {
+    const [slow, prompt] = [await team("EN"), await team("EN")];
+    const { boss: queue, consume } = await import("../../server/jobs/queue.ts");
+    const { default: job } = await import("../../server/jobs/webhook-delivery.job.ts");
+    while ((await queue.fetch("webhook-delivery", { batchSize: 50 })).length) continue;
+    const hook = (path: string) => ({ url: `http://93.184.216.34/${path}`, event: "NEW_LOCATION" });
+    for (let i = 0; i < 12; i++) await ok(slow.boss.client.post("/webhook-endpoints", hook("slow")));
+    await ok(prompt.boss.client.post("/webhook-endpoints", hook("prompt")));
+
+    const got: string[] = [];
+    const released = Promise.withResolvers<void>();
+    const arrived = Promise.withResolvers<void>();
+    const receiver = Bun.serve({
+      port: 0,
+      fetch: async (r) => {
+        const path = new URL(r.url).pathname;
+        got.push(path);
+        if (path === "/prompt") arrived.resolve();
+        else await released.promise;
+        return new Response();
+      },
+    });
+    reroute.port = receiver.port!;
+    try {
+      await ok(slow.boss.client.post("/locations", { name: "Slow" }));
+      await ok(prompt.boss.client.post("/locations", { name: "Prompt" }));
+      await consume(job as Parameters<typeof consume>[0]);
+      await Promise.race([arrived.promise, Bun.sleep(12_000)]);
+      expect(got).toContain("/prompt");
+      expect(got.filter((path) => path === "/slow").length).toBeLessThanOrEqual(2);
+    } finally {
+      released.resolve();
+      await queue.offWork(job.name);
+      reroute.port = 0;
+      await receiver.stop(true);
+    }
+  });
+
+  test("limits a company to 100 webhooks", async () => {
+    const { boss } = await team("EN");
+    const hook = { url: "http://93.184.216.34/hook", event: "NEW_LOCATION" };
+    const first = await ok(boss.client.post("/webhook-endpoints", hook));
+    const [row] = await data.systemDb.select().from(data.webhookEndpoint).where(eq(data.webhookEndpoint.id, first.id));
+    const { id: _, ...values } = row!;
+    await data.systemDb.insert(data.webhookEndpoint).values(Array.from({ length: 98 }, () => values));
+    const replies = await Promise.all([1, 2, 3].map(() => boss.client.post("/webhook-endpoints", hook)));
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 400, 400]);
+  });
+
   test("queues the purchase order and overdue work order webhooks", async () => {
     const { boss } = await team("EN");
     const url = "http://93.184.216.34/hook";

@@ -5,6 +5,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import {
+  company,
   db,
   type Tx,
   webhookEndpoint,
@@ -18,6 +19,7 @@ import {
 import { t } from "../i18n/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
+import { badRequest } from "../lib/errors.ts";
 import { auditFields, byIds, categoryShow } from "../lib/dto.ts";
 import { AssetStatus, PartField, StatusStatus, WebhookEvent, WOField } from "../lib/enums.ts";
 import { setLinks, type Link } from "../services/links.ts";
@@ -100,6 +102,9 @@ function assertSettings() {
   assertCan("view", "SETTINGS");
 }
 
+/** Of one company: an event queues a delivery to each. */
+const MAX_ENDPOINTS = 100;
+
 router.post("/webhook-endpoints", requireClient, async (req, res) => {
   const data = body(req, input);
   assertSettings();
@@ -107,6 +112,10 @@ router.post("/webhook-endpoints", requireClient, async (req, res) => {
   await assertSettingsRefs(workOrderCategory, "workOrderCategories", data.workOrderCategories);
   const secret = newSecret();
   const saved = await db.transaction(async (tx) => {
+    // Locked, so two requests cannot both take the last place.
+    await tx.select({ id: company.id }).from(company).where(eq(company.id, actor().companyId)).for("update");
+    if ((await tx.$count(webhookEndpoint, and(eq(webhookEndpoint.companyId, actor().companyId), eq(webhookEndpoint.enabled, true)))) >= MAX_ENDPOINTS)
+      throw badRequest("notifications.webhookLimit", { max: MAX_ENDPOINTS });
     const [row] = await tx
       .insert(webhookEndpoint)
       .values({
