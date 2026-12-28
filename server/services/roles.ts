@@ -111,21 +111,27 @@ export async function syncDefaultRoles(): Promise<void> {
   });
 }
 
-const covers = (has: (kind: (typeof PERMISSION_KINDS)[number], permission: PermissionEntity) => boolean, wanted: PermissionLists) =>
-  PERMISSION_KINDS.every((kind) => wanted[kind].every((permission) => has(kind, permission)));
+type Holds = (kind: (typeof PERMISSION_KINDS)[number], permission: PermissionEntity) => boolean;
+
+/** Whether someone with these rights can do everything the role `roleId` can. */
+async function covers(code: string | null, has: Holds, roleId: number): Promise<boolean> {
+  const [wanted] = await db.select({ code: role.code }).from(role).where(eq(role.id, roleId));
+  // Its code alone lets a limited administrator decide on requests; anyone else needs to view the settings for that.
+  if (enumName(RoleCode, wanted?.code ?? null) === "LIMITED_ADMIN" && code !== "LIMITED_ADMIN" && !has("view", "SETTINGS")) return false;
+  const lists = (await permissionLists([roleId])).get(roleId)!;
+  return PERMISSION_KINDS.every((kind) => lists[kind].every((permission) => has(kind, permission)));
+}
 
 /** Nobody may hand out, or take over, a role that can do more than their own. */
 export async function assertRoleWithinReach(roleId: number): Promise<void> {
   const who = actor();
   if (who.isSuperAdmin || who.role.code === "ADMIN") return;
-  const wanted = (await permissionLists([roleId])).get(roleId)!;
-  if (!covers((kind, permission) => who.role[kind].has(permission), wanted)) throw forbidden();
+  if (!(await covers(who.role.code, (kind, permission) => who.role[kind].has(permission), roleId))) throw forbidden();
 }
 
 /** Whether whoever holds `holder` may invite people into the role `roleId`: the rules of `POST /users/invite`, for a sender who is not here. */
 export async function mayInviteInto(holder: Pick<Row, "id" | "code" | "roleType">, roleId: number): Promise<boolean> {
   if (holder.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN") || holder.code === RoleCode.indexOf("ADMIN")) return true;
-  const lists = await permissionLists([holder.id, roleId]);
-  const held = lists.get(holder.id)!;
-  return held.create.includes("PEOPLE_AND_TEAMS") && covers((kind, permission) => held[kind].includes(permission), lists.get(roleId)!);
+  const held = (await permissionLists([holder.id])).get(holder.id)!;
+  return held.create.includes("PEOPLE_AND_TEAMS") && covers(enumName(RoleCode, holder.code), (kind, permission) => held[kind].includes(permission), roleId);
 }

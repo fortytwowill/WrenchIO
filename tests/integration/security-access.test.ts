@@ -263,6 +263,25 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("the limited administrator role", () => {
+    it("is handed out only by someone who may decide on requests themselves", async () => {
+      const roles = await made<any[]>(admin, "GET", "/roles");
+      const limited = roles.find((r) => r.code === "LIMITED_ADMIN");
+      const lists = {
+        viewPermissions: limited.viewPermissions,
+        viewOtherPermissions: limited.viewOtherPermissions,
+        editOtherPermissions: limited.editOtherPermissions,
+        createPermissions: [...limited.createPermissions, "PEOPLE_AND_TEAMS"],
+      };
+      const recruiter = await custom("recruiter", lists);
+      const manager = await custom("manager", { ...lists, viewPermissions: [...limited.viewPermissions, "SETTINGS"] });
+      const invite = (client: Client, role: number) => status(client, "POST", "/users/invite", { role: ref(role), emails: [`${uid()}@example.test`] });
+      expect(await invite(recruiter.client, limited.id)).toBe(403);
+      expect(await invite(manager.client, limited.id)).toBe(200);
+      expect(await invite(recruiter.client, roles.find((r) => r.code === "TECHNICIAN").id)).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
