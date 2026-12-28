@@ -298,6 +298,16 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await signIn(owner.email, `${NEW_PASSWORD}-owner`)).status).toBe(200);
   });
 
+  it("lets a stolen session guess the current password only a few times", async () => {
+    const { client } = await server.signUp("guesser");
+    const change = async (oldPassword: string, newPassword = NEW_PASSWORD) => (await client.post("/auth/updatepwd", { oldPassword, newPassword })).status;
+    for (let i = 0; i < 4; i++) expect(await change("wrong-password-123")).toBe(406);
+    // The right one starts the count again.
+    expect(await change(PASSWORD)).toBe(200);
+    for (let i = 0; i < 5; i++) expect(await change("wrong-password-123")).toBe(406);
+    expect(await change(NEW_PASSWORD, PASSWORD)).toBe(429);
+  });
+
   it("ends all sessions on a reset, whose link works once", async () => {
     const owner = await server.signUp("reset");
     expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);

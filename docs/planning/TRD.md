@@ -121,6 +121,7 @@ Limits per window (`server/lib/rate-limit.ts`):
 | API keys that do not work, per address | 300 a minute, 6000 an hour, counted in memory; then its working keys wait too |
 | Health check, storage, pre-sign-in configuration | 300 a minute, 6000 an hour, counted in memory |
 | Sign-in, per account and address | 5 in 15 minutes, 20 a day; per account 50 and 200 |
+| Current password when changing it, per person | 5 in 15 minutes, 20 a day; a right one starts over |
 | Password reset, per account and address | 3 in 10 minutes, 10 a day; per account 10 and 30 |
 | Better Auth's own, per address, in production only | 10 sign-ins and 5 reset requests a minute |
 | Notice of a sign-up with an address that has an account | 1 an hour, 3 a day per account |

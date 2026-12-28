@@ -19,7 +19,7 @@ import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { publicJson } from "../lib/nul-byte-guard.ts";
-import { orTooManyRequests, resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
+import { orTooManyRequests, resetLimit, resetLogin, tryConsume, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -191,6 +191,7 @@ router.post("/auth/updatepwd", async (req, res) => {
   const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1), revokeApiKeys: z.boolean().default(false) }));
   assertValidPassword(input.newPassword);
   const person = actor().user;
+  await orTooManyRequests(tryConsume("oldPassword", `${person.id}`));
   const hash = await db.transaction(async (tx) => {
     // Checked against what sign-in reads now, and locked: a password reset finishing meanwhile is not overwritten.
     const current = person.authUserId ? await credentialHash(person.authUserId, tx, true) : undefined;
@@ -200,6 +201,7 @@ router.post("/auth/updatepwd", async (req, res) => {
     return next;
   });
   if (person.authUserId) await endResetLinks(person.authUserId);
+  await resetLimit("oldPassword", `${person.id}`);
   if (input.revokeApiKeys) await revokeKeys(person);
   // Every session ended above; this browser gets a new one.
   if (!req.get("x-api-key")) {
