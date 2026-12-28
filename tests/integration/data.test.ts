@@ -219,6 +219,20 @@ describe.skipIf(!TEST_DATABASE_URL)("custom fields, CSV and analytics", () => {
     expect((await upload(client, "parts", file)).body).toEqual({ created: 0, updated: 2 });
   });
 
+  test("takes a meter's update frequency only within what the meter form takes", async () => {
+    const { client, make, get, post } = await company("frequency");
+    const asset = await make("/assets", { name: "Boiler" });
+    const meter = await make("/meters", { name: "Hours", updateFrequency: 1, asset: { id: asset } });
+    await make("/readings", { meter: { id: meter }, value: 1 });
+    for (const days of [1e12, 1_000_001, -1]) {
+      const reply = await upload(client, "meters", `ID,Name,Asset Name,Update Frequency\n${meter},Hours,Boiler,${days}\n`);
+      expect([reply.status, reply.body.issues?.map((i) => i.field)], String(days)).toEqual([400, ["updateFrequency"]]);
+    }
+    expect((await upload(client, "meters", `ID,Name,Asset Name,Update Frequency\n${meter},Hours,Boiler,1000000\n`)).status).toBe(200);
+    expect(await get(`/meters/${meter}`)).toMatchObject({ updateFrequency: 1_000_000 });
+    await post("/meters/search", { filterFields: [], pageNum: 0, pageSize: 10 });
+  });
+
   test("names every bad row and imports none of the file", async () => {
     const { client, make, get } = await company("errors");
     const rows = async (entity: string, csv: string) => {

@@ -224,13 +224,14 @@ export function typedRows(entity: ImportEntity, raw: RawRow[]): Row[] {
   const columns: ImportColumn[] = IMPORT_COLUMNS[entity];
   const rows = raw.map((r) => new Row(r.values, r.spreadsheetRow, r.customFields));
   for (const row of rows) {
-    for (const { key, required, type, min } of columns) {
+    for (const { key, required, type, min, max } of columns) {
       if (row.text(key) === null) {
         if (required) collect(issues, issue(row.number, key, "requiredValue"));
       } else if (type === "number") {
         const value = row.num(key);
         if (value === null) collect(issues, issue(row.number, key, "invalidNumber"));
         else if (min !== undefined && value < min) collect(issues, issue(row.number, key, "numberTooLow", { min }));
+        else if (max !== undefined && value > max) collect(issues, issue(row.number, key, "numberTooHigh", { max }));
       } else if (type === "date" && row.date(key) === null) collect(issues, issue(row.number, key, "invalidDate"));
     }
   }
