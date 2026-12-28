@@ -13,7 +13,7 @@ import { Failed, Loading } from "../../components/States";
 import { formatDate, formatDay, formatMoney, formatNumber } from "../../lib/format";
 import { PermissionEntity } from "../../app/permissions";
 import StatusBadge from "./StatusBadge";
-import { canEditOrder, type PORow } from "./types";
+import { canDeleteOrder, canEditOrder, type PORow } from "./types";
 import { notifyError } from "../../lib/notify";
 
 export default function PurchaseOrderPage() {
@@ -23,7 +23,7 @@ export default function PurchaseOrderPage() {
   const poId = Number(id);
   const navigate = useNavigate();
   const auth = useAuth();
-  const { canEditOther, canDelete } = auth;
+  const { canEditOther } = auth;
   // The server answers respond only to editOtherPermissions, not to the creator.
   const canRespond = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
@@ -64,7 +64,7 @@ export default function PurchaseOrderPage() {
                 {tc("actions.edit")}
               </Button>
             )}
-            {canDelete(PermissionEntity.PURCHASE_ORDERS, p) && (
+            {canDeleteOrder(auth, p) && (
               <ConfirmButton onConfirm={() => remove.mutateAsync(p.id).then(() => navigate("/purchase-orders"))} />
             )}
           </>

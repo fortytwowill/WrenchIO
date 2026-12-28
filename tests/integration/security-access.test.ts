@@ -460,6 +460,16 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(404);
     });
 
+    it("are deleted by their creator only until they are approved", async () => {
+      const order = async () => (await made(buyer.client, "POST", "/purchase-orders", { name: "deleted", partQuantities: [line(1, await newPart())] })).id;
+      const [pending, approved] = [await order(), await order()];
+      await made(admin, "PATCH", `/purchase-orders/${approved}/respond?approved=true`);
+      expect(await status(buyer.client, "DELETE", `/purchase-orders/${pending}`)).toBe(200);
+      expect(await status(buyer.client, "DELETE", `/purchase-orders/${approved}`)).toBe(406);
+      expect((await made(admin, "GET", `/purchase-orders/${approved}`)).status).toBe("APPROVED");
+      expect(await status(admin, "DELETE", `/purchase-orders/${approved}`)).toBe(200);
+    });
+
     it("stay open to their creator until they are approved", async () => {
       const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "open" })).id;
       for (const decide of [false, true]) {
