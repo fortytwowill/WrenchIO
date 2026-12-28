@@ -123,22 +123,22 @@ const categories = (table: CategoryTable, companyId: number) =>
 
 router.post("/analytics/parts/consumptions/parts-category", requireClient, async (req, res) => {
   const { range, companyId } = rangeAndCompany(req);
-  const rows = await consumptions(companyId, range);
+  const byCategory = groupBy(await consumptions(companyId, range), (r) => r.categoryId);
   res.json(
     (await categories(partCategory, companyId)).map((c) => ({
       ...c,
-      cost: costOf(rows.filter((r) => r.categoryId === c.id)),
+      cost: costOf(byCategory.get(c.id) ?? []),
     })),
   );
 });
 
 router.post("/analytics/parts/consumptions/work-order-category", requireClient, async (req, res) => {
   const { range, companyId } = rangeAndCompany(req);
-  const rows = await consumptions(companyId, range);
+  const byCategory = groupBy(await consumptions(companyId, range), (r) => r.workOrderCategoryId);
   res.json(
     (await categories(workOrderCategory, companyId)).map((c) => ({
       ...c,
-      cost: costOf(rows.filter((r) => r.workOrderCategoryId === c.id)),
+      cost: costOf(byCategory.get(c.id) ?? []),
     })),
   );
 });
@@ -200,11 +200,11 @@ router.post("/analytics/requests/cycle-time/date", requireClient, async (req, re
 
 router.post("/analytics/requests/counts/category", requireClient, async (req, res) => {
   const { range, companyId } = rangeAndCompany(req);
-  const rows = await requestsBetween(companyId, range);
+  const byCategory = groupBy(await requestsBetween(companyId, range), (r) => r.categoryId);
   res.json(
     (await categories(workOrderCategory, companyId)).map((c) => ({
       ...c,
-      count: rows.filter((r) => r.categoryId === c.id).length,
+      count: byCategory.get(c.id)?.length ?? 0,
     })),
   );
 });
