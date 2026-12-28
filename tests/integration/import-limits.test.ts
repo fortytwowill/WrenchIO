@@ -79,4 +79,32 @@ describe.skipIf(!TEST_DATABASE_URL)("import limits", () => {
     expect(missingCells.status).toBe(400);
     expect(missingCells.body.issues).toHaveLength(1000);
   });
+
+  test("the names in one cell are looked up together, as each was before", async () => {
+    const { user } = await server.signUp("import-lists");
+    // Dynamic: server modules read the environment that startServer() sets.
+    const { db, team } = await import("../../server/db/index.ts");
+    const { asSystem } = await import("../../server/db/scope.ts");
+    const { loadActor, runAs } = await import("../../server/lib/context.ts");
+    const { teamsByName } = await import("../../server/services/import-lookups.ts");
+    const me = (await asSystem(() => loadActor(user.id)))!;
+    await runAs(me, () =>
+      db.transaction(async (tx) => {
+        const names = ["Élan", "Night", "NIGHT", "Day"];
+        const ids = (await tx.insert(team).values(names.map((name) => ({ name, companyId: user.companyId, isDemo: false }))).returning({ id: team.id })).map((r) => r.id);
+        let queries = 0;
+        const counting = new Proxy(tx, {
+          get(target, key) {
+            if (key === "select") queries++;
+            return Reflect.get(target, key, target) as unknown;
+          },
+        });
+        const cell = ["night", "Night", "élan", ...Array.from({ length: 5000 }, (_, i) => `nobody ${i}`)];
+        // Of two teams with one name the oldest; unknown names are skipped.
+        expect((await teamsByName(counting, cell)).sort()).toEqual([ids[0], ids[1]].sort());
+        expect(await teamsByName(counting, [])).toEqual([]);
+        expect(queries).toBe(1);
+      }),
+    );
+  });
 });
