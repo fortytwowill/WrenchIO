@@ -508,6 +508,29 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       }
     });
 
+    it("are decided only as the approver saw them", async () => {
+      const fresh = await newPart();
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "seen", partQuantities: [line(1, fresh)] })).id;
+      const seen = async () => (await made(admin, "GET", `/purchase-orders/${id}`)).revision as string;
+      const answer = (revision: string, approved = true) => status(admin, "PATCH", `/purchase-orders/${id}/respond?approved=${approved}&revision=${revision}`);
+
+      let before = await seen();
+      const lineId = (await made(admin, "GET", `/purchase-orders/${id}`)).partQuantities[0].id;
+      for (const [path, body] of [
+        [`/purchase-orders/${id}`, { shippingAddress: "Elsewhere 1" }],
+        [`/part-quantities/purchase-order/${id}`, [line(500, fresh)]],
+        [`/part-quantities/${lineId}`, { quantity: 700 }],
+      ] as const) {
+        await made(buyer.client, "PATCH", path, body);
+        expect(await answer(before), path).toBe(409);
+        expect(await answer(before, false), path).toBe(409);
+        before = await seen();
+      }
+      expect(await stock(fresh)).toBe(0);
+      expect(await answer(before)).toBe(200);
+      expect(await stock(fresh)).toBe(700);
+    });
+
     it("follow the same approval when a workflow decides", async () => {
       const own = (await server.signUp("rules")).client;
       const flow = (mainCondition: string, action: object, secondaryConditions: object[] = []) =>
