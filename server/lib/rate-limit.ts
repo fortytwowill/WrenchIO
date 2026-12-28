@@ -28,6 +28,8 @@ const LIMITS = {
   /** Sign-in attempts for one account from one address, and for one account from anywhere. */
   login: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   loginAccount: [band(50, 15 * MINUTE), band(200, 24 * HOUR)],
+  /** Tries at the current password by someone already signed in, or with a key, as that person. */
+  oldPassword: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
