@@ -108,7 +108,6 @@ for (const locale of ["en-CA", "fr-CA", "es-419"]) {
 
 test("theme and language are remembered", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("button", { name: /menu/i }).last().click();
   const scheme = () => page.evaluate(() => document.documentElement.getAttribute("data-mantine-color-scheme"));
   await page.getByTestId("theme-toggle").getByTitle("Dark").click();
   await expect.poll(scheme).toBe("dark");
