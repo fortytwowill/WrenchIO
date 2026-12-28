@@ -48,6 +48,8 @@ const LIMITS = {
   /** Work order reports one company mails to customers (a request names up to 50), and to one address. */
   report: [band(200, HOUR), band(1000, 24 * HOUR)],
   reportRecipient: [band(10, HOUR), band(30, 24 * HOUR)],
+  /** Status mail of one company to one address left on its public request form, which nobody proved is theirs. */
+  portalContact: [band(10, HOUR), band(30, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
