@@ -1,8 +1,8 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notInArray, or, sql } from "drizzle-orm";
 import { Client, type Entry, InvalidCredentialsError } from "ldapts";
 import { config } from "../config.ts";
-import { db, ownUser, user } from "../db/index.ts";
-import { createSignIn, endSessions } from "../auth/credentials.ts";
+import { account, db, ownUser, type Tx, user } from "../db/index.ts";
+import { createSignIn, endSessions, LDAP_ENTRY } from "../auth/credentials.ts";
 import { hashPassword } from "../auth/password.ts";
 import { unitsOf } from "../lib/dn.ts";
 import type { UserRow } from "../lib/dto.ts";
@@ -37,10 +37,28 @@ async function withDirectory<T>(run: (client: Client) => Promise<T>): Promise<T>
   }
 }
 
+/** What names an entry for good, by directory product. A user name can be given to the next person. */
+const ENTRY_IDS = ["entryUUID", "objectGUID", "nsUniqueId", "ipaUniqueID", "GUID"];
+
+function entryId(entry: Entry): string | undefined {
+  const [id] = ENTRY_IDS.flatMap((name) => entry[name] ?? []);
+  return Buffer.isBuffer(id) ? id.toString("hex") : id;
+}
+
+const rememberEntry = (tx: Tx | typeof db, authUserId: string, id: string) =>
+  tx.insert(account).values({ id: crypto.randomUUID(), userId: authUserId, providerId: LDAP_ENTRY, accountId: id });
+
 async function search(client: Client, filter: string): Promise<Entry[]> {
   const found: Entry[] = [];
   for (const base of searchBases()) {
-    const { searchEntries } = await client.search(base, { scope: "sub", filter, paged: true });
+    const { searchEntries } = await client.search(base, {
+      scope: "sub",
+      filter,
+      paged: true,
+      // These have to be asked for by name.
+      attributes: ["*", ...ENTRY_IDS],
+      explicitBufferAttributes: ["objectGUID", "GUID"],
+    });
     found.push(...searchEntries);
   }
   return found;
@@ -101,6 +119,8 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
       passwordHash,
       verified: true,
     });
+    const entryKey = entryId(entry);
+    if (entryKey) await rememberEntry(tx, authUserId, entryKey);
     return insertPerson(tx, {
       ...found,
       authUserId,
@@ -116,13 +136,34 @@ async function createLdapPerson(username: string, entry: Entry, companyId: numbe
   });
 }
 
-const byLdapName = async (username: string): Promise<UserRow | undefined> => {
+/** The account of an entry the directory calls `name`. */
+async function personOf(entry: Entry, name: string): Promise<UserRow | undefined> {
+  const id = entryId(entry);
+  const remembered = db.select({ userId: account.userId }).from(account).where(eq(account.providerId, LDAP_ENTRY));
+  if (id) {
+    const [known] = await db
+      .select({ person: ownUser })
+      .from(ownUser)
+      .innerJoin(account, eq(account.userId, ownUser.authUserId))
+      .where(and(eq(account.providerId, LDAP_ENTRY), eq(account.accountId, id)));
+    if (known) return known.person;
+  }
   const [found] = await db
     .select()
     .from(ownUser)
-    .where(and(eq(ownUser.ssoProvider, "LDAP"), eq(sql`lower(${ownUser.ssoProviderId})`, username.toLowerCase())));
+    .where(
+      and(
+        eq(ownUser.ssoProvider, "LDAP"),
+        eq(sql`lower(${ownUser.ssoProviderId})`, name.toLowerCase()),
+        // An account that remembers another entry belongs to an earlier holder of the name.
+        id ? or(isNull(ownUser.authUserId), notInArray(ownUser.authUserId, remembered)) : undefined,
+      ),
+    )
+    .orderBy(desc(ownUser.id));
+  // From before entries were remembered. A disabled one may be the account of someone who left.
+  if (id && found?.enabled && found.authUserId) await rememberEntry(db, found.authUserId, id);
   return found;
-};
+}
 
 /** Checks a directory password and returns the person to sign in, creating them the first time. */
 export async function ldapAuthenticate(input: string, password: string, address: string): Promise<string> {
@@ -136,13 +177,12 @@ export async function ldapAuthenticate(input: string, password: string, address:
     const [found] = await db.select().from(ownUser).where(eq(sql`lower(${ownUser.email})`, input.toLowerCase()));
     if (found?.ssoProvider === "LDAP") byEmail = found;
   }
-  // Set when the typed address finds nothing and the name kept for its owner does.
-  let person: UserRow | undefined;
+  let searched = input;
   const entry = await withDirectory(async (client) => {
     let matches = await search(client, userFilter(input));
     if (!matches.length && byEmail?.ssoProviderId) {
-      person = byEmail;
-      matches = await search(client, userFilter(byEmail.ssoProviderId));
+      searched = byEmail.ssoProviderId;
+      matches = await search(client, userFilter(searched));
     }
     if (matches.length !== 1) return null;
     // Counted on the entry found, not the typed text: a directory reads many spellings as one name.
@@ -159,13 +199,14 @@ export async function ldapAuthenticate(input: string, password: string, address:
   });
   if (!entry) throw new HttpError(403, "accounts.invalidCredentials");
 
-  // The directory's own spelling, so every spelling typed is one person here too.
+  // The directory's own spelling, so every spelling typed is one person here too. The typed text only counts
+  // where the entry has no name: the search may match it to something people edit themselves.
   const name = attribute(entry, USERNAME);
-  person ??= (name ? await byLdapName(name) : undefined) ?? (await byLdapName(input));
+  const person = await personOf(entry, name ?? searched);
   let id: number;
   if (person) {
     id = person.id;
-    await db.update(ownUser).set({ roleId: await roleFor(entry.dn) }).where(eq(ownUser.id, id));
+    await db.update(ownUser).set({ roleId: await roleFor(entry.dn), ssoProviderId: name }).where(eq(ownUser.id, id));
   } else {
     const companyId = await ldapCompanyId();
     if (!companyId) throw new HttpError(500, "accounts.ldapNoCompany");
@@ -194,12 +235,32 @@ export async function syncLdapUsers(): Promise<void> {
     const name = attribute(entry, USERNAME);
     return name ? [[name, entry] as const] : [];
   }));
+  const entryById = new Map(entries.flatMap((entry) => {
+    const id = entryId(entry);
+    return id ? [[id, entry] as const] : [];
+  }));
 
   const members = await db.select().from(ownUser).where(and(eq(ownUser.companyId, companyId), eq(ownUser.ssoProvider, "LDAP")));
-  const known = new Map(members.filter((m) => m.ssoProviderId).map((m) => [m.ssoProviderId!, m]));
-  for (const [name, member] of known) {
+  const remembered = await db.select({ userId: account.userId, id: account.accountId }).from(account).where(eq(account.providerId, LDAP_ENTRY));
+  const idOf = new Map(remembered.map((r) => [r.userId, r.id]));
+  const taken = new Set(remembered.map((r) => entryById.get(r.id)));
+  for (const member of members) {
+    const name = member.ssoProviderId;
+    if (!name) continue;
     try {
-      const entry = directory.get(name);
+      // By name only for an account that remembers no entry, or while the directory gives no ids.
+      const ownId = entryById.size ? idOf.get(member.authUserId ?? "") : undefined;
+      const named = directory.get(name);
+      const entry = ownId ? entryById.get(ownId) : named && !taken.has(named) ? named : undefined;
+      if (entry && !ownId) {
+        taken.add(entry);
+        const id = entryId(entry);
+        if (id && member.authUserId) {
+          // It may be the account of someone who left, and the entry the next person's: an administrator decides.
+          if (!member.enabled) continue;
+          await rememberEntry(db, member.authUserId, id);
+        }
+      }
       if (!entry) {
         if (disable && member.enabled) {
           await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, member.id));
@@ -211,7 +272,9 @@ export async function syncLdapUsers(): Promise<void> {
         const email = attribute(entry, config.LDAP_EMAIL_ATTRIBUTE)?.toLowerCase();
         const firstName = cleanText(attribute(entry, config.LDAP_FIRST_NAME_ATTRIBUTE));
         const lastName = cleanText(attribute(entry, config.LDAP_LAST_NAME_ATTRIBUTE));
+        const ssoProviderId = attribute(entry, USERNAME);
         const changes = {
+          ...(ssoProviderId && ssoProviderId !== name ? { ssoProviderId } : {}),
           ...(email && email !== member.email ? { email } : {}),
           ...(firstName && firstName !== member.firstName ? { firstName } : {}),
           ...(lastName && lastName !== member.lastName ? { lastName } : {}),
@@ -231,7 +294,7 @@ export async function syncLdapUsers(): Promise<void> {
   }
   if (create) {
     for (const [name, entry] of directory) {
-      if (known.has(name)) continue;
+      if (taken.has(entry)) continue;
       // One clash (an address already in use) must not stop the rest.
       await createLdapPerson(name, entry, companyId).catch((error: unknown) => logFailure(error, `LDAP sync: could not add ${name}`));
     }
