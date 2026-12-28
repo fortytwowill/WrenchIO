@@ -439,6 +439,18 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       }
     });
 
+    it("or a work order hold every part line, so nobody reads a part through a loose one", async () => {
+      expect(await status(requester.client, "GET", `/parts/${part}`)).toBe(403);
+      expect(await status(requester.client, "POST", "/part-quantities", line(1))).toBe(400);
+      expect(await status(admin, "POST", "/part-quantities", line(1))).toBe(400);
+      // One stored before that was refused.
+      const [loose] = await data.systemDb.insert(data.partQuantity).values({ companyId, partId: part, quantity: 1, isDemo: false }).returning();
+      const path = `/part-quantities/${loose!.id}`;
+      expect(await status(requester.client, "GET", path)).toBe(403);
+      expect(await status(requester.client, "PATCH", path, { quantity: 2 })).toBe(403);
+      expect(await status(requester.client, "DELETE", path)).toBe(403);
+    });
+
     it("take only parts of the company, all or nothing", async () => {
       const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
       expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);
