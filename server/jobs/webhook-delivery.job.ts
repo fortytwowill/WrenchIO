@@ -11,12 +11,16 @@ async function deliver({ endpointId, event, deliveryId, body }: Delivery): Promi
   if (!endpoint?.enabled) return;
   // Checked and connected to the same address: a second DNS answer is never used.
   const target = await resolveWebhookTarget(endpoint.url);
+  const timestamp = String(Date.now());
+  const sign = (text: string) => createHmac("sha256", open(endpoint.secret)).update(text).digest("hex");
   const status = await postToTarget(
     target,
     {
       "content-type": "application/json",
-      "x-webhook-signature": createHmac("sha256", open(endpoint.secret)).update(body).digest("hex"),
-      "x-webhook-timestamp": String(Date.now()),
+      // Of the body alone, for receivers that check this one. The second covers the headers too.
+      "x-webhook-signature": sign(body),
+      "x-webhook-signature-v2": sign(`${timestamp}.${deliveryId}.${event}.${body}`),
+      "x-webhook-timestamp": timestamp,
       "x-webhook-id": deliveryId,
       "x-webhook-event": event,
     },

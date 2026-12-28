@@ -584,6 +584,13 @@ Deleting a role that people still have answers 409. Give them another role first
 | DELETE | `/api/webhook-endpoints/{id}` | signed in (client) |  |  |
 | PATCH | `/api/webhook-endpoints/{id}/rotate-secret` | signed in (client) |  |  |
 
+Each delivery carries `x-webhook-timestamp` (milliseconds), `x-webhook-id`, `x-webhook-event` and two
+signatures, each the hex HMAC-SHA256 with the webhook's secret:
+
+- `x-webhook-signature-v2`, of `<timestamp>.<id>.<event>.<body>`. Check this one, refuse an old timestamp and
+  ignore an id seen before: a retry keeps its id and gets a new timestamp.
+- `x-webhook-signature`, of the body alone. It does not show whether the other headers were changed.
+
 ## Work Order Analytics
 
 | Method | Path | Access | Query | Body |
