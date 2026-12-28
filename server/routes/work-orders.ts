@@ -1,12 +1,12 @@
 import { Router } from "express";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, location, partQuantity, workOrder } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { fileShow } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
 import { searchCriteria, searchPage } from "../lib/search.ts";
 import { findOwned } from "../lib/tenant.ts";
@@ -15,7 +15,7 @@ import { locationViewable } from "../services/locations.ts";
 import { viewablePart } from "../services/parts.ts";
 import { viewableWhere, viewableWorkOrder } from "../services/work-order-access.ts";
 import { baseMiniOf, orderedWorkOrders, workOrderShow, workOrderShows } from "../services/work-order-dto.ts";
-import { changeStatusBody, idRef, patchBody, postBody } from "../services/work-order-input.ts";
+import { changeStatusBody, workOrderPatch, workOrderPost } from "../services/work-order-input.ts";
 import { calendarEvents, countUrgent, workOrderFields, workOrderSearch } from "../services/work-order-search.ts";
 import { changeStatus } from "../services/work-order-status.ts";
 import {
@@ -25,6 +25,7 @@ import {
   patchWorkOrder,
   removeWorkOrderFile,
 } from "../services/work-orders.ts";
+import { zRequiredRef } from "../lib/inputs.ts";
 
 export const router = Router();
 
@@ -77,16 +78,19 @@ router.get("/work-orders/location/:id", async (req, res) => {
   );
 });
 
+/** Each work order says how many of the part it uses. */
 router.get("/work-orders/part/:id", async (req, res) => {
   const id = intParam(req);
   await viewablePart(id);
-  const linked = db.select({ id: partQuantity.workOrderId }).from(partQuantity).where(eq(partQuantity.partId, id));
   const rows = await db
-    .select({ id: workOrder.id })
-    .from(workOrder)
-    .where(and(inArray(workOrder.id, linked), viewableWhere()))
+    .select({ id: workOrder.id, quantity: sql<number>`sum(${partQuantity.quantity})::float8` })
+    .from(partQuantity)
+    .innerJoin(workOrder, eq(workOrder.id, partQuantity.workOrderId))
+    .where(and(eq(partQuantity.partId, id), viewableWhere()))
+    .groupBy(workOrder.id)
     .orderBy(asc(workOrder.id));
-  res.json(await showWhere(rows));
+  const shown = await workOrderShows(rows.map((r) => r.id));
+  res.json(shown.map((row, i) => ({ ...row, quantity: rows[i]!.quantity })));
 });
 
 router.get("/work-orders/:id", async (req, res) => {
@@ -95,13 +99,13 @@ router.get("/work-orders/:id", async (req, res) => {
 });
 
 router.post("/work-orders", requireClient, async (req, res) => {
-  const id = await createWorkOrderByUser(body(req, postBody));
+  const id = await createWorkOrderByUser(body(req, workOrderPost));
   res.json(await workOrderShow(id));
 });
 
 router.patch("/work-orders/files/:id/add", requireClient, async (req, res) => {
-  const files = body(req, z.array(idRef));
-  const rows = await addWorkOrderFiles(intParam(req), files.map((f) => f.id));
+  const files = body(req, z.array(zRequiredRef));
+  const rows = await addWorkOrderFiles(intParam(req), files);
   res.json(rows.map(fileShow));
 });
 
@@ -118,8 +122,7 @@ router.patch("/work-orders/:id/change-status", requireClient, async (req, res) =
 
 router.patch("/work-orders/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const present = { image: req.body?.image !== undefined, files: req.body?.files !== undefined };
-  await patchWorkOrder(id, body(req, patchBody), present, req.query.attachmentsOnly === "true");
+  await patchWorkOrder(id, patchBody(req, workOrderPatch), req.query.attachmentsOnly === "true");
   res.json(await workOrderShow(id));
 });
 

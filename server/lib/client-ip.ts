@@ -1,5 +1,6 @@
 import { isIPv6 } from "node:net";
 import type { NextFunction, Request, Response } from "express";
+import { config } from "../config.ts";
 
 /**
  * What address-based limits count. One IPv6 customer normally holds a whole /64, so that is one
@@ -26,7 +27,7 @@ export function addressKey(ip = "unknown"): string {
  * overwrites the header instead of appending to it.
  */
 export function trustProxySetting(): boolean | number | string {
-  const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
+  const raw = config.TRUST_PROXY?.toLowerCase();
   if (!raw || raw === "false") return false;
   if (raw === "true") return true;
   if (/^\d+$/.test(raw)) return Number(raw);

@@ -1,117 +1,20 @@
-/** Work order, time and cost categories, checklists and the work order field configuration. */
+/** Checklists and the work order field configuration. */
+import { zName, zLong, zShort } from "../lib/inputs.ts";
 import { Router } from "express";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
-import {
-  checklist,
-  checklistTaskBases,
-  costCategory,
-  db,
-  fieldConfiguration,
-  task,
-  taskBase,
-  timeCategory,
-  workOrderCategory,
-  workOrderConfiguration,
-  type Tx,
-} from "../db/index.ts";
-import { createdByActor, updatedByActor } from "../lib/audit.ts";
+import { checklist, checklistTaskBases, db, fieldConfiguration, task, taskBase, workOrderConfiguration, type Tx } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds } from "../lib/dto.ts";
+import { byIds, userMinis } from "../lib/dto.ts";
 import { enumName, FieldType } from "../lib/enums.ts";
-import { forbidden, HttpError, notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
-import { assertCan, can } from "../lib/permissions.ts";
+import { forbidden, notFound } from "../lib/errors.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { assertCan } from "../lib/permissions.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { assertTaskBaseRefs, createTaskBase, taskBaseInput, taskBaseParts } from "../services/tasks.ts";
-import type { CategoryTable } from "../services/work-order-settings.ts";
-import { userMinisById } from "../services/work-order-dto.ts";
 
 export const router = Router();
-
-const categoryBody = z.object({ name: z.string().min(1), description: z.string().nullish() });
-
-type CategoryRow = typeof workOrderCategory.$inferSelect;
-
-const categoryShow = (row: CategoryRow) => ({
-  ...auditFields(row),
-  name: row.name,
-  description: row.description,
-  demo: row.isDemo,
-});
-
-/** The three category kinds behave identically. */
-function categoryRoutes(path: string, table: CategoryTable): void {
-  const own = () => eq(table.companySettingsId, actor().companySettings.id);
-  const find = async (id: number) => {
-    const [row] = await db.select().from(table).where(and(eq(table.id, id), own()));
-    if (!row) throw notFound();
-    return row;
-  };
-  const may = (kind: "viewOther" | "editOther" | "deleteOther", row: CategoryRow) =>
-    can(kind, "CATEGORIES") || row.createdBy === actor().id;
-
-  router.get(path, async (_req, res) => {
-    assertCan("view", "CATEGORIES");
-    res.json((await db.select().from(table).where(own()).orderBy(asc(table.id))).map(categoryShow));
-  });
-
-  router.get(`${path}/:id`, async (req, res) => {
-    const row = await find(intParam(req));
-    if (!can("view", "CATEGORIES") || !may("viewOther", row)) throw forbidden();
-    res.json(categoryShow(row));
-  });
-
-  router.post(path, requireClient, async (req, res) => {
-    assertCan("create", "CATEGORIES");
-    const input = body(req, categoryBody);
-    const name = cleanText(input.name);
-    const [same] = await db
-      .select({ id: table.id })
-      .from(table)
-      .where(and(own(), sql`lower(${table.name}) = lower(${name})`));
-    if (same) throw new HttpError(406, "workOrders.categoryExists");
-    const [row] = await db
-      .insert(table)
-      .values({
-        name,
-        description: cleanText(input.description ?? null),
-        companySettingsId: actor().companySettings.id,
-        isDemo: false,
-        ...createdByActor(),
-      })
-      .returning();
-    res.json(categoryShow(row!));
-  });
-
-  router.patch(`${path}/:id`, requireClient, async (req, res) => {
-    const found = await find(intParam(req));
-    if (!may("editOther", found)) throw forbidden();
-    const input = body(req, categoryBody);
-    const [row] = await db
-      .update(table)
-      .set({
-        name: cleanText(input.name),
-        description: cleanText(input.description ?? null),
-        ...updatedByActor(),
-      })
-      .where(eq(table.id, found.id))
-      .returning();
-    res.json(categoryShow(row!));
-  });
-
-  router.delete(`${path}/:id`, requireClient, async (req, res) => {
-    const found = await find(intParam(req));
-    if (!may("deleteOther", found)) throw forbidden();
-    await db.delete(table).where(eq(table.id, found.id));
-    res.json(ok("Deleted successfully"));
-  });
-}
-
-categoryRoutes("/work-order-categories", workOrderCategory);
-categoryRoutes("/time-categories", timeCategory);
-categoryRoutes("/cost-categories", costCategory);
 
 type ChecklistRow = typeof checklist.$inferSelect;
 
@@ -125,7 +28,7 @@ async function checklistShows(rows: ChecklistRow[]) {
     .orderBy(asc(taskBase.createdAt), asc(taskBase.id));
   const [parts, users] = await Promise.all([
     taskBaseParts(links.map((l) => l.base)),
-    userMinisById(links.map((l) => l.base.userId)),
+    userMinis(links.map((l) => l.base.userId)),
   ]);
   return rows.map((row) => ({
     createdAt: row.createdAt,
@@ -148,9 +51,9 @@ async function ownChecklist(id: number): Promise<ChecklistRow> {
 }
 
 const checklistBody = z.object({
-  name: z.string().min(1),
-  description: z.string().nullish(),
-  category: z.string().nullish(),
+  name: zName,
+  description: zLong,
+  category: zShort,
   taskBases: z.array(taskBaseInput),
 });
 
@@ -199,8 +102,8 @@ router.post("/checklists", requireClient, async (req, res) => {
       .insert(checklist)
       .values({
         name: cleanText(input.name),
-        description: cleanText(input.description ?? null),
-        category: cleanText(input.category ?? null),
+        description: cleanText(input.description),
+        category: cleanText(input.category),
         companySettingsId: actor().companySettings.id,
       })
       .returning();
@@ -214,20 +117,23 @@ router.post("/checklists", requireClient, async (req, res) => {
 router.patch("/checklists/:id", requireClient, async (req, res) => {
   const found = await ownChecklist(intParam(req));
   assertCan("view", "SETTINGS");
-  const input = body(req, checklistBody);
-  await assertTaskBaseRefs(input.taskBases);
+  const input = patchBody(req, checklistBody);
+  await assertTaskBaseRefs(input.taskBases ?? []);
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(checklist)
       .set({
+        id: found.id,
         name: cleanText(input.name),
-        description: cleanText(input.description ?? null),
-        category: cleanText(input.category ?? null),
+        description: cleanText(input.description),
+        category: cleanText(input.category),
       })
       .where(eq(checklist.id, found.id))
       .returning();
-    await unlinkTaskBases(found.id, tx);
-    await linkTaskBases(found.id, input.taskBases, tx);
+    if (input.taskBases) {
+      await unlinkTaskBases(found.id, tx);
+      await linkTaskBases(found.id, input.taskBases, tx);
+    }
     return updated!;
   });
   const [shown] = await checklistShows([row]);

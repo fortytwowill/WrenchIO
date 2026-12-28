@@ -3,10 +3,13 @@ import { loadEnv } from "./env.ts";
 
 loadEnv();
 
-const flag = z
-  .enum(["true", "false", ""])
-  .default("")
-  .transform((v) => v === "true");
+/** An empty value means the default; anything but "true" or "false" stops the server. */
+const flag = (fallback = false) =>
+  z
+    .enum(["true", "false", ""])
+    .default("")
+    .transform((v) => (v === "" ? fallback : v === "true"));
+const withoutTrailingSlash = (url: string) => url.replace(/\/+$/, "");
 const optional = z
   .string()
   .default("")
@@ -18,7 +21,7 @@ const schema = z.object({
   PORT: int(3201),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   /** The address people open. Used for links in e-mails and for the origin check. */
-  APP_URL: z.url().default("http://localhost:5190"),
+  APP_URL: z.url().default("http://localhost:5190").transform(withoutTrailingSlash),
   /** Extra origins allowed to call the API with cookies, comma separated. */
   TRUSTED_ORIGINS: z.string().default(""),
   TRUST_PROXY: optional,
@@ -35,8 +38,8 @@ const schema = z.object({
 
   SMTP_URL: optional,
   EMAIL_FROM: z.string().default("WrenchIO <no-reply@wrenchio.local>"),
-  EMAIL_NOTIFICATIONS: flag,
-  INVITATION_VIA_EMAIL: flag,
+  EMAIL_NOTIFICATIONS: flag(),
+  INVITATION_VIA_EMAIL: flag(),
 
   OAUTH2_PROVIDER: optional,
   OAUTH2_CLIENT_ID: optional,
@@ -56,18 +59,18 @@ const schema = z.object({
   LDAP_LAST_NAME_ATTRIBUTE: z.string().default("sn"),
   LDAP_PHONE_ATTRIBUTE: z.string().default("telephoneNumber"),
   LDAP_JOB_TITLE_ATTRIBUTE: z.string().default("title"),
-  LDAP_SYNC_ENABLED: flag,
+  LDAP_SYNC_ENABLED: flag(),
   LDAP_SYNC_CRON: z.string().default("0 0,12 * * *"),
-  LDAP_SYNC_CREATE: z.string().default("true"),
-  LDAP_SYNC_UPDATE: z.string().default("true"),
-  LDAP_SYNC_DISABLE: flag,
+  LDAP_SYNC_CREATE: flag(true),
+  LDAP_SYNC_UPDATE: flag(true),
+  LDAP_SYNC_DISABLE: flag(),
   LDAP_ATTR_USERNAME: z.string().default("uid"),
   LDAP_OBJECT_CLASS: z.string().default("inetOrgPerson"),
   LDAP_ORG_ADMIN: z.string().default(""),
 
   PASSWORD_MIN_LENGTH: int(12),
   PASSWORD_MAX_LENGTH: int(128),
-  PASSWORD_CHECK_COMMON: z.string().default("true"),
+  PASSWORD_CHECK_COMMON: flag(true),
   /** E-mail addresses allowed to create a new company, comma separated. Empty: anyone. */
   ALLOWED_ORGANIZATION_ADMINS: z.string().default(""),
   RECAPTCHA_SITE_KEY: optional,
@@ -79,8 +82,8 @@ const schema = z.object({
   BUG_REPORT_MAX_ATTACHMENT_MB: int(5),
   UPLOAD_MAX_FILE_MB: int(35),
 
-  /** Per signed-in person or API key: 100/min and 1000/h. On unless "false". */
-  RATE_LIMIT_ENABLED: z.string().default("true"),
+  /** Limits per signed-in person or API key, and per address before sign-in. */
+  RATE_LIMIT_ENABLED: flag(true),
   SENTRY_DSN: optional,
   APP_VERSION: z.string().default("dev"),
 });
@@ -102,4 +105,4 @@ export const trustedOrigins = [
   ...config.TRUSTED_ORIGINS.split(",").map((o) => o.trim()),
 ]
   .filter(Boolean)
-  .map((o) => o.replace(/\/+$/, ""));
+  .map(withoutTrailingSlash);

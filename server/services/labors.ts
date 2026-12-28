@@ -1,16 +1,15 @@
 /** Time entries and the work order timer (Java `LaborService`). */
 import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { db, labor, ownUser, timeCategory, workOrder, type Tx } from "../db/index.ts";
+import { db, labor, ownUser, timeCategory, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds } from "../lib/dto.ts";
+import { auditFields, byIds, userMinis, categoryShow } from "../lib/dto.ts";
 import { enumName, ordinal, StatusStatus, TimeStatus } from "../lib/enums.ts";
 import { conflict, notFound } from "../lib/errors.ts";
-import { canEditWorkOrder, lockWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
-import { recordWorkOrderRevision } from "./work-order-audit.ts";
+import { canEditWorkOrder, lockWorkOrder } from "./work-order-access.ts";
 import { canViewPerson } from "./users.ts";
-import { userMinisById } from "./work-order-dto.ts";
+import { updateWorkOrder } from "./work-order-audit.ts";
 
 export type LaborRow = typeof labor.$inferSelect;
 export const RUNNING = TimeStatus.indexOf("RUNNING");
@@ -30,7 +29,7 @@ export async function rateVisibility(rows: Pick<LaborRow, "assignedToId">[]): Pr
 export async function laborShows(rows: LaborRow[]): Promise<Record<string, unknown>[]> {
   const [rateShown, users, categories] = await Promise.all([
     rateVisibility(rows),
-    userMinisById(rows.map((r) => r.assignedToId)),
+    userMinis(rows.map((r) => r.assignedToId)),
     byIds(timeCategory, rows.map((r) => r.timeCategoryId)),
   ]);
   return rows.map((r) => {
@@ -48,9 +47,7 @@ export async function laborShows(rows: LaborRow[]): Promise<Record<string, unkno
       hourlyRate: rateShown(r) ? r.hourlyRate : null,
       startedAt: r.startedAt,
       status: enumName(TimeStatus, r.status),
-      timeCategory: category
-        ? { ...auditFields(category), name: category.name, description: category.description, demo: category.isDemo }
-        : null,
+      timeCategory: category ? categoryShow(category) : null,
       demo: r.isDemo,
       cost: rateShown(r) ? laborCost(r) : null,
       endedAt: r.startedAt ? new Date(r.startedAt.getTime() + r.duration * 1000) : null,
@@ -101,20 +98,6 @@ export async function stopLabor(row: LaborRow, tx: Tx): Promise<LaborRow> {
   return stopped!;
 }
 
-/** Starting a timer also starts the work order. */
-async function startWorkOrder(row: WorkOrderRow, tx: Tx): Promise<void> {
-  const [after] = await tx
-    .update(workOrder)
-    .set({
-      status: ordinal(StatusStatus, "IN_PROGRESS"),
-      firstTimeToReact: row.firstTimeToReact ?? new Date(),
-      ...updatedByActor(),
-    })
-    .where(eq(workOrder.id, row.id))
-    .returning();
-  await recordWorkOrderRevision(row, after!, tx);
-}
-
 export interface TimerRequest {
   start: boolean;
   laborId: number | null;
@@ -127,7 +110,7 @@ export async function controlTimer(workOrderId: number, request: TimerRequest): 
   const me = actor();
   return db.transaction(async (tx) => {
     const wo = await lockWorkOrder(workOrderId, tx);
-    if (wo.companyId !== me.companyId || !(await canEditWorkOrder(wo))) throw notFound();
+    if (wo.companyId !== me.companyId || !(await canEditWorkOrder(wo, tx))) throw notFound();
     const mine = await tx
       .select()
       .from(labor)
@@ -135,7 +118,8 @@ export async function controlTimer(workOrderId: number, request: TimerRequest): 
       .orderBy(asc(labor.id));
     if (request.start) {
       const now = new Date();
-      await startWorkOrder(wo, tx);
+      // Starting a timer also starts the work order.
+      await updateWorkOrder(tx, wo, { status: ordinal(StatusStatus, "IN_PROGRESS"), firstTimeToReact: wo.firstTimeToReact ?? now });
       const current = mine[0];
       if (!current) {
         const [created] = await tx

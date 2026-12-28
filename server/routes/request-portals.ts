@@ -1,4 +1,5 @@
 /** `/request-portals` (Java RequestPortalController): the public forms people send requests through. */
+import { zName, zRef, zBool } from "../lib/inputs.ts";
 import { asc, eq, inArray } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -9,12 +10,11 @@ import { actor } from "../lib/context.ts";
 import { assetMini, auditFields, byIds, locationMini } from "../lib/dto.ts";
 import { enumName, Language, PortalFieldType } from "../lib/enums.ts";
 import { notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
-import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { signedUrl } from "../lib/storage.ts";
-import { assertRefs, findOwned, inCompany, refId } from "../lib/tenant.ts";
-import { ref } from "../services/planning-base.ts";
+import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { asCompanies } from "../db/scope.ts";
 
@@ -24,9 +24,9 @@ export const publicRouter = Router();
 type PortalRow = typeof requestPortal.$inferSelect;
 
 const portalInput = z.object({
-  title: z.string().max(255).refine((t) => t.trim() !== ""),
-  welcomeMessage: z.string().max(10_000).nullish(),
-  fields: z.array(z.object({ type: z.enum(PortalFieldType), location: ref, asset: ref, required: z.boolean().nullish() })).max(20).nullish(),
+  title: zName,
+  welcomeMessage: z.string().max(10_000).nullable().default(null),
+  fields: z.array(z.object({ type: z.enum(PortalFieldType), location: zRef, asset: zRef, required: zBool })).max(20).nullish(),
 });
 
 const searchFields: SearchFields = {
@@ -77,9 +77,9 @@ async function writeFields(tx: Tx, portalId: number, companyId: number, fields: 
       companyId,
       requestPortalId: portalId,
       type: f.type,
-      locationId: refId(f.location),
-      assetId: refId(f.asset),
-      required: f.required ?? false,
+      locationId: f.location,
+      assetId: f.asset,
+      required: f.required,
       ...createdByActor(),
     })),
   );
@@ -94,9 +94,7 @@ const byId = async (id: number) => (await shows(await db.select().from(requestPo
 
 router.post("/request-portals/search", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
-  const found = await searchPage(requestPortal, searchFields, body(req, searchCriteria), inCompany(requestPortal));
-  const rows = found.content.length ? await db.select().from(requestPortal).where(inArray(requestPortal.id, found.content)) : [];
-  res.json({ ...found, content: await shows(found.content.map((id) => rows.find((r) => r.id === id)!)) });
+  res.json(await searchRows(requestPortal, searchFields, body(req, searchCriteria), inCompany(requestPortal), shows));
 });
 
 router.post("/request-portals", requireClient, async (req, res) => {
@@ -107,7 +105,7 @@ router.post("/request-portals", requireClient, async (req, res) => {
   const id = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(requestPortal)
-      .values({ companyId, title: cleanText(input.title), welcomeMessage: cleanText(input.welcomeMessage ?? null), uuid: crypto.randomUUID(), ...createdByActor() })
+      .values({ companyId, title: cleanText(input.title), welcomeMessage: cleanText(input.welcomeMessage), uuid: crypto.randomUUID(), ...createdByActor() })
       .returning({ id: requestPortal.id });
     await writeFields(tx, row!.id!, companyId, input.fields);
     return row!.id!;
@@ -124,14 +122,14 @@ router.get("/request-portals/:id", requireClient, async (req, res) => {
 router.patch("/request-portals/:id", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const row = await findOwned(requestPortal, intParam(req));
-  const input = body(req, portalInput);
+  const input = patchBody(req, portalInput);
   await assertFieldRefs(input.fields);
   await db.transaction(async (tx) => {
     await tx
       .update(requestPortal)
-      .set({ title: cleanText(input.title), welcomeMessage: cleanText(input.welcomeMessage ?? null), ...updatedByActor() })
+      .set({ title: cleanText(input.title), welcomeMessage: cleanText(input.welcomeMessage), ...updatedByActor() })
       .where(eq(requestPortal.id, row.id!));
-    await writeFields(tx, row.id!, row.companyId, input.fields);
+    if (input.fields !== undefined) await writeFields(tx, row.id!, row.companyId, input.fields);
   });
   res.json(await byId(row.id!));
 });

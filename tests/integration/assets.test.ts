@@ -100,6 +100,22 @@ describe.skipIf(!TEST_DATABASE_URL)("assets and locations", () => {
     expect(await downtimes(asset)).toHaveLength(2);
   });
 
+  test("lists a vendor by its company name on the asset", async () => {
+    const vendor = await make("/vendors", { name: "Ann Acme", companyName: "Acme Corp" });
+    const asset = await make("/assets", { name: "Vendored", vendors: [{ id: vendor }] });
+    const shown = (await client.get<{ vendors: { companyName: string }[] }>(`/assets/${asset}`)).body;
+    expect(shown.vendors.map((v) => v.companyName)).toEqual(["Acme Corp"]);
+  });
+
+  test("a PATCH keeps what it leaves out and clears what it sets to null", async () => {
+    const id = await make("/assets", { name: "Kept", description: "Blue" });
+    const read = async () => (await client.get<{ name: string; description: string | null }>(`/assets/${id}`)).body;
+    expect((await patch(id, { name: "Renamed" })).status).toBe(200);
+    expect(await read()).toMatchObject({ name: "Renamed", description: "Blue" });
+    expect((await patch(id, { description: null })).status).toBe(200);
+    expect(await read()).toMatchObject({ name: "Renamed", description: null });
+  });
+
   test("takes one reading per period, fires triggers and averages them", async () => {
     const asset = await make("/assets", { name: "Compressor" });
     expect((await client.post("/meters", { name: "Bad", updateFrequency: 0, asset: { id: asset } })).status).toBe(406);
@@ -111,6 +127,7 @@ describe.skipIf(!TEST_DATABASE_URL)("assets and locations", () => {
       asset: { id: asset },
       triggerCondition: "MORE_THAN",
       value: 100,
+
     });
     const orders = async () => (await client.get<{ title: string }[]>(`/work-orders/asset/${asset}`)).body.map((w) => w.title);
 

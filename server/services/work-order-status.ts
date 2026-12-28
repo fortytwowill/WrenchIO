@@ -1,5 +1,5 @@
 /** `PATCH /work-orders/{id}/change-status` and everything a status change sets off. */
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import {
   additionalCost,
   comment,
@@ -7,32 +7,29 @@ import {
   db,
   fieldConfiguration,
   labor,
-  ownUser,
   partQuantity,
   request,
   task,
-  userSettings,
   workOrder,
   workOrderFiles,
   type Tx,
 } from "../db/index.ts";
-import { config } from "../config.ts";
-import { updatedByActor } from "../lib/audit.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { actor } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
 import { FieldType, ordinal, StatusStatus } from "../lib/enums.ts";
 import { conflict, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
-import { runWorkflows } from "../lib/workflows.ts";
+import { runWorkflows } from "./workflows.ts";
 import { stopDownTime } from "./assets.ts";
 import { RUNNING, runningLabors, stopLabor } from "./labors.ts";
 import { cleanText } from "./sanitize.ts";
 import { canEditWorkOrder, lockWorkOrder, type WorkOrderRow } from "./work-order-access.ts";
-import { recordWorkOrderRevision } from "./work-order-audit.ts";
 import { workOrderShow } from "./work-order-dto.ts";
 import type { StatusChange } from "./work-order-input.ts";
-import { rolesViewingSettings } from "./work-orders.ts";
+import { updateWorkOrder } from "./work-order-audit.ts";
+import { settingsManagers, mailRecipients } from "./audience.ts";
 
 const COMPLETE = ordinal(StatusStatus, "COMPLETE")!;
 
@@ -85,7 +82,7 @@ async function missingClosureData(wo: WorkOrderRow, tx: Tx): Promise<string | nu
 }
 
 async function assertStatusChange(wo: WorkOrderRow, dto: StatusChange, tx: Tx): Promise<void> {
-  if (!(await canEditWorkOrder(wo))) throw forbidden();
+  if (!(await canEditWorkOrder(wo, tx))) throw forbidden();
   if (dto.baseRevision != null || dto.activeTimerRuns != null) {
     if (dto.baseRevision == null) throw conflict("workOrders.statusRevisionRequired");
     if (dto.baseRevision !== wo.timerStatusRevision) throw conflict("workOrders.statusRevisionConflict");
@@ -119,39 +116,33 @@ export async function changeStatus(id: number, dto: StatusChange): Promise<void>
     if (!next) throw new HttpError(406, "workOrders.invalidStatus");
     await assertStatusChange(before, dto, tx);
     const done = next === "COMPLETE";
-    const [after] = await tx
-      .update(workOrder)
-      .set({
-        status: ordinal(StatusStatus, next),
-        signature: dto.signature ?? null,
-        feedback: cleanText(dto.feedback ?? null),
-        firstTimeToReact: before.firstTimeToReact ?? (next === "ON_HOLD" ? null : new Date()),
-        // Leaving or re-affirming a status is a decision a delayed timer start must respect.
-        timerStatusRevision: before.timerStatusRevision + 1,
-        ...(next === "IN_PROGRESS"
-          ? {}
-          : done
-            ? { completedById: me.id, completedOn: new Date() }
-            : { completedById: null, completedOn: null }),
-        ...updatedByActor(),
-      })
-      .where(eq(workOrder.id, id))
-      .returning();
+    const after = await updateWorkOrder(tx, before, {
+      status: ordinal(StatusStatus, next),
+      signature: dto.signature ?? null,
+      feedback: cleanText(dto.feedback ?? null),
+      firstTimeToReact: before.firstTimeToReact ?? (next === "ON_HOLD" ? null : new Date()),
+      // Leaving or re-affirming a status is a decision a delayed timer start must respect.
+      timerStatusRevision: before.timerStatusRevision + 1,
+      ...(next === "IN_PROGRESS"
+        ? {}
+        : done
+          ? { completedById: me.id, completedOn: new Date() }
+          : { completedById: null, completedOn: null }),
+    });
     if (next !== "IN_PROGRESS") {
       for (const running of await runningLabors(id, tx)) if (running.status === RUNNING) await stopLabor(running, tx);
     }
-    await recordWorkOrderRevision(before, after!, tx);
     let assetIsFree = false;
-    if (done && after!.assetId) {
+    if (done && after.assetId) {
       const [open] = await tx
         .select({ id: workOrder.id })
         .from(workOrder)
-        .where(and(eq(workOrder.assetId, after!.assetId), ne(workOrder.id, id), ne(workOrder.status, COMPLETE)))
+        .where(and(eq(workOrder.assetId, after.assetId), ne(workOrder.id, id), ne(workOrder.status, COMPLETE)))
         .orderBy(desc(workOrder.id))
         .limit(1);
       assetIsFree = !open;
     }
-    return { before, after: after!, assetIsFree };
+    return { before, after, assetIsFree };
   });
   if (outcome.assetIsFree) await stopDownTime(outcome.after.assetId!);
   await afterStatusChange(outcome.before, outcome.after);
@@ -170,7 +161,7 @@ async function afterStatusChange(before: WorkOrderRow, after: WorkOrderRow): Pro
 
   if (newStatus === "COMPLETE" && previousStatus !== "COMPLETE") {
     await notify({
-      userIds: await completionAdmins(after.companyId),
+      userIds: await settingsManagers(after.companyId),
       type: "WORK_ORDER",
       resourceId: id,
       messageKey: "workOrderCompleted",
@@ -182,31 +173,14 @@ async function afterStatusChange(before: WorkOrderRow, after: WorkOrderRow): Pro
     await tellRequester(after, after.parentRequestId, newStatus);
 }
 
-/** People who see settings and want work order e-mails. */
-async function completionAdmins(companyId: number): Promise<number[]> {
-  const users = await db
-    .select({ id: ownUser.id, roleId: ownUser.roleId })
-    .from(ownUser)
-    .innerJoin(userSettings, eq(userSettings.id, ownUser.userSettingsId))
-    .where(
-      and(eq(ownUser.companyId, companyId), eq(ownUser.enabled, true), eq(userSettings.emailUpdatesForWorkOrders, true)),
-    );
-  const viewers = await rolesViewingSettings(users.map((u) => u.roleId));
-  return users.filter((u) => viewers.has(u.roleId)).map((u) => u.id);
-}
-
 async function tellRequester(wo: WorkOrderRow, requestId: number, status: StatusStatus): Promise<void> {
   const [parent] = await db
     .select({ createdBy: request.createdBy, contact: request.contact })
     .from(request)
     .where(eq(request.id, requestId));
-  let email: string | null = null;
+  let to: string[] = [];
   if (parent?.createdBy) {
-    const [requester] = await db
-      .select({ email: ownUser.email })
-      .from(ownUser)
-      .where(inArray(ownUser.id, [parent.createdBy]));
-    email = requester?.email ?? null;
+    to = await mailRecipients([parent.createdBy], "requests");
     await notify({
       userIds: [parent.createdBy],
       includeActor: true,
@@ -216,14 +190,13 @@ async function tellRequester(wo: WorkOrderRow, requestId: number, status: Status
       params: { title: wo.title, status },
     });
   } else if (parent?.contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent.contact)) {
-    email = parent.contact;
+    to = [parent.contact];
   }
-  if (!email) return;
   await sendMail({
-    to: [email],
+    to,
     subjectKey: "email.requestUpdateSubject",
     template: "requester-update",
-    params: { workOrderLink: `${config.APP_URL}/app/work-orders/${wo.id}`, workOrderTitle: wo.title, status },
+    params: { workOrderLink: appLinks.workOrder(wo.id), workOrderTitle: wo.title, status },
     locale: actor().locale,
   });
 }

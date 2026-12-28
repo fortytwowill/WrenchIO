@@ -2,20 +2,16 @@
  * Stock of parts. Every change locks the part row inside the caller's transaction; what must only
  * happen once the change is committed (alerts, mail, webhooks) is returned as an `AfterCommit`.
  */
-import { and, desc, eq, inArray, ne, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, type SQL, or } from "drizzle-orm";
 import {
   db,
   type Tx,
   customer,
   file,
-  ownUser,
   part,
   partCategory,
   partQuantity,
   partTransaction,
-  role,
-  roleViewPermissions,
-  team,
   tPartCustomerAssociations,
   tPartFileAssociations,
   tPartTeamAssociations,
@@ -24,63 +20,43 @@ import {
   tTeamUserAssociations,
   vendor,
 } from "../db/index.ts";
-import { config } from "../config.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds, customerMini, fileShow, fileThumbnail, named, teamMini, userMini, vendorMini } from "../lib/dto.ts";
+import { auditFields, byIds, customerMini, fileShow, fileThumbnail, named, vendorMini, userMinis, partMini } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
-import { PermissionEntity, RoleCode } from "../lib/enums.ts";
 import { HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
-import { reportError, withoutQueryValues } from "../lib/sentry.ts";
-import { findOwned } from "../lib/tenant.ts";
-import { can } from "../lib/permissions.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { customFieldValuesByOwner } from "./custom-fields.ts";
-import { canView, groupBy, must } from "./inventory.ts";
 import { cleanText } from "./sanitize.ts";
+import { type Link, linked, teamUsers, teamMinis, pick } from "./links.ts";
+import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+import { settingsManagers, mailRecipients } from "./audience.ts";
+import { must, canView } from "./inventory.ts";
+import { findOwned } from "../lib/tenant.ts";
+import { can } from "../lib/permissions.ts";
 
 export type PartRow = typeof part.$inferSelect;
-export type AfterCommit = () => Promise<unknown>;
 export interface StockWorkOrder {
   id: number;
   title: string | null;
 }
 
-/** Runs side effects of a committed change; their failure must not turn the request into an error. */
-export async function afterCommit(effects: AfterCommit[]): Promise<void> {
-  for (const effect of effects) {
-    try {
-      await effect();
-    } catch (error) {
-      console.error(withoutQueryValues(error));
-      reportError(error);
-    }
-  }
-}
-
-export const partMini = (p: PartRow) => ({
-  id: p.id,
-  name: p.name,
-  description: p.description,
-  cost: p.cost,
-  unit: p.unit,
-  nonStock: p.nonStock,
-});
+export const partLinks = {
+  assignedTo: { table: tPartUserAssociations, owner: "idPart", ref: "idUser" },
+  teams: { table: tPartTeamAssociations, owner: "idPart", ref: "idTeam" },
+  vendors: { table: tPartVendorAssociations, owner: "idPart", ref: "idVendor" },
+  customers: { table: tPartCustomerAssociations, owner: "idPart", ref: "idCustomer" },
+  files: { table: tPartFileAssociations, owner: "idPart", ref: "idFile" },
+} satisfies Record<string, Link>;
 
 /** Users linked to each part, directly or through a team (Java `Part.getUsers`). */
 export async function partUserIds(partIds: number[], tx: Tx | typeof db = db): Promise<Map<number, number[]>> {
-  const direct = await tx
-    .select({ partId: tPartUserAssociations.idPart, userId: tPartUserAssociations.idUser })
-    .from(tPartUserAssociations)
-    .where(inArray(tPartUserAssociations.idPart, partIds));
-  const viaTeam = await tx
-    .select({ partId: tPartTeamAssociations.idPart, userId: tTeamUserAssociations.idUser })
-    .from(tPartTeamAssociations)
-    .innerJoin(tTeamUserAssociations, eq(tTeamUserAssociations.idTeam, tPartTeamAssociations.idTeam))
-    .where(inArray(tPartTeamAssociations.idPart, partIds));
+  const [direct, teams] = await Promise.all([linked(partLinks.assignedTo, partIds, tx), linked(partLinks.teams, partIds, tx)]);
+  const members = await linked(teamUsers, [...teams.values()].flat(), tx);
   return new Map(
-    [...groupBy([...direct, ...viaTeam], (r) => r.partId)].map(([id, rows]) => [id, [...new Set(rows.map((r) => r.userId))]]),
+    partIds.map((id) => [id, [...new Set([...(direct.get(id) ?? []), ...(teams.get(id) ?? []).flatMap((team) => members.get(team) ?? [])])]]),
   );
 }
 
@@ -88,45 +64,28 @@ export async function partUserIds(partIds: number[], tx: Tx | typeof db = db): P
 export async function partsShow(rows: PartRow[]) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
-  const [assigned, teamLinks, customerLinks, vendorLinks, fileLinks, customValues] = await Promise.all([
-    db.select().from(tPartUserAssociations).where(inArray(tPartUserAssociations.idPart, ids)),
-    db.select().from(tPartTeamAssociations).where(inArray(tPartTeamAssociations.idPart, ids)),
-    db.select().from(tPartCustomerAssociations).where(inArray(tPartCustomerAssociations.idPart, ids)),
-    db.select().from(tPartVendorAssociations).where(inArray(tPartVendorAssociations.idPart, ids)),
-    db.select().from(tPartFileAssociations).where(inArray(tPartFileAssociations.idPart, ids)),
+  const [assigned, teamIds, customerIds, vendorIds, fileIds, customValues] = await Promise.all([
+    linked(partLinks.assignedTo, ids),
+    linked(partLinks.teams, ids),
+    linked(partLinks.customers, ids),
+    linked(partLinks.vendors, ids),
+    linked(partLinks.files, ids),
     customFieldValuesByOwner("partId", ids),
   ]);
-  const teamUsers = teamLinks.length
-    ? await db.select().from(tTeamUserAssociations).where(inArray(tTeamUserAssociations.idTeam, teamLinks.map((l) => l.idTeam)))
-    : [];
-  const [categories, teams, customers, vendors, users] = await Promise.all([
+  const all = (map: Map<number, number[]>) => [...map.values()].flat();
+  const [categories, teams, customers, vendors, users, files] = await Promise.all([
     byIds(partCategory, rows.map((r) => r.categoryId)),
-    byIds(team, teamLinks.map((l) => l.idTeam)),
-    byIds(customer, customerLinks.map((l) => l.idCustomer)),
-    byIds(vendor, vendorLinks.map((l) => l.idVendor)),
-    byIds(ownUser, [...assigned, ...teamUsers].map((l) => l.idUser)),
+    teamMinis(all(teamIds)),
+    byIds(customer, all(customerIds)),
+    byIds(vendor, all(vendorIds)),
+    userMinis(all(assigned)),
+    byIds(file, [...rows.map((r) => r.imageId), ...all(fileIds)]),
   ]);
-  const files = await byIds(file, [
-    ...rows.map((r) => r.imageId),
-    ...fileLinks.map((l) => l.idFile),
-    ...[...users.values()].map((u) => u.imageId),
-  ]);
-  const mini = (userId: number) => {
-    const u = users.get(userId);
-    return userMini(u, u?.imageId ? files.get(u.imageId) : null);
-  };
-  const assignedBy = groupBy(assigned, (l) => l.idPart);
-  const teamsBy = groupBy(teamLinks, (l) => l.idPart);
-  const usersByTeam = groupBy(teamUsers, (l) => l.idTeam);
-  const customersBy = groupBy(customerLinks, (l) => l.idPart);
-  const vendorsBy = groupBy(vendorLinks, (l) => l.idPart);
-  const filesBy = groupBy(fileLinks, (l) => l.idPart);
-
   return rows.map((r) => ({
     ...auditFields(r),
     name: r.name,
     cost: r.cost,
-    category: r.categoryId ? named(categories.get(r.categoryId)) : null,
+    category: named(categories.get(r.categoryId ?? 0)),
     nonStock: r.nonStock,
     barcode: r.barcode,
     description: r.description,
@@ -135,20 +94,31 @@ export async function partsShow(rows: PartRow[]) {
     area: r.area,
     minQuantity: r.minQuantity,
     location: null,
-    image: fileThumbnail(r.imageId ? files.get(r.imageId) : null),
-    assignedTo: (assignedBy.get(r.id) ?? []).map((l) => mini(l.idUser)),
-    files: (filesBy.get(r.id) ?? []).map((l) => fileShow(files.get(l.idFile)!)),
-    customers: (customersBy.get(r.id) ?? []).map((l) => customerMini(customers.get(l.idCustomer))),
-    vendors: (vendorsBy.get(r.id) ?? []).map((l) => vendorMini(vendors.get(l.idVendor))),
-    teams: (teamsBy.get(r.id) ?? []).map((l) =>
-      teamMini(teams.get(l.idTeam), (usersByTeam.get(l.idTeam) ?? []).map((u) => mini(u.idUser))),
-    ),
+    image: fileThumbnail(files.get(r.imageId ?? 0)),
+    assignedTo: pick(users, assigned.get(r.id)),
+    files: pick(files, fileIds.get(r.id)).map(fileShow),
+    customers: pick(customers, customerIds.get(r.id)).map(customerMini),
+    vendors: pick(vendors, vendorIds.get(r.id)).map(vendorMini),
+    teams: pick(teams, teamIds.get(r.id)),
     unit: r.unit,
     customFieldValues: customValues.get(r.id) ?? [],
   }));
 }
 
 export const partShow = async (row: PartRow) => (await partsShow([row]))[0]!;
+
+/** `viewablePart` for lists: own, assigned user, or a member of an assigned team. */
+export function visibleParts(): SQL | undefined {
+  must(can("view", "PARTS_AND_MULTIPARTS"));
+  if (can("viewOther", "PARTS_AND_MULTIPARTS")) return undefined;
+  const me = actor().id;
+  const myTeams = db.select({ id: tTeamUserAssociations.idTeam }).from(tTeamUserAssociations).where(eq(tTeamUserAssociations.idUser, me));
+  return or(
+    eq(part.createdBy, me),
+    inArray(part.id, db.select({ id: tPartUserAssociations.idPart }).from(tPartUserAssociations).where(eq(tPartUserAssociations.idUser, me))),
+    inArray(part.id, db.select({ id: tPartTeamAssociations.idPart }).from(tPartTeamAssociations).where(inArray(tPartTeamAssociations.idTeam, myTeams))),
+  );
+}
 
 /** The part, if the actor may see it: 404 when missing, 403 otherwise. */
 export async function viewablePart(id: number): Promise<PartRow> {
@@ -199,50 +169,27 @@ export function quantityChanged(
 }
 
 async function lowStockAlert(tx: Tx, row: PartRow): Promise<AfterCommit> {
-  const managers = await tx
-    .select({ id: ownUser.id, email: ownUser.email })
-    .from(ownUser)
-    .innerJoin(role, eq(role.id, ownUser.roleId))
-    .innerJoin(
-      roleViewPermissions,
-      and(
-        eq(roleViewPermissions.roleId, role.id),
-        eq(roleViewPermissions.viewPermissions, PermissionEntity.indexOf("SETTINGS")),
-      ),
-    )
-    .where(
-      and(
-        eq(ownUser.companyId, row.companyId),
-        eq(ownUser.enabled, true),
-        notInArray(role.code, [RoleCode.indexOf("REQUESTER"), RoleCode.indexOf("VIEW_ONLY")]),
-      ),
-    );
-  const assigned = await tx
-    .select({ id: ownUser.id, email: ownUser.email })
-    .from(tPartUserAssociations)
-    .innerJoin(ownUser, eq(ownUser.id, tPartUserAssociations.idUser))
-    .where(and(eq(tPartUserAssociations.idPart, row.id), eq(ownUser.enabled, true)));
-  const users = [...new Map([...managers, ...assigned].map((u) => [u.id, u])).values()];
+  const assigned = (await linked(partLinks.assignedTo, [row.id], tx)).get(row.id) ?? [];
+  const userIds = [...new Set([...(await settingsManagers(row.companyId, tx)), ...assigned])];
   const who = actor();
 
   return async () => {
     // The person who used the part gets the in-app notice; only managers and assignees are mailed.
     await notify({
-      userIds: [...users.map((u) => u.id), who.id],
+      userIds: [...userIds, who.id],
       includeActor: true,
       type: "PART",
       resourceId: row.id,
       messageKey: "lowStock",
       params: { name: row.name },
     });
-    if (users.length)
-      await sendMail({
-        to: users.map((u) => u.email),
-        subjectKey: "email.lowStockSubject",
-        template: "low-stock",
-        params: { partName: row.name, partLink: `${config.APP_URL}/parts/${row.id}` },
-        locale: who.locale,
-      });
+    await sendMail({
+      to: await mailRecipients(userIds),
+      subjectKey: "email.lowStockSubject",
+      template: "low-stock",
+      params: { partName: row.name, partLink: appLinks.part(row.id) },
+      locale: who.locale,
+    });
   };
 }
 
@@ -326,8 +273,8 @@ export async function workOrderPartQuantities(workOrderIds: number[]) {
 }
 
 /** Another part of the company already carrying this barcode? */
-export async function assertFreeBarcode(barcode: string | null, exceptId?: number): Promise<void> {
-  if (barcode === null) return;
+export async function assertFreeBarcode(barcode: string | null | undefined, exceptId?: number): Promise<void> {
+  if (barcode == null) return;
   const where = [eq(part.companyId, actor().companyId), eq(part.barcode, barcode)];
   if (exceptId !== undefined) where.push(ne(part.id, exceptId));
   const [taken] = await db.select({ id: part.id }).from(part).where(and(...where)).limit(1);

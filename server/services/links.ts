@@ -1,8 +1,8 @@
 /** Many-to-many join tables and the mini DTOs reached through them. */
 import { and, asc, eq, exists, getTableColumns, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import { db, file, ownUser, team, tTeamUserAssociations, type Tx } from "../db/index.ts";
-import { byIds, teamMini, userMini, type UserMini } from "../lib/dto.ts";
+import { db, team, tTeamUserAssociations, type Tx } from "../db/index.ts";
+import { byIds, teamMini, userMinis } from "../lib/dto.ts";
 
 /** One direction of a join table: the column holding the owner and the column holding the ref. */
 export interface Link {
@@ -46,17 +46,12 @@ export async function linked(link: Link, ownerIds: number[], tx: Tx | typeof db 
   return out;
 }
 
-/** Replaces the refs of one owner. */
-export async function setLinks(link: Link, ownerId: number, refs: number[], tx: Tx | typeof db): Promise<void> {
+/** Replaces the refs of one owner; undefined keeps them. */
+export async function setLinks(link: Link, ownerId: number, refs: (number | string)[] | undefined, tx: Tx | typeof db): Promise<void> {
+  if (!refs) return;
   await tx.delete(link.table).where(eq(column(link, link.owner), ownerId));
   const ids = [...new Set(refs)];
   if (ids.length) await tx.insert(link.table).values(ids.map((id) => ({ [link.owner]: ownerId, [link.ref]: id })));
-}
-
-export async function userMinis(ids: (number | null | undefined)[]): Promise<Map<number, UserMini>> {
-  const users = await byIds(ownUser, ids);
-  const images = await byIds(file, [...users.values()].map((u) => u.imageId));
-  return new Map([...users].map(([id, u]) => [id, userMini(u, images.get(u.imageId ?? 0))!]));
 }
 
 export const teamUsers: Link = { table: tTeamUserAssociations, owner: "idTeam", ref: "idUser" };

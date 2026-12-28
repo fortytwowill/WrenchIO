@@ -8,8 +8,8 @@ import { asSystem, systemScope, withScope } from "../db/scope.ts";
 import { type Actor, loadActor, runAs } from "../lib/context.ts";
 import { forbidden, HttpError } from "../lib/errors.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { type Limit, tryConsume } from "../lib/rate-limit.ts";
-import { localeFromTag } from "../../src/i18n/locales.ts";
+import { type Limit, orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
+import { localeFromTag } from "../i18n/locales.ts";
 import { auth } from "./auth.ts";
 
 declare global {
@@ -63,9 +63,7 @@ async function resolve(req: Request): Promise<Actor | null> {
 
 /** A budget per address for one kind of anonymous request. */
 export const limitBy = (limit: Limit) => async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
-  if (config.RATE_LIMIT_ENABLED !== "false" && !(await tryConsume(limit, addressKey(req.ip)))) {
-    throw new HttpError(429, "errors.tooManyRequests");
-  }
+  if (config.RATE_LIMIT_ENABLED) await orTooManyRequests(tryConsume(limit, addressKey(req.ip)));
   next();
 };
 

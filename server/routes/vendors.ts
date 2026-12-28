@@ -1,4 +1,5 @@
 /** Vendors and customers: the directory of outside companies. */
+import { zName, zShort, zLong, zAmount, zCustomValues, zRef, complete } from "../lib/inputs.ts";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -6,40 +7,41 @@ import { db, currency, customer, vendor } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields, byIds } from "../lib/dto.ts";
-import { body, intParam, ok } from "../lib/http.ts";
-import { can } from "../lib/permissions.ts";
-import { searchCriteria, type SearchFields, searchPage } from "../lib/search.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { canView, must, mustViewList, ownScope } from "../services/inventory.ts";
+import { can, canEdit, assertCanDelete } from "../lib/permissions.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { assertRefs, findOwned, inCompany, pickScope } from "../lib/tenant.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "../services/custom-fields.ts";
-import { canDelete, canEdit, canView, customFields, must, mustViewList, number, ownScope, ref, requireClient, text } from "../services/inventory.ts";
-import { afterCommit } from "../services/parts.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { requireClient } from "../auth/require-actor.ts";
+import { afterCommit } from "../lib/after-commit.ts";
 
 export const router = Router();
 const ENTITY = "VENDORS_AND_CUSTOMERS";
 
 /** The columns both kinds share (Java `BasicInfos`). */
 const contact = {
-  name: z.string(),
-  address: text,
-  phone: text,
-  website: text,
-  email: text,
-  description: text,
-  rate: number,
-  customFields,
+  name: zName,
+  address: zShort,
+  phone: zShort,
+  website: zShort,
+  email: zShort,
+  description: zLong,
+  rate: zAmount.transform(Math.trunc),
+  customFields: zCustomValues,
 };
 type Contact = z.infer<z.ZodObject<typeof contact>>;
 
-const contactColumns = (input: Contact) => ({
+const contactColumns = (input: Partial<Contact>) => ({
   name: cleanText(input.name),
   address: cleanText(input.address),
   phone: cleanText(input.phone),
   website: cleanText(input.website),
   email: input.email,
   description: cleanText(input.description),
-  rate: Math.trunc(input.rate),
+  rate: input.rate,
 });
 
 const contactShow = (r: typeof vendor.$inferSelect | typeof customer.$inferSelect) => ({
@@ -70,15 +72,15 @@ const searchable = (table: typeof vendor | typeof customer): SearchFields => ({
 
 // Vendors
 
-const vendorBody = z.object({ ...contact, companyName: z.string(), vendorType: text });
-const vendorColumns = (input: z.infer<typeof vendorBody>) => ({
+const vendorBody = z.object({ ...contact, companyName: zName, vendorType: zShort });
+const vendorColumns = (input: Partial<z.infer<typeof vendorBody>>) => ({
   ...contactColumns(input),
   companyName: cleanText(input.companyName),
   vendorType: cleanText(input.vendorType),
 });
 
 async function vendorsShow(rows: (typeof vendor.$inferSelect)[]) {
-  const values = rows.length ? await customFieldValuesByOwner("vendorId", rows.map((r) => r.id)) : new Map();
+  const values = await customFieldValuesByOwner("vendorId", rows.map((r) => r.id));
   return rows.map((r) => ({
     ...contactShow(r),
     vendorType: r.vendorType,
@@ -90,14 +92,7 @@ async function vendorsShow(rows: (typeof vendor.$inferSelect)[]) {
 router.post("/vendors/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
   mustViewList(ENTITY);
-  const found = await searchPage(
-    vendor,
-    { ...searchable(vendor), companyName: vendor.companyName, vendorType: vendor.vendorType },
-    criteria,
-    and(inCompany(vendor), ownScope(ENTITY, vendor.createdBy)),
-  );
-  const byId = await byIds(vendor, found.content);
-  res.json({ ...found, content: await vendorsShow(found.content.map((id) => byId.get(id)!)) });
+  res.json(await searchRows(vendor, { ...searchable(vendor), companyName: vendor.companyName, vendorType: vendor.vendorType }, criteria, and(inCompany(vendor), ownScope(ENTITY, vendor.createdBy)), vendorsShow));
 });
 
 router.get("/vendors/mini", requireClient, async (_req, res) => {
@@ -122,10 +117,9 @@ router.post("/vendors", requireClient, async (req, res) => {
   const row = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(vendor)
-      .values({ ...vendorColumns(input), companyId: actor().companyId, isDemo: false, ...createdByActor() })
+      .values({ ...complete(vendorColumns(input)), companyId: actor().companyId, isDemo: false, ...createdByActor() })
       .returning();
-    if (input.customFields.length)
-      await setCustomFieldValues("VENDOR", "vendorId", created!.id, input.customFields, tx);
+    await setCustomFieldValues("VENDOR", "vendorId", created!.id, input.customFields, tx);
     return created!;
   });
   const shown = (await vendorsShow([row]))[0]!;
@@ -135,7 +129,7 @@ router.post("/vendors", requireClient, async (req, res) => {
 
 router.patch("/vendors/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const input = body(req, vendorBody);
+  const input = patchBody(req, vendorBody);
   const existing = await findOwned(vendor, id);
   must(canEdit(ENTITY, existing.createdBy));
   const row = await db.transaction(async (tx) => {
@@ -144,7 +138,7 @@ router.patch("/vendors/:id", requireClient, async (req, res) => {
       .set({ ...vendorColumns(input), ...updatedByActor() })
       .where(eq(vendor.id, id))
       .returning();
-    if (input.customFields.length) await setCustomFieldValues("VENDOR", "vendorId", id, input.customFields, tx);
+    await setCustomFieldValues("VENDOR", "vendorId", id, input.customFields, tx);
     return updated!;
   });
   res.json((await vendorsShow([row]))[0]);
@@ -152,39 +146,43 @@ router.patch("/vendors/:id", requireClient, async (req, res) => {
 
 router.delete("/vendors/:id", requireClient, async (req, res) => {
   const row = await findOwned(vendor, intParam(req));
-  must(canDelete(ENTITY, row.createdBy));
+  assertCanDelete(ENTITY, row.createdBy);
   await db.delete(vendor).where(eq(vendor.id, row.id));
   res.json(ok("Deleted successfully"));
 });
 
 // Customers
 
-const customerFields = {
+const customerBody = z.object({
   ...contact,
-  billingName: text,
-  billingAddress: text,
-  billingAddress2: text,
-  billingCurrency: ref,
-};
-const customerPatch = z.object(customerFields);
-const customerPost = z.object({ ...customerFields, customerType: text });
+  customerType: zShort,
+  billingName: zShort,
+  billingAddress: zShort,
+  billingAddress2: zShort,
+  billingCurrency: zRef,
+});
 
-const customerColumns = (input: z.infer<typeof customerPatch>) => ({
+const customerColumns = (input: Partial<z.infer<typeof customerBody>>) => ({
   ...contactColumns(input),
+  customerType: cleanText(input.customerType),
   billingName: cleanText(input.billingName),
   billingAddress: cleanText(input.billingAddress),
   billingAddress2: cleanText(input.billingAddress2),
-  billingCurrencyId: input.billingCurrency?.id ?? null,
+  billingCurrencyId: input.billingCurrency,
 });
 
 async function customersShow(rows: (typeof customer.$inferSelect)[]) {
-  const values = rows.length ? await customFieldValuesByOwner("customerId", rows.map((r) => r.id)) : new Map();
+  const [values, currencies] = await Promise.all([
+    customFieldValuesByOwner("customerId", rows.map((r) => r.id)),
+    byIds(currency, rows.map((r) => r.billingCurrencyId)),
+  ]);
   return rows.map((r) => ({
     ...contactShow(r),
     customerType: r.customerType,
     billingName: r.billingName,
     billingAddress: r.billingAddress,
     billingAddress2: r.billingAddress2,
+    billingCurrency: currencies.get(r.billingCurrencyId ?? 0) ?? null,
     customFieldValues: values.get(r.id) ?? [],
   }));
 }
@@ -192,14 +190,7 @@ async function customersShow(rows: (typeof customer.$inferSelect)[]) {
 router.post("/customers/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
   mustViewList(ENTITY);
-  const found = await searchPage(
-    customer,
-    { ...searchable(customer), customerType: customer.customerType, billingName: customer.billingName },
-    criteria,
-    and(inCompany(customer), ownScope(ENTITY, customer.createdBy)),
-  );
-  const byId = await byIds(customer, found.content);
-  res.json({ ...found, content: await customersShow(found.content.map((id) => byId.get(id)!)) });
+  res.json(await searchRows(customer, { ...searchable(customer), customerType: customer.customerType, billingName: customer.billingName }, criteria, and(inCompany(customer), ownScope(ENTITY, customer.createdBy)), customersShow));
 });
 
 router.get("/customers/mini", requireClient, async (_req, res) => {
@@ -219,22 +210,20 @@ router.get("/customers/:id", async (req, res) => {
 });
 
 router.post("/customers", requireClient, async (req, res) => {
-  const input = body(req, customerPost);
+  const input = body(req, customerBody);
   must(can("create", ENTITY));
   await assertRefs(currency, "billingCurrency", input.billingCurrency);
   const row = await db.transaction(async (tx) => {
     const [created] = await tx
       .insert(customer)
       .values({
-        ...customerColumns(input),
-        customerType: cleanText(input.customerType),
+        ...complete(customerColumns(input)),
         companyId: actor().companyId,
         isDemo: false,
         ...createdByActor(),
       })
       .returning();
-    if (input.customFields.length)
-      await setCustomFieldValues("CUSTOMER", "customerId", created!.id, input.customFields, tx);
+    await setCustomFieldValues("CUSTOMER", "customerId", created!.id, input.customFields, tx);
     return created!;
   });
   res.json((await customersShow([row]))[0]);
@@ -242,7 +231,7 @@ router.post("/customers", requireClient, async (req, res) => {
 
 router.patch("/customers/:id", requireClient, async (req, res) => {
   const id = intParam(req);
-  const input = body(req, customerPatch);
+  const input = patchBody(req, customerBody);
   const existing = await findOwned(customer, id);
   must(canEdit(ENTITY, existing.createdBy));
   await assertRefs(currency, "billingCurrency", input.billingCurrency);
@@ -252,7 +241,7 @@ router.patch("/customers/:id", requireClient, async (req, res) => {
       .set({ ...customerColumns(input), ...updatedByActor() })
       .where(eq(customer.id, id))
       .returning();
-    if (input.customFields.length) await setCustomFieldValues("CUSTOMER", "customerId", id, input.customFields, tx);
+    await setCustomFieldValues("CUSTOMER", "customerId", id, input.customFields, tx);
     return updated!;
   });
   res.json((await customersShow([row]))[0]);
@@ -260,7 +249,7 @@ router.patch("/customers/:id", requireClient, async (req, res) => {
 
 router.delete("/customers/:id", requireClient, async (req, res) => {
   const row = await findOwned(customer, intParam(req));
-  must(canDelete(ENTITY, row.createdBy));
+  assertCanDelete(ENTITY, row.createdBy);
   await db.delete(customer).where(eq(customer.id, row.id));
   res.json(ok("Deleted successfully"));
 });

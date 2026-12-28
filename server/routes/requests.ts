@@ -1,63 +1,48 @@
 /** `/requests` (Java RequestController), including the public portal submission. */
-import { and, count, eq, gt, inArray, isNull, like, notExists, or, sql } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { limitAnonymous, requireClient } from "../auth/require-actor.ts";
 import { config } from "../config.ts";
-import { CLAIM_MS } from "../jobs/portal-upload-cleanup.job.ts";
-import { asset, company, companySettings, db, systemDb, file, generalPreferences, location, request, requestCustomers, requestFiles, requestPortal, requestPortalField } from "../db/index.ts";
-import { linked } from "../services/links.ts";
+import { asset, company, companySettings, db, systemDb, file, generalPreferences, location, request, requestPortal, requestPortalField } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
-import { AssetStatus, Language } from "../lib/enums.ts";
+import { AssetStatus } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan, assertCanDelete, can } from "../lib/permissions.ts";
-import { searchCriteria, searchPage } from "../lib/search.ts";
+import { PORTAL_CLAIM_MS, uploadedThrough } from "../lib/portal-uploads.ts";
+import { searchCriteria, searchRows } from "../lib/search.ts";
 import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
-import { localeFromTag } from "../../src/i18n/locales.ts";
+import { localeOfLanguage } from "../lib/recipients.ts";
 import { t } from "../i18n/index.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
-import { assertBaseRefs, baseColumns, baseShape, idsOf, ref, workers } from "../services/planning-base.ts";
-import { listedCompanies } from "../services/preventive-maintenances.ts";
-import {
-  approveRequest,
-  assignedByRequest,
-  cancelRequest,
-  canViewRequest,
-  createRequest,
-  requestSearchFields,
-  requestShow,
-  requestShows,
-  requestStateWhere,
-  writeRequestLinks,
-} from "../services/requests.ts";
+import { assertBaseRefs, baseColumns, baseLinks, baseShape, writeBaseLinks } from "../services/planning-base.ts";
+import { approveRequest, cancelRequest, canViewRequest, createRequest, requestListScope, requestSearchFields, requestShow, requestShows, requestStateWhere, worksOnRequest } from "../services/requests.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { workOrderShow } from "../services/work-order-dto.ts";
 import { expandLocations } from "../services/work-order-search.ts";
 import { asCompanies } from "../db/scope.ts";
+import { zShort, zRef, zRequiredRef, complete } from "../lib/inputs.ts";
 
 export const router = Router();
 export const publicRouter = Router();
 
-const requestInput = z.object({ ...baseShape, contact: z.string().max(255).nullish(), audioDescription: ref });
+const requestInput = z.object({ ...baseShape, contact: zShort, audioDescription: zRef });
+type RequestInput = z.infer<typeof requestInput>;
+
+const columns = (input: Partial<RequestInput>) => ({
+  ...baseColumns(input),
+  contact: cleanText(input.contact),
+  audioDescriptionId: input.audioDescription,
+});
 
 router.post("/requests/search", async (req, res) => {
   const criteria = body(req, searchCriteria);
-  const who = actor();
-  if (!who.isSuperAdmin) assertCan("view", "REQUESTS");
+  if (!actor().isSuperAdmin) assertCan("view", "REQUESTS");
   const filters = await Promise.all(criteria.filterFields.map(expandLocations));
-  const scope = who.isSuperAdmin
-    ? undefined
-    : and(inArray(request.companyId, listedCompanies()), can("viewOther", "REQUESTS") ? undefined : eq(request.createdBy, who.id));
-  const found = await searchPage(
-    request,
-    requestSearchFields,
-    { ...criteria, filterFields: filters.filter((f) => f.field !== "status" && f.field !== "priority") },
-    and(scope, requestStateWhere(filters)),
-  );
-  const rows = found.content.length ? await db.select().from(request).where(inArray(request.id, found.content)) : [];
-  res.json({ ...found, content: await requestShows(found.content.map((id) => rows.find((r) => r.id === id)!)) });
+  const rest = { ...criteria, filterFields: filters.filter((f) => f.field !== "status" && f.field !== "priority") };
+  res.json(await searchRows(request, requestSearchFields, rest, and(requestListScope(), requestStateWhere(filters)), requestShows));
 });
 
 router.get("/requests/pending", async (_req, res) => {
@@ -80,20 +65,13 @@ router.post("/requests", requireClient, async (req, res) => {
   const input = body(req, requestInput);
   await assertBaseRefs(input);
   await assertRefs(file, "audioDescription", input.audioDescription);
-  await assertAttachable([input.image, input.audioDescription, ...(input.files ?? [])]);
+  await assertAttachable([input.audioDescription]);
   const who = actor();
-  const columns = baseColumns(input);
   const row = await createRequest(
     {
-      values: {
-        ...columns,
-        title: columns.title!,
-        contact: cleanText(input.contact ?? null),
-        audioDescriptionId: input.audioDescription?.id ?? null,
-        ...createdByActor(),
-      },
-      links: { assignedTo: idsOf(input.assignedTo), customers: idsOf(input.customers), files: idsOf(input.files) },
-      customFields: input.customFields ?? [],
+      values: { ...complete(columns(input)), ...createdByActor() },
+      links: input,
+      customFields: input.customFields,
     },
     { id: who.companyId, settingsId: who.companySettings.id },
     `${who.firstName} ${who.lastName}`,
@@ -105,35 +83,19 @@ router.post("/requests", requireClient, async (req, res) => {
 router.patch("/requests/:id", requireClient, async (req, res) => {
   const row = await findOwned(request, intParam(req));
   if (row.workOrderId !== null) throw new HttpError(406, "planning.patchApprovedRequest");
-  const assigned = (await assignedByRequest([row.id])).get(row.id) ?? [];
-  const who = actor();
-  // Java also let the people the request is assigned to edit it.
-  if (!can("editOther", "REQUESTS") && row.createdBy !== who.id && !(await workers(row, assigned)).includes(who.id)) {
-    throw forbidden();
-  }
-  const input = body(req, requestInput);
-  const held = { table: requestCustomers, owner: "requestId", ref: "customersId" };
-  await assertBaseRefs(input, (await linked(held, [row.id])).get(row.id));
+  // The people the request is assigned to may edit it too.
+  if (!can("editOther", "REQUESTS") && row.createdBy !== actor().id && !(await worksOnRequest(row))) throw forbidden();
+  const input = patchBody(req, requestInput);
+  await assertBaseRefs(input, { links: baseLinks.request, row });
   await assertRefs(file, "audioDescription", input.audioDescription);
-  const attached = await db.select({ id: requestFiles.filesId }).from(requestFiles).where(eq(requestFiles.requestId, row.id));
-  await assertAttachable(
-    [input.image, input.audioDescription, ...(input.files ?? [])],
-    [row.imageId, row.audioDescriptionId, ...attached.map((f) => f.id)],
-  );
+  await assertAttachable([input.audioDescription], [row.audioDescriptionId]);
   await db.transaction(async (tx) => {
-    const columns = baseColumns(input);
     await tx
       .update(request)
-      .set({
-        ...columns,
-        title: columns.title!,
-        contact: cleanText(input.contact ?? null),
-        audioDescriptionId: input.audioDescription?.id ?? null,
-        ...updatedByActor(),
-      })
+      .set({ ...columns(input), ...updatedByActor() })
       .where(eq(request.id, row.id));
-    await writeRequestLinks(tx, row.id, { assignedTo: idsOf(input.assignedTo), customers: idsOf(input.customers), files: idsOf(input.files) });
-    if (input.customFields?.length) await setCustomFieldValues("WORK_ORDER", "requestId", row.id, input.customFields, tx);
+    await writeBaseLinks(tx, baseLinks.request, row.id, input);
+    await setCustomFieldValues("WORK_ORDER", "requestId", row.id, input.customFields, tx);
   });
   res.json(await requestShow(await findOwned(request, row.id)));
 });
@@ -161,28 +123,22 @@ router.patch("/requests/:id/cancel", requireClient, async (req, res) => {
 router.delete("/requests/:id", requireClient, async (req, res) => {
   const row = await findOwned(request, intParam(req));
   assertCanDelete("REQUESTS", row.createdBy);
-  await db.transaction(async (tx) => {
-    await writeRequestLinks(tx, row.id, { assignedTo: [], customers: [], files: [] });
-    await tx.delete(request).where(eq(request.id, row.id));
-  });
+  await db.delete(request).where(eq(request.id, row.id));
   res.json(ok("Deleted successfully"));
 });
 
-/**
- * What an anonymous submitter may set. Java accepted the whole request, which let anyone attach the
- * company's users, teams and private files and read them back in the reply.
- */
+/** What an anonymous submitter may set: never the company's users, teams or private files. */
 const portalInput = z.object({
   title: baseShape.title,
   description: baseShape.description,
-  contact: z.string().max(255).nullish(),
+  contact: zShort,
   priority: baseShape.priority,
   dueDate: baseShape.dueDate,
-  asset: ref,
-  location: ref,
-  image: ref,
-  files: z.array(z.object({ id: z.number().int() })).max(20).nullish(),
-  audioDescription: ref,
+  asset: zRef,
+  location: zRef,
+  image: zRef,
+  files: z.array(zRequiredRef).max(20).nullish(),
+  audioDescription: zRef,
 });
 
 /** Only files uploaded through this portal lately, not yet part of a request. */
@@ -197,9 +153,8 @@ async function assertPortalFiles(ids: number[], companyId: number, uuid: string)
         eq(file.companyId, companyId),
         isNull(file.createdBy),
         eq(file.hidden, true),
-        gt(file.createdAt, new Date(Date.now() - CLAIM_MS)),
-        // Storage keys flatten the upload folder `company N/request-portal/<uuid>` into one segment.
-        like(file.path, `%request-portal_${uuid}/%`),
+        gt(file.createdAt, new Date(Date.now() - PORTAL_CLAIM_MS)),
+        uploadedThrough(uuid),
         notExists(
           db
             .select({ x: sql`1` })
@@ -229,7 +184,7 @@ async function portalCompany(companyId: number) {
     .innerJoin(companySettings, eq(companySettings.id, company.companySettingsId))
     .innerJoin(generalPreferences, eq(generalPreferences.id, companySettings.generalPreferencesId))
     .where(eq(company.id, companyId));
-  return { settingsId: row!.settingsId, locale: localeFromTag(row!.language === null ? null : Language[row!.language]) };
+  return { settingsId: row!.settingsId, locale: localeOfLanguage(row!.language) };
 }
 
 /** Only when the installation has a key; the portal then sends a token from the invisible challenge. */
@@ -254,32 +209,30 @@ publicRouter.post("/requests/portal/:uuid", limitAnonymous, async (req, res) => 
   await asCompanies([portal.companyId], async () => {
     const input = body(req, portalInput);
     const companyId = portal.companyId;
-    const fileIds = idsOf(input.files);
-    const attached = [...new Set([...fileIds, ...[input.image?.id, input.audioDescription?.id].filter((id) => id !== undefined)])];
+    const attached = [...new Set([...(input.files ?? []), input.image, input.audioDescription])].filter((id) => id !== null);
     await assertPortalFiles(attached, companyId, portal.uuid);
 
     // Only an asset or location field lets the submitter pick one; a fixed choice in that field wins.
     const fields = await db.select().from(requestPortalField).where(eq(requestPortalField.requestPortalId, portal.id));
     const assetField = fields.find((f) => f.type === "ASSET");
     const locationField = fields.find((f) => f.type === "LOCATION");
-    const assetId = assetField ? (assetField.assetId ?? input.asset?.id ?? null) : null;
-    const locationId = locationField ? (locationField.locationId ?? input.location?.id ?? null) : null;
+    const assetId = assetField ? (assetField.assetId ?? input.asset) : null;
+    const locationId = locationField ? (locationField.locationId ?? input.location) : null;
     await assertPortalRefs(companyId, assetId, locationId);
 
     const { settingsId, locale } = await portalCompany(companyId);
-    const columns = baseColumns({ ...input, estimatedDuration: 0 });
     const row = await createRequest(
       {
         values: {
-          ...columns,
-          title: columns.title!,
+          ...columns({ ...input, files: undefined }),
+          title: cleanText(input.title),
+          estimatedDuration: 0,
+          requiredSignature: false,
           assetId,
           locationId,
-          contact: cleanText(input.contact ?? null),
-          audioDescriptionId: input.audioDescription?.id ?? null,
           requestPortalId: portal.id,
         },
-        links: { assignedTo: [], customers: [], files: fileIds },
+        links: { files: input.files ?? [] },
         customFields: [],
       },
       { id: companyId, settingsId },
