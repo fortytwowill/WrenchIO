@@ -85,11 +85,18 @@ function addMonths(wall: Wall, months: number): Wall {
   return { ...wall, year, month, day: Math.min(wall.day, daysInMonth(year, month)) };
 }
 
-/** `frequency` periods after a date: the next run of a completion-based schedule. */
-export function addPeriod(date: Date, type: RecurrenceType, frequency: number, timeZone: string): Date {
-  if (type === "DAILY" || type === "WEEKLY") return addDays(date, frequency * (type === "WEEKLY" ? 7 : 1), timeZone);
-  const wall = addMonths(toWall(date, timeZone), frequency * (type === "YEARLY" ? 12 : 1));
-  return fromWall(wall, timeZone, date.getUTCMilliseconds());
+/** No schedule runs from this date on: a date object holds a few hundred thousand years more, then fails. */
+export const LAST_DATE = Date.UTC(9999, 0, 1);
+
+/** `frequency` periods after a date: the next run of a completion-based schedule. Null from `LAST_DATE` on. */
+export function addPeriod(date: Date, type: RecurrenceType, frequency: number, timeZone: string): Date | null {
+  const from = toWall(date, timeZone);
+  const wall =
+    type === "DAILY" || type === "WEEKLY"
+      ? { ...from, day: from.day + frequency * (type === "WEEKLY" ? 7 : 1) }
+      : addMonths(from, frequency * (type === "YEARLY" ? 12 : 1));
+  // A date out of range is NaN, which is not less either.
+  return asUtc(wall) < LAST_DATE ? fromWall(wall, timeZone, date.getUTCMilliseconds()) : null;
 }
 
 /**
@@ -110,9 +117,6 @@ function skipMonths(start: Wall, months: number, periods: number): Wall {
 
 /** How long before a run its reminder may be sent. */
 export const MAX_REMINDER_DAYS = 365;
-
-/** No schedule runs from this date on: a date object holds a few hundred thousand years more, then fails. */
-export const LAST_DATE = Date.UTC(9999, 0, 1);
 
 /**
  * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets the rule skip ahead; some earlier
