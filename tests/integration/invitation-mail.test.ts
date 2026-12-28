@@ -65,6 +65,19 @@ describe.skipIf(!TEST_DATABASE_URL)("invitation mail", () => {
     expect(box.to(guest)).toHaveLength(10);
   });
 
+  it("tells a company only so often that an address has an account", async () => {
+    const { email: taken } = await server.signUp("elsewhere");
+    const invite = await company();
+    const link = { disableSendingEmail: true };
+    for (let i = 0; i < 30; i++) expect((await invite([address()], link)).status).toBe(200);
+    const statuses = [];
+    for (let i = 0; i < 21; i++) statuses.push((await invite([taken], link)).status);
+    expect(statuses).toEqual([...Array<number>(20).fill(406), 429]);
+    // From then on the answer no longer depends on the address.
+    expect((await invite([address()], link)).status).toBe(429);
+    expect((await (await company())([address()], link)).status).toBe(200);
+  }, 60_000);
+
   it("has a budget for each company, which links handed out without mail do not use", async () => {
     const invite = await company();
     const many = (n: number) => Array.from({ length: n }, address);

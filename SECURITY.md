@@ -15,6 +15,8 @@ public issue.
   types a listed address first, before it has an account, gets it.
 - Without `INVITATION_VIA_EMAIL` (or with `APP_URL` on localhost) a new account is signed in at once, so
   sign-up says when an address already has one.
+- Inviting an address says when it already has an account, in any company. A company gets 20 such answers an
+  hour and 50 a day.
 - With `ALLOWED_ORGANIZATION_ADMINS` empty, the single sign-on provider can create a company for anyone
   it signs in, one per e-mail domain (public mail domains included). A listed address is not held to
   that, so list the people who need a second one.
