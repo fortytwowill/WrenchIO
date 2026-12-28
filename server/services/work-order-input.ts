@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 import { zRef } from "../lib/inputs.ts";
 import { baseShape } from "./planning-base.ts";
-import { taskBaseInput } from "./tasks.ts";
+import { taskBasesInput } from "./tasks.ts";
 
 export const workOrderPost = z.object({
   ...baseShape,
@@ -13,7 +13,7 @@ export const workOrderPost = z.object({
   assetStatus: z.enum(AssetStatus).nullish(),
   parentPreventiveMaintenance: zRef,
   /** Saved with the work order, so a copy never misses its checklist. */
-  tasks: z.array(taskBaseInput).nullish(),
+  tasks: taskBasesInput.nullish(),
 });
 export type WorkOrderPost = z.infer<typeof workOrderPost>;
 

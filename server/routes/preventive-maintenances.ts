@@ -20,7 +20,7 @@ import { viewableWhere } from "../services/work-order-access.ts";
 import { miniOf } from "../services/work-order-dto.ts";
 import { afterCommit, type AfterCommit } from "../lib/after-commit.ts";
 import { timeZoneOf } from "../services/days.ts";
-import { assertTaskBaseRefs, replaceTasks, taskBaseInput } from "../services/tasks.ts";
+import { assertTaskBaseRefs, replaceTasks, taskBasesInput } from "../services/tasks.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { zName, complete } from "../lib/inputs.ts";
 
@@ -28,7 +28,7 @@ export const router = Router();
 const pm = preventiveMaintenance;
 
 const patchSchema = z.object({ ...baseShape, name: zName });
-const postSchema = z.object({ ...patchSchema.shape, ...scheduleInput.shape, tasks: z.array(taskBaseInput).optional() });
+const postSchema = z.object({ ...patchSchema.shape, ...scheduleInput.shape, tasks: taskBasesInput.optional() });
 
 async function show(id: number) {
   const rows = await db.select().from(pm).where(eq(pm.id, id));

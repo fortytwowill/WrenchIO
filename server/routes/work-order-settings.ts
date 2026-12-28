@@ -6,13 +6,13 @@ import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { checklist, checklistTaskBases, db, fieldConfiguration, task, taskBase, workOrderConfiguration, type Tx } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
-import { byIds, userMinis } from "../lib/dto.ts";
+import { byIds, groupBy, userMinis } from "../lib/dto.ts";
 import { enumName, FieldType } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { cleanText } from "../services/sanitize.ts";
-import { assertTaskBaseRefs, createTaskBase, taskBaseInput, taskBaseParts } from "../services/tasks.ts";
+import { assertTaskBaseRefs, createTaskBase, taskBasesInput, taskBaseParts } from "../services/tasks.ts";
 
 export const router = Router();
 
@@ -30,13 +30,12 @@ async function checklistShows(rows: ChecklistRow[]) {
     taskBaseParts(links.map((l) => l.base)),
     userMinis(links.map((l) => l.base.userId)),
   ]);
+  const linksByChecklist = groupBy(links, (l) => l.checklistId);
   return rows.map((row) => ({
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     id: row.id,
-    taskBases: links
-      .filter((l) => l.checklistId === row.id)
-      .map((l) => ({ ...parts.get(l.base.id)!, user: l.base.userId ? (users.get(l.base.userId) ?? null) : null })),
+    taskBases: (linksByChecklist.get(row.id) ?? []).map((l) => ({ ...parts.get(l.base.id)!, user: l.base.userId ? (users.get(l.base.userId) ?? null) : null })),
     name: row.name,
     description: row.description,
     category: row.category,
@@ -54,7 +53,7 @@ const checklistBody = z.object({
   name: zName,
   description: zLong,
   category: zShort,
-  taskBases: z.array(taskBaseInput),
+  taskBases: taskBasesInput,
 });
 
 async function linkTaskBases(checklistId: number, inputs: z.infer<typeof checklistBody>["taskBases"], tx: Tx) {
