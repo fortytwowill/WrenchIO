@@ -2,7 +2,7 @@
  * Stock of parts. Every change locks the part row inside the caller's transaction; what must only
  * happen once the change is committed (alerts, mail, webhooks) is returned as an `AfterCommit`.
  */
-import { and, desc, eq, inArray, ne, type SQL, or } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, type SQL, or, sql } from "drizzle-orm";
 import {
   db,
   type Tx,
@@ -118,6 +118,23 @@ export function visibleParts(): SQL | undefined {
     inArray(part.id, db.select({ id: tPartUserAssociations.idPart }).from(tPartUserAssociations).where(eq(tPartUserAssociations.idUser, me))),
     inArray(part.id, db.select({ id: tPartTeamAssociations.idPart }).from(tPartTeamAssociations).where(inArray(tPartTeamAssociations.idTeam, myTeams))),
   );
+}
+
+/**
+ * Parts named by a pick list or another record: in full where the actor may open the part, else only the
+ * id and name, which a form needs to keep the link.
+ */
+export async function readableParts(rows: Parameters<typeof partMini>[0][]) {
+  const mine = can("view", "PARTS_AND_MULTIPARTS") ? visibleParts() : sql`false`;
+  const open = mine && rows.length ? await db.select({ id: part.id }).from(part).where(and(inArray(part.id, rows.map((r) => r.id)), mine)) : rows;
+  const ids = new Set(open.map((r) => r.id));
+  return rows.map((r) => (ids.has(r.id) ? partMini(r) : { id: r.id, name: r.name }));
+}
+
+/** Its creator and the people it is assigned to may edit it too, while they may view parts. */
+export function canEditPart(row: PartRow, users: number[]): boolean {
+  if (can("editOther", "PARTS_AND_MULTIPARTS")) return true;
+  return can("view", "PARTS_AND_MULTIPARTS") && (row.createdBy === actor().id || users.includes(actor().id));
 }
 
 /** The part, if the actor may see it: 404 when missing, 403 otherwise. */

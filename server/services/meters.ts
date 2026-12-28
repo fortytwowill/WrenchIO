@@ -30,9 +30,9 @@ export type MeterRow = typeof meter.$inferSelect;
 
 export const meterUsers: Link = { table: tMeterUserAssociations, owner: "idMeter", ref: "idUser" };
 
-export async function lastReadings(meterIds: number[]): Promise<Map<number, Date>> {
+export async function lastReadings(meterIds: number[], tx: Tx | typeof db = db): Promise<Map<number, Date>> {
   if (!meterIds.length) return new Map();
-  const rows = await db
+  const rows = await tx
     .selectDistinctOn([reading.meterId], { meterId: reading.meterId, at: reading.createdAt })
     .from(reading)
     .where(inArray(reading.meterId, meterIds))
@@ -92,7 +92,9 @@ export async function meterViewable(row: MeterRow): Promise<boolean> {
 }
 
 export async function meterEditable(row: MeterRow): Promise<boolean> {
-  if (can("editOther", "METERS") || row.createdBy === actor().id) return true;
+  if (can("editOther", "METERS")) return true;
+  if (!can("view", "METERS")) return false;
+  if (row.createdBy === actor().id) return true;
   return (await meterUserIds(row.id)).includes(actor().id);
 }
 

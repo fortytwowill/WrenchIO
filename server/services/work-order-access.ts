@@ -60,8 +60,8 @@ export function viewableWhere(): SQL {
 }
 
 /** Whether the actor may open this work order; the same rule as the lists, checked in the database. */
-export async function canViewWorkOrder(row: WorkOrderRow): Promise<boolean> {
-  const [hit] = await db
+export async function canViewWorkOrder(row: WorkOrderRow, tx: Tx | typeof db = db): Promise<boolean> {
+  const [hit] = await tx
     .select({ id: workOrder.id })
     .from(workOrder)
     .where(and(eq(workOrder.id, row.id), viewableWhere()))
@@ -69,8 +69,11 @@ export async function canViewWorkOrder(row: WorkOrderRow): Promise<boolean> {
   return hit !== undefined;
 }
 
+/** Having made it or being on it is enough only while the actor may open it: a changed role ends both. */
 export async function canEditWorkOrder(row: WorkOrderRow, tx: Tx | typeof db = db): Promise<boolean> {
-  return can("editOther", "WORK_ORDERS") || row.createdBy === actor().id || (await workOrderUserIds(row, tx)).includes(actor().id);
+  if (can("editOther", "WORK_ORDERS")) return true;
+  const own = row.createdBy === actor().id || (await workOrderUserIds(row, tx)).includes(actor().id);
+  return own && canViewWorkOrder(row, tx);
 }
 
 /** Comments follow edit rights; a requester may still talk on the work order raised from their request. */
@@ -82,7 +85,7 @@ export async function canCommentWorkOrder(row: WorkOrderRow): Promise<boolean> {
 }
 
 export const canDeleteWorkOrder = (row: WorkOrderRow): boolean =>
-  can("deleteOther", "WORK_ORDERS") || row.createdBy === actor().id;
+  can("deleteOther", "WORK_ORDERS") || (can("view", "WORK_ORDERS") && row.createdBy === actor().id);
 
 export async function findWorkOrder(id: number, tx: Tx | typeof db = db): Promise<WorkOrderRow> {
   const [row] = await tx.select().from(workOrder).where(eq(workOrder.id, id));

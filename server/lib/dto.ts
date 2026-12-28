@@ -87,7 +87,7 @@ export const vendorMini = (v: { id: number; companyName: string | null } | null 
 
 export const customerMini = (c: { id: number; name: string | null } | null | undefined) => named(c);
 
-export const partMini = (p: typeof part.$inferSelect) => ({
+export const partMini = (p: Pick<typeof part.$inferSelect, "id" | "name" | "description" | "cost" | "unit" | "nonStock">) => ({
   id: p.id,
   name: p.name,
   description: p.description,

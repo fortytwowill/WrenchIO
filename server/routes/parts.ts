@@ -9,17 +9,16 @@ import { conflict, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { must, mustViewList } from "../services/inventory.ts";
-import { can, canEdit, assertCanDelete } from "../lib/permissions.ts";
+import { can, assertCanDelete } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { assertAttachable, assertPickable, assertRefs, findOwned, inCompany, assertSettingsRefs } from "../lib/tenant.ts";
 import { joined, type Link, linked, setLinks } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
 import { lockUnusedPart } from "../services/history.ts";
-import { assertFreeBarcode, lockPart, type PartRow, partShow, partsShow, partUserIds, quantityChanged, restockPart, viewablePart, partLinks, visibleParts } from "../services/parts.ts";
+import { assertFreeBarcode, canEditPart, lockPart, partLinks, type PartRow, partShow, partsShow, partUserIds, quantityChanged, readableParts, restockPart, viewablePart, visibleParts } from "../services/parts.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { requireClient } from "../auth/require-actor.ts";
-import { partMini } from "../lib/dto.ts";
 import { afterCommit } from "../lib/after-commit.ts";
 
 export const router = Router();
@@ -127,7 +126,7 @@ router.post("/parts/search", async (req, res) => {
 router.get("/parts/mini", requireClient, async (_req, res) => {
   mustViewList(ENTITY);
   const rows = await db.select().from(part).where(inCompany(part)).orderBy(part.id);
-  res.json(rows.map(partMini));
+  res.json(await readableParts(rows));
 });
 
 router.get("/parts/:id", async (req, res) => {
@@ -160,8 +159,7 @@ router.post("/parts/:id/restock", requireClient, async (req, res) => {
   const id = intParam(req);
   const input = body(req, z.object({ quantity: z.number().min(0), description: zLong }));
   const existing = await findOwned(part, id);
-  const assigned = (await partUserIds([id])).get(id)?.includes(actor().id) ?? false;
-  must(canEdit(ENTITY, existing.createdBy) || assigned);
+  must(canEditPart(existing, (await partUserIds([id])).get(id) ?? []));
   const effect = await db.transaction((tx) => restockPart(tx, id, input.quantity, input.description));
   await afterCommit([effect]);
   res.json(ok("Restocked successfully"));
@@ -198,7 +196,7 @@ router.patch("/parts/:id", requireClient, async (req, res) => {
   const { expectedQuantity, ...input } = patchBody(req, partPatch);
   const existing = await findOwned(part, id);
   const usersBefore = (await partUserIds([id])).get(id) ?? [];
-  must(canEdit(ENTITY, existing.createdBy) || usersBefore.includes(actor().id));
+  must(canEditPart(existing, usersBefore));
   await checkRefs(input, existing);
   await assertFreeBarcode(input.barcode, id);
   const before = await partShow(existing);

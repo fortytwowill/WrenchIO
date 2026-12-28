@@ -898,6 +898,10 @@ whatever its other letters say.
 | Comment | Anyone who may view the work order | Its author, while they may comment | Its author, while they may comment |
 | Task, time, cost, part used, link | As the work order | As editing the work order | As editing the work order |
 
+Being on a work order, request, asset, location, meter or part, or having created it, lets someone edit it
+only while they may view it: a role that loses V loses both. The same goes for the tasks of a preventive
+maintenance.
+
 "Is on it" means primary user, additional assignee or member of the team.
 
 Search lists show exactly the records the View column allows.
@@ -907,6 +911,7 @@ Search lists show exactly the records the View column allows.
 | Approve or reject a request | V on settings or the Limited administrator role, with E on requests. Approving also needs C on work orders |
 | Approve or reject a purchase order | E on purchase orders |
 | Change an approved purchase order | Its details: E on purchase orders. Its part lines: nobody |
+| Delete an approved purchase order | D on purchase orders, or its creator with E |
 | Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
 | API keys | V on settings, and only one's own keys |
 | Change or delete a custom role | V on settings, for a role that can do no more than theirs |
@@ -925,6 +930,7 @@ Search lists show exactly the records the View column allows.
 
 The pick lists of parts, sets and meters need V on them. Those of assets and locations, and finding an asset by
 its code, need V on them or C on requests or work orders. Each shows the whole company's names.
+The pick lists of parts and sets, and an asset's parts, show only the name of a part the person may not open.
 
 The pick lists of people and teams show the whole company's names, whatever "view others'" says
 ([known limits](../../SECURITY.md#known-limits)).

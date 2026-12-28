@@ -40,3 +40,8 @@ export type PartLine = {
 export const canEditOrder = ({ canEdit, canEditOther }: Pick<ReturnType<typeof useAuth>, "canEdit" | "canEditOther">, order: PORow) =>
   canEditOther(PermissionEntity.PURCHASE_ORDERS) ||
   (order.status !== "APPROVED" && canEdit(PermissionEntity.PURCHASE_ORDERS, order));
+
+/** Once it is approved, having created it is no longer enough to delete it. */
+export const canDeleteOrder = ({ canDelete, canEditOther }: Pick<ReturnType<typeof useAuth>, "canDelete" | "canEditOther">, order: PORow) =>
+  canDelete(PermissionEntity.PURCHASE_ORDERS, order) &&
+  (order.status !== "APPROVED" || canEditOther(PermissionEntity.PURCHASE_ORDERS) || canDelete(PermissionEntity.PURCHASE_ORDERS, {}));

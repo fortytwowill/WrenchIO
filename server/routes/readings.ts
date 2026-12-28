@@ -5,12 +5,11 @@ import { requireClient } from "../auth/require-actor.ts";
 import { db, meter, reading } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields } from "../lib/dto.ts";
-import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
+import { badRequest, forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { findOwned } from "../lib/tenant.ts";
-import { accessibleMeter, lastReadings, meterEditable, nextReadingDay } from "../services/meters.ts";
+import { accessibleMeter, meterEditable } from "../services/meters.ts";
 import { histogram, recordReading, reviseReading } from "../services/readings.ts";
-import { dayOf } from "../services/days.ts";
 import { zRef, zDate } from "../lib/inputs.ts";
 
 export const router = Router();
@@ -40,11 +39,6 @@ router.post("/readings", requireClient, async (req, res) => {
   const input = body(req, createBody);
   if (input.meter == null) throw badRequest("errors.invalidReference", { field: "meter" });
   const found = await accessibleMeter(input.meter, "edit");
-  const last = (await lastReadings([found.id])).get(found.id);
-  if (last) {
-    const zone = actor().preferences.timeZone;
-    if (dayOf(new Date(), zone) < nextReadingDay(last, found.updateFrequency, zone)) throw new HttpError(406, "assets.frequencyNotRespected");
-  }
   res.json(readingShow(await recordReading(found, input.value)));
 });
 

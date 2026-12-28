@@ -13,6 +13,8 @@ import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts"
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import {
   assetInput,
+  assetReplies,
+  assetReply,
   childrenScope,
   createAsset,
   deleteAsset,
@@ -27,7 +29,7 @@ import { pageable } from "../services/pageable.ts";
 import { portalCompany } from "../services/public-mini.ts";
 import { locationViewable } from "../services/locations.ts";
 import { asCompanies } from "../db/scope.ts";
-import { assetLinks, assetShows, assetShow } from "../services/asset-dto.ts";
+import { assetLinks } from "../services/asset-dto.ts";
 import { viewablePart } from "../services/parts.ts";
 
 export const router = Router();
@@ -70,7 +72,7 @@ const sortable = { id: asset.id, name: asset.name, customId: asset.customId, cre
 router.post("/assets/search", async (req, res) => {
   // A platform administrator lists every asset of the company.
   const visible = actor().role.type === "ROLE_CLIENT" ? visibleAssets() : undefined;
-  res.json(await searchRows(asset, fields, body(req, searchCriteria), and(inCompany(asset), visible), assetShows));
+  res.json(await searchRows(asset, fields, body(req, searchCriteria), and(inCompany(asset), visible), assetReplies));
 });
 
 async function byCode(column: "nfcId" | "barCode", value: unknown) {
@@ -109,7 +111,7 @@ publicRouter.get("/assets/public/mini/:portalUUID", async (req, res) => {
 router.get("/assets/location/:id", async (req, res) => {
   const id = intParam(req);
   if (!(await locationViewable(await findOwned(location, id)))) throw forbidden();
-  res.json(await assetShows(await listAssets(and(inCompany(asset), eq(asset.locationId, id), visibleAssets())!)));
+  res.json(await assetReplies(await listAssets(and(inCompany(asset), eq(asset.locationId, id), visibleAssets())!)));
 });
 
 router.get("/assets/part/:id", async (req, res) => {
@@ -117,7 +119,7 @@ router.get("/assets/part/:id", async (req, res) => {
   const visible = visibleAssets();
   const owners = await linked({ ...assetLinks.parts, owner: "idPart", ref: "idAsset" }, [row.id]);
   const ids = owners.get(row.id) ?? [];
-  res.json(ids.length ? await assetShows(await listAssets(and(inCompany(asset), inArray(asset.id, ids), visible)!)) : []);
+  res.json(ids.length ? await assetReplies(await listAssets(and(inCompany(asset), inArray(asset.id, ids), visible)!)) : []);
 });
 
 router.get("/assets/children/:id/paginated", async (req, res) => {
@@ -133,15 +135,15 @@ router.get("/assets/children/:id/paginated", async (req, res) => {
       .offset(at.pageNum * at.pageSize),
     db.select({ n: count() }).from(asset).where(where),
   ]);
-  res.json(page(await assetShows(rows), total!.n, at));
+  res.json(page(await assetReplies(rows), total!.n, at));
 });
 
 router.get("/assets/children/:id", async (req, res) => {
-  res.json(await assetShows(await listAssets(await childrenScope(intParam(req)))));
+  res.json(await assetReplies(await listAssets(await childrenScope(intParam(req)))));
 });
 
 router.get("/assets/:id", async (req, res) => {
-  res.json(await assetShow(await viewableAsset(intParam(req))));
+  res.json(await assetReply(await viewableAsset(intParam(req))));
 });
 
 router.post("/assets", requireClient, async (req, res) => {

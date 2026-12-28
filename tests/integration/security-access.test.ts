@@ -274,6 +274,73 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("records of someone whose role lost the view right", () => {
+    it("can no longer be read or changed through having made them or being on them", async () => {
+      const all = ["WORK_ORDERS", "ASSETS", "LOCATIONS", "METERS", "PARTS_AND_MULTIPARTS", "PREVENTIVE_MAINTENANCES", "REQUESTS"];
+      const roleId = (await made(admin, "POST", "/roles", { name: `worker ${uid()}`, viewPermissions: all, createPermissions: all })).id;
+      const worker = await join(roleId, "demoted");
+      const make = async (client: Client, more: object) => {
+        const asset = (await made(client, "POST", "/assets", { name: "a", ...more })).id;
+        const plan = { name: "p", title: "p", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: "2040-01-01" };
+        const pm = (await made(client, "POST", "/preventive-maintenances", { ...plan, ...more })).id;
+        return {
+          [`/work-orders/${(await made(client, "POST", "/work-orders", { title: "w", ...more })).id}`]: { title: "w2" },
+          [`/requests/${(await made(client, "POST", "/requests", { title: "r", ...more })).id}`]: { title: "r2" },
+          [`/parts/${(await made(client, "POST", "/parts", { name: "p", cost: 1, quantity: 1, ...more })).id}`]: { name: "p2" },
+          [`/assets/${asset}`]: { name: "a2" },
+          [`/locations/${(await made(client, "POST", "/locations", { name: "l", workers: [ref(worker.id)] })).id}`]: { name: "l2" },
+          [`/meters/${(await made(client, "POST", "/meters", { name: "m", updateFrequency: 1, asset: ref(asset), users: [ref(worker.id)] })).id}`]: { name: "m2" },
+          [`/tasks/preventive-maintenance/${pm}`]: [],
+        };
+      };
+      const records = Object.entries({ ...(await make(admin, { assignedTo: [ref(worker.id)] })), ...(await make(worker.client, {})) });
+      const own = (await made(worker.client, "POST", "/work-orders", { title: "mine" })).id;
+      const change = async (client: Client) => {
+        const seen: Record<string, number> = {};
+        for (const [path, input] of records) seen[path] = await status(client, "PATCH", path, input);
+        return seen;
+      };
+      expect(Object.values(await change(worker.client)).every((s) => s === 200)).toBe(true);
+      await made(admin, "PATCH", `/roles/${roleId}`, { name: `emptied ${uid()}`, viewPermissions: [], createPermissions: all });
+      const after = await change(worker.client);
+      expect(Object.entries(after).filter(([, s]) => s !== 403 && s !== 404)).toEqual([]);
+      const part = records.find(([path]) => path.startsWith("/parts/"))![0];
+      expect(await status(worker.client, "POST", `${part}/restock`, { quantity: 1 })).toBe(403);
+      expect(await status(worker.client, "DELETE", `/work-orders/${own}`)).toBe(403);
+      expect(await status(admin, "DELETE", `/work-orders/${own}`)).toBe(200);
+    });
+  });
+
+  describe("meter readings", () => {
+    it("sent at once are taken only as often as the meter allows, and set off its triggers once", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "read" })).id;
+      const meter = (await made(admin, "POST", "/meters", { name: "read", updateFrequency: 1, asset: ref(asset) })).id;
+      await made(admin, "POST", "/work-order-meter-triggers", { name: "t", title: `raised ${meter}`, triggerCondition: "MORE_THAN", value: 1, meter: ref(meter) });
+      const sent = await Promise.all(Array.from({ length: 6 }, () => status(admin, "POST", "/readings", { meter: ref(meter), value: 5 })));
+      expect(sent.sort()).toEqual([200, 406, 406, 406, 406, 406]);
+      expect(await made(admin, "GET", `/readings/meter/${meter}`)).toHaveLength(1);
+      const { content } = await made(admin, "POST", "/work-orders/search", { pageSize: 100, filterFields: [{ field: "title", operation: "eq", value: `raised ${meter}` }] });
+      expect(content).toHaveLength(1);
+    });
+  });
+
+  describe("a work order raised by a meter reading", () => {
+    it("gives whoever sent the reading no rights over it", async () => {
+      const reader = await custom("reader", { viewPermissions: ["METERS", "WORK_ORDERS"] });
+      const asset = (await made(admin, "POST", "/assets", { name: "gauge" })).id;
+      const meter = (await made(admin, "POST", "/meters", { name: "gauge", updateFrequency: 1, asset: ref(asset), users: [ref(reader.id)] })).id;
+      const title = `gauge ${meter}`;
+      await made(admin, "POST", "/work-order-meter-triggers", { name: "t", title, triggerCondition: "MORE_THAN", value: 1, meter: ref(meter) });
+      await made(reader.client, "POST", "/readings", { meter: ref(meter), value: 5 });
+      const { content } = await made(admin, "POST", "/work-orders/search", { filterFields: [{ field: "title", operation: "eq", value: title }] });
+      expect(content).toMatchObject([{ createdBy: null }]);
+      const path = `/work-orders/${content[0].id}`;
+      expect(await status(reader.client, "PATCH", path, { title: "changed" })).toBe(403);
+      expect(await status(reader.client, "DELETE", path)).toBe(403);
+      expect(await status(admin, "PATCH", path, { title: "changed" })).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
@@ -514,6 +581,16 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       // Whoever may approve an order may still correct its details.
       expect(await made(admin, "PATCH", `/purchase-orders/${id}`, { name: "corrected" })).toMatchObject({ name: "corrected", status: "APPROVED" });
       expect(await status(other, "PATCH", `/purchase-orders/${id}`, { name: "x" })).toBe(404);
+    });
+
+    it("are deleted by their creator only until they are approved", async () => {
+      const order = async () => (await made(buyer.client, "POST", "/purchase-orders", { name: "deleted", partQuantities: [line(1, await newPart())] })).id;
+      const [pending, approved] = [await order(), await order()];
+      await made(admin, "PATCH", `/purchase-orders/${approved}/respond?approved=true`);
+      expect(await status(buyer.client, "DELETE", `/purchase-orders/${pending}`)).toBe(200);
+      expect(await status(buyer.client, "DELETE", `/purchase-orders/${approved}`)).toBe(406);
+      expect((await made(admin, "GET", `/purchase-orders/${approved}`)).status).toBe("APPROVED");
+      expect(await status(admin, "DELETE", `/purchase-orders/${approved}`)).toBe(200);
     });
 
     it("stay open to their creator until they are approved", async () => {
@@ -881,6 +958,54 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       }
       expect((await made<any[]>(tech.client, "GET", "/parts/mini")).map((p) => p.name)).toContain("picked");
       expect((await made<any[]>(other, "GET", "/parts/mini")).map((p) => p.name)).not.toContain("picked");
+    });
+
+    it("and assets give only the name of a part the person may not open", async () => {
+      const own = await custom("ownparts", { viewPermissions: ["PARTS_AND_MULTIPARTS", "ASSETS"], viewOtherPermissions: ["ASSETS"], editOtherPermissions: ["ASSETS"] });
+      const blind = await custom("noparts", { viewPermissions: ["ASSETS"], viewOtherPermissions: ["ASSETS"] });
+      const secret = (await made(admin, "POST", "/parts", { name: "secret", description: "supplier", cost: 77, quantity: 1 })).id;
+      const theirs = (await made(admin, "POST", "/parts", { name: "theirs", cost: 5, quantity: 1, assignedTo: [ref(own.id)] })).id;
+      const asset = (await made(admin, "POST", "/assets", { name: "with parts", parts: [ref(secret), ref(theirs)] })).id;
+
+      const picked = await made<any[]>(own.client, "GET", "/parts/mini");
+      expect(picked.find((p) => p.id === secret)).toEqual({ id: secret, name: "secret" });
+      expect(picked.find((p) => p.id === theirs)).toMatchObject({ cost: 5 });
+      expect((await made<any[]>(tech.client, "GET", "/parts/mini")).find((p) => p.id === secret)).toMatchObject({ cost: 77 });
+
+      const set = (await made(admin, "POST", "/multi-parts", { name: "kit", parts: [ref(secret), ref(theirs)] })).id;
+      const inSet = (await made<any[]>(own.client, "GET", "/multi-parts/mini")).find((s) => s.id === set).parts;
+      expect(inSet).toEqual([{ id: secret, name: "secret" }, expect.objectContaining({ id: theirs, cost: 5 })]);
+
+      const parts = async (client: Client) => {
+        const { content } = await made(client, "POST", "/assets/search", { pageSize: 100 });
+        const opened = (await made(client, "GET", `/assets/${asset}`)).parts;
+        expect(content.find((a: any) => a.id === asset).parts).toEqual(opened);
+        return opened.map((p: any) => [p.id, p.cost]);
+      };
+      expect(await parts(blind.client)).toEqual([[secret, undefined], [theirs, undefined]]);
+      expect(await parts(own.client)).toEqual([[secret, undefined], [theirs, 5]]);
+      expect(await parts(admin)).toEqual([[secret, 77], [theirs, 5]]);
+      // Saving the asset keeps the part they cannot open, and does not show it either.
+      const saved = await made(own.client, "PATCH", `/assets/${asset}`, { parts: [ref(secret), ref(theirs)] });
+      expect(saved.parts.map((p: any) => [p.id, p.cost])).toEqual([[secret, undefined], [theirs, 5]]);
+    });
+
+    it("of people and teams give phone numbers only to those who may view everyone", async () => {
+      await made(admin, "PATCH", `/users/${tech.id}`, { phone: "5550199" });
+      const team = (await made(admin, "POST", "/teams", { name: "phones", users: [ref(tech.id)] })).id;
+      const gone = await custom("gone", {});
+      await made(admin, "PATCH", `/users/${gone.id}`, { phone: "5550188" });
+      await made(admin, "PATCH", `/users/${gone.id}/disable`);
+      const phones = async (client: Client) => {
+        const people = await made<any[]>(client, "GET", "/users/mini?withRequesters=true");
+        const disabled = await made<any[]>(client, "GET", "/users/mini/disabled");
+        const teams = await made<any[]>(client, "GET", "/teams/mini");
+        const found = [people.find((u) => u.id === tech.id), disabled.find((u) => u.id === gone.id), teams.find((t) => t.id === team).users[0]];
+        expect(found.map((u) => u.lastName)).toEqual(["Member", "Member", "Member"]);
+        return found.map((u) => u.phone);
+      };
+      expect(await phones(requester.client)).toEqual([null, null, null]);
+      expect(await phones(admin)).toEqual(["5550199", "5550188", "5550199"]);
     });
 
     it("of assets and locations are also open to people who file requests or create work orders", async () => {

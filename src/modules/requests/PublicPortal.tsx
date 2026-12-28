@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { api, ApiError, failureText } from "../../api/client";
-import { ref, refs } from "../../lib/refs";
+import { ref } from "../../lib/refs";
 import { Loading } from "../../components/States";
 import { StateScreen } from "../../components/StateScreen";
 import type { UploadedFile } from "../../components/Files";
@@ -13,11 +13,13 @@ import type { PortalFieldType } from "../../../server/lib/enums";
 import type { PublicRequestPortal } from "./types";
 import { useRecaptcha } from "./recaptcha";
 
-const uploadPublic = (uuid: string, files: File[], type: "IMAGE" | "OTHER") => {
+/** The API takes an upload back only with the `claim` its reply gave. */
+const uploadPublic = async (uuid: string, files: File[], type: "IMAGE" | "OTHER") => {
   const body = new FormData();
   for (const file of files) body.append("files", file);
   body.append("type", type);
-  return api.post<UploadedFile[]>(`files/upload/request-portal/${uuid}`, body);
+  const stored = await api.post<(UploadedFile & { claim: string })[]>(`files/upload/request-portal/${uuid}`, body);
+  return stored.map(({ id, claim }) => ({ id, claim }));
 };
 
 export default function PublicPortal() {
@@ -90,8 +92,8 @@ export default function PublicPortal() {
       } catch {
         throw new Error(t("public.captchaFailed"));
       }
-      const photoIds = photos.length ? (await uploadPublic(uuid, photos, "IMAGE")).map((f) => f.id) : [];
-      const fileIds = attachments.length ? (await uploadPublic(uuid, attachments, "OTHER")).map((f) => f.id) : [];
+      const uploadedPhotos = photos.length ? await uploadPublic(uuid, photos, "IMAGE") : [];
+      const uploadedFiles = attachments.length ? await uploadPublic(uuid, attachments, "OTHER") : [];
       const query = token ? `?recaptchaToken=${encodeURIComponent(token)}` : "";
       await api.post(`requests/portal/${uuid}${query}`, {
         title: title.trim(),
@@ -99,8 +101,8 @@ export default function PublicPortal() {
         contact,
         location: ref(locationId),
         asset: ref(assetId),
-        image: ref(photoIds[0]),
-        files: refs(fileIds),
+        image: uploadedPhotos[0] ?? null,
+        files: uploadedFiles,
       });
       setSent(true);
     } catch (e) {

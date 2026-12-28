@@ -15,6 +15,7 @@ import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts"
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { ownScope } from "../services/inventory.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { forPickList } from "../services/users.ts";
 
 export const router = Router();
 
@@ -42,7 +43,8 @@ router.post("/teams/search", async (req, res) => {
 
 router.get("/teams/mini", requireClient, async (_req, res) => {
   const rows = await db.select({ id: team.id }).from(team).where(inCompany(team)).orderBy(asc(team.id));
-  res.json([...(await teamMinis(rows.map((t) => t.id))).values()]);
+  const teams = [...(await teamMinis(rows.map((t) => t.id))).values()];
+  res.json(teams.map((t) => ({ ...t, users: t.users.map((u) => forPickList(u!)) })));
 });
 
 router.get("/teams/:id", async (req, res) => {

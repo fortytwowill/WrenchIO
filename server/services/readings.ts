@@ -1,13 +1,14 @@
 /** Meter readings and the triggers they fire (Java ReadingService). */
 import { and, asc, between, eq } from "drizzle-orm";
-import { db, reading, workOrderMeterTrigger, type Tx } from "../db/index.ts";
+import { db, meter as meters, reading, workOrderMeterTrigger, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { WorkOrderMeterTriggerCondition } from "../lib/enums.ts";
+import { HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { dayOf, startOfDay } from "./days.ts";
-import { meterUserIds, type MeterRow } from "./meters.ts";
+import { lastReadings, meterUserIds, type MeterRow, nextReadingDay } from "./meters.ts";
 import { workOrderInput } from "./triggers.ts";
 import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
 import { createWorkOrder } from "./work-orders.ts";
@@ -46,14 +47,16 @@ async function fire(tx: Tx, meter: MeterRow, value: number, effects: AfterCommit
   for (const trigger of triggers) {
     const lessThan = WorkOrderMeterTriggerCondition[trigger.triggerCondition] === "LESS_THAN";
     if (lessThan ? value >= trigger.value : value <= trigger.value) continue;
-    const workOrderId = await createWorkOrder(tx, await workOrderInput(trigger, tx), effects);
+    // Like a scheduled one, it has no author: whoever sent the reading gets no rights over it.
+    const workOrderId = await createWorkOrder(tx, { ...(await workOrderInput(trigger, tx)), createdBy: null }, effects);
     effects.push(announce(meter, trigger, value, workOrderId));
   }
 }
 
-async function saveReading(meter: MeterRow, value: number, write: (tx: Tx) => Promise<ReadingRow[]>): Promise<ReadingRow> {
+async function saveReading(meter: MeterRow, value: number, write: (tx: Tx) => Promise<ReadingRow[]>, check?: (tx: Tx) => Promise<void>): Promise<ReadingRow> {
   const effects: AfterCommit[] = [];
   const row = await db.transaction(async (tx) => {
+    await check?.(tx);
     await fire(tx, meter, value, effects);
     return (await write(tx))[0]!;
   });
@@ -61,8 +64,22 @@ async function saveReading(meter: MeterRow, value: number, write: (tx: Tx) => Pr
   return row;
 }
 
+/** Refuses a reading before the meter's next one is due. The lock makes two sent at once wait for each other. */
+async function assertDue(tx: Tx, id: number): Promise<void> {
+  const [found] = await tx.select({ frequency: meters.updateFrequency }).from(meters).where(eq(meters.id, id)).for("update");
+  if (!found) throw notFound();
+  const last = (await lastReadings([id], tx)).get(id);
+  const zone = actor().preferences.timeZone;
+  if (last && dayOf(new Date(), zone) < nextReadingDay(last, found.frequency, zone)) throw new HttpError(406, "assets.frequencyNotRespected");
+}
+
 export const recordReading = (meter: MeterRow, value: number) =>
-  saveReading(meter, value, (tx) => tx.insert(reading).values({ meterId: meter.id, value, ...createdByActor() }).returning());
+  saveReading(
+    meter,
+    value,
+    (tx) => tx.insert(reading).values({ meterId: meter.id, value, ...createdByActor() }).returning(),
+    (tx) => assertDue(tx, meter.id),
+  );
 
 export const reviseReading = (meter: MeterRow, id: number, value: number) =>
   saveReading(meter, value, (tx) => tx.update(reading).set({ value, ...updatedByActor() }).where(eq(reading.id, id)).returning());
