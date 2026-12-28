@@ -70,6 +70,14 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     }
   });
 
+  it("sends each address its own message, also when several were typed as one", async () => {
+    const { sendMail } = await import("../../server/lib/emails.ts");
+    const [one, two, three] = [address("one"), address("two"), address("three")];
+    const { asSystem } = await import("../../server/db/scope.ts");
+    await asSystem(() => sendMail({ to: [`${one}, Bea <${two}>; ${three}`], subjectKey: "email.resetSubject", template: "reset-password", params: { url: APP }, locale: "en-CA" }));
+    for (const who of [one, two, three]) expect(box.to(who).map((m) => m.to)).toEqual([[who]]);
+  });
+
   it("keeps no usable token of an activation, deletion or reset link", async () => {
     const { db, verificationToken, verification, eq } = await database();
     const email = address("hashed");
