@@ -382,6 +382,14 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
       expect(await personExists(member.id)).toBe(false);
     });
 
+    it("a deletion link ends once its person is disabled", async () => {
+      const member = await joined("TECHNICIAN", mail("link-disabled"));
+      const token = await mailLink(member.id, "delete");
+      expect((await admin.patch(`/users/${member.id}/disable`)).status).toBe(200);
+      expect((await server.client().post("/auth/delete-account-confirm", { token })).status).toBe(400);
+      expect(await personExists(member.id)).toBe(true);
+    });
+
     it("keeps a deleted person's comments, without an author", async () => {
       const member = await joined("ADMIN", mail("link-comment"));
       const made = await member.client.post<{ id: number }>("/work-orders", { title: "Keeps its history" });
