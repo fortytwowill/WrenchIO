@@ -67,6 +67,19 @@ test("signing out in one tab signs the other out and wipes what it holds", async
   expect(await stored(two)).not.toContain("First company press");
 });
 
+test("signing out takes a message with an invitation link away", async ({ page }) => {
+  await signIn(page, FIRST);
+  const roles = (await (await page.request.get("/api/roles")).json()) as { id: number; code: string }[];
+  const invitation = { role: { id: roles.find((r) => r.code === "TECHNICIAN")!.id }, emails: [`guest-${run}@example.test`] };
+  expect((await page.request.post("/api/users/invite", { headers: { origin: ORIGIN }, data: invitation })).status()).toBe(200);
+  await page.goto("/people");
+  await page.getByRole("button", { name: "Send again" }).click();
+  const link = page.getByText(/sign-up\?.*token=/);
+  await expect(link).toBeVisible();
+  await signOut(page);
+  await expect(link).toHaveCount(0);
+});
+
 test("signing in as someone else in one tab moves the other tab to them", async ({ context }) => {
   const [one, two] = [await context.newPage(), await context.newPage()];
   await signIn(one, FIRST);
