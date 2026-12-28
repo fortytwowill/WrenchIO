@@ -111,10 +111,21 @@ export async function syncDefaultRoles(): Promise<void> {
   });
 }
 
+const covers = (has: (kind: (typeof PERMISSION_KINDS)[number], permission: PermissionEntity) => boolean, wanted: PermissionLists) =>
+  PERMISSION_KINDS.every((kind) => wanted[kind].every((permission) => has(kind, permission)));
+
 /** Nobody may hand out, or take over, a role that can do more than their own. */
 export async function assertRoleWithinReach(roleId: number): Promise<void> {
   const who = actor();
   if (who.isSuperAdmin || who.role.code === "ADMIN") return;
   const wanted = (await permissionLists([roleId])).get(roleId)!;
-  if (PERMISSION_KINDS.some((kind) => wanted[kind].some((permission) => !who.role[kind].has(permission)))) throw forbidden();
+  if (!covers((kind, permission) => who.role[kind].has(permission), wanted)) throw forbidden();
+}
+
+/** Whether whoever holds `holder` may invite people into the role `roleId`: the rules of `POST /users/invite`, for a sender who is not here. */
+export async function mayInviteInto(holder: Pick<Row, "id" | "code" | "roleType">, roleId: number): Promise<boolean> {
+  if (holder.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN") || holder.code === RoleCode.indexOf("ADMIN")) return true;
+  const lists = await permissionLists([holder.id, roleId]);
+  const held = lists.get(holder.id)!;
+  return held.create.includes("PEOPLE_AND_TEAMS") && covers((kind, permission) => held[kind].includes(permission), lists.get(roleId)!);
 }

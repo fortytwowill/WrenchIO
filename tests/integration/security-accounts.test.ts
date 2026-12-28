@@ -248,6 +248,39 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
     });
   });
 
+  describe("invitations after their sender lost rights", () => {
+    it("do not hand out a role the sender can no longer give", async () => {
+      const manager = await joined("ADMIN", mail("demoted"));
+      const second = mail("demoted-second");
+      const guest = mail("demoted-guest");
+      const high = await invite(manager.client, "ADMIN", second);
+      const low = await invite(manager.client, "TECHNICIAN", guest);
+      const technician = await roleIdOf(admin, "TECHNICIAN");
+      expect((await admin.patch(`/users/${manager.id}/role?role=${technician}`)).status).toBe(200);
+
+      expect((await signUpInvited(server.client(), second, high.roleId, high.token)).status).toBe(406);
+      expect((await signUpInvited(server.client(), guest, low.roleId, low.token)).status).toBe(406);
+    });
+
+    it("still let people join with a role within the sender's reach, and stop when that role grows past it", async () => {
+      const role = async (name: string, extra: object) => (await admin.post<{ id: number }>("/roles", { name: `${name}-${run}`, ...extra })).body.id;
+      const inviterRole = await role("inviter", { createPermissions: ["PEOPLE_AND_TEAMS"], viewPermissions: ["PEOPLE_AND_TEAMS", "ASSETS"] });
+      const guestRole = await role("guest", { viewPermissions: ["ASSETS"] });
+      const manager = await joined("ADMIN", mail("scoped"));
+      const [one, two] = [mail("scoped-one"), mail("scoped-two")];
+      const links = [];
+      for (const email of [one, two]) {
+        const sent = await manager.client.post<{ links: { url: string }[] }>("/users/invite", { role: ref(guestRole), emails: [email] });
+        links.push(new URL(sent.body.links[0]!.url).searchParams.get("token")!);
+      }
+      expect((await admin.patch(`/users/${manager.id}/role?role=${inviterRole}`)).status).toBe(200);
+      expect((await signUpInvited(server.client(), one, guestRole, links[0]!)).status).toBe(200);
+
+      expect((await admin.patch(`/roles/${guestRole}`, { name: `guest-${run}`, viewPermissions: ["ASSETS", "SETTINGS"] })).status).toBe(200);
+      expect((await signUpInvited(server.client(), two, guestRole, links[1]!)).status).toBe(406);
+    });
+  });
+
   describe("single sign-on and unproven addresses", () => {
     it("does not link into a password account whose address nothing proved, and password sign-in still works", async () => {
       const registered = await openSignUp("unproven");
