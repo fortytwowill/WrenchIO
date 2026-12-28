@@ -7,31 +7,38 @@ import { byIds } from "./dto.ts";
 import { badRequest } from "./errors.ts";
 import { page, type Page } from "./page.ts";
 
-export interface FilterField {
-  field: string;
-  value?: unknown;
-  values?: unknown[];
-  operation: string;
-  enumName?: string | null;
-  alternatives?: FilterField[] | null;
-}
+const scalar = z.union([z.string().max(1000), z.number(), z.boolean(), z.null()]);
+/** A record may be named by its id alone or as `{ id }`. */
+const value = z.union([scalar, z.object({ id: scalar })]).optional();
+const condition = z.object({
+  field: z.string(),
+  value,
+  values: z.array(value).max(1000).optional(),
+  operation: z.string(),
+  enumName: z.string().nullish(),
+  // One level: alternatives of alternatives would multiply, and say nothing more.
+  alternatives: z.array(z.never()).nullish(),
+});
+const filterField = condition.extend({ alternatives: z.array(condition).max(20).nullish() });
 
-const filterField: z.ZodType<FilterField> = z.lazy(() =>
-  z.object({
-    field: z.string(),
-    value: z.unknown().optional(),
-    values: z.array(z.unknown()).max(1000).optional(),
-    operation: z.string(),
-    enumName: z.string().nullish(),
-    alternatives: z.array(filterField).max(20).nullish(),
-  }),
-);
+export type FilterField = z.infer<typeof filterField>;
+
+const MAX_CONDITIONS = 100;
+const MAX_VALUES = 5000;
+/** The limits hold for the whole search, since each condition is tested on every row. */
+const filterFields = z
+  .array(filterField)
+  .max(50)
+  .refine((filters) => {
+    const all = filters.flatMap((f) => [f, ...(f.alternatives ?? [])]);
+    return all.length <= MAX_CONDITIONS && all.reduce((sum, f) => sum + (f.values?.length ?? 0), 0) <= MAX_VALUES;
+  });
 
 /** Far past any real list, so the offset stays a number the database accepts. */
 export const MAX_PAGE_NUM = 100_000;
 
 export const searchCriteria = z.object({
-  filterFields: z.array(filterField).max(50).default([]),
+  filterFields: filterFields.default([]),
   direction: z.enum(["ASC", "DESC"]).default("ASC"),
   pageNum: z.coerce.number().int().min(0).max(MAX_PAGE_NUM).default(0),
   pageSize: z.coerce.number().int().min(1).max(10_000).default(10),
@@ -64,7 +71,7 @@ function convert(value: unknown, column: PgColumn, values: readonly string[] | u
 const like = (column: PgColumn, pattern: string): SQL =>
   sql`unaccent(lower(${column}::text)) like unaccent(${pattern})`;
 
-function condition(filter: FilterField, fields: SearchFields): SQL | undefined {
+function conditionOf(filter: FilterField, fields: SearchFields): SQL | undefined {
   const spec = Object.hasOwn(fields, filter.field) ? fields[filter.field]! : undefined;
   if (!spec) throw badRequest("errors.invalidSearchField", { field: filter.field });
   const { column, exists, enum: names } = "column" in spec ? spec : { column: spec, exists: undefined, enum: undefined };
@@ -128,13 +135,13 @@ function condition(filter: FilterField, fields: SearchFields): SQL | undefined {
   }
   if (exists) test = exists(test);
   if (negate) test = sql`not (${test})`;
-  const alternatives = (filter.alternatives ?? []).map((a) => condition(a, fields));
+  const alternatives = (filter.alternatives ?? []).map((a) => conditionOf(a, fields));
   return alternatives.length ? or(...alternatives, test) : test;
 }
 
 /** AND of every filter; each filter is OR-ed with its alternatives. */
 export function searchWhere(criteria: SearchCriteria, fields: SearchFields): SQL | undefined {
-  return and(...criteria.filterFields.map((f) => condition(f, fields)));
+  return and(...criteria.filterFields.map((f) => conditionOf(f, fields)));
 }
 
 export function searchOrder(criteria: SearchCriteria, fields: SearchFields, id: PgColumn): SQL[] {
