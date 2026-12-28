@@ -2,7 +2,7 @@
 
 ## Authentication
 
-Every path below is under `/api` unless noted. Send either the session cookie set by `POST /api/auth/sign-in/email` `{"email","password"}` (browser requests also need an `Origin` the server trusts) or an API key in the `x-api-key` header. `x-locale` (or `Accept-Language`) picks the language of messages: `en-CA`, `fr-CA`, `es-419`. Errors are `{"success": false, "message": "..."}` with the HTTP status. Each person is rate limited; over the limit the reply is 429.
+Every path below is under `/api` unless noted. Send either the session cookie set by `POST /api/auth/sign-in/email` `{"email","password"}` (browser requests also need an `Origin` the server trusts) or an API key in the `x-api-key` header. `x-locale` (or `Accept-Language`) picks the language of messages: `en-CA`, `fr-CA`, `es-419`. `x-acting-user` (optional) names the person a request is from by id; when the session or key is someone else's, the reply is 409. Errors are `{"success": false, "message": "..."}` with the HTTP status. Each person is rate limited; over the limit the reply is 429.
 
 A `SearchCriteria` holds up to 50 `filterFields` with up to 20 `alternatives` each, and up to 100 conditions and 5 000 `values` in all. Alternatives have no alternatives of their own, and a text value has up to 1 000 characters. Beyond that the reply is 400.
 

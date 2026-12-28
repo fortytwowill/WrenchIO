@@ -263,6 +263,14 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("a change that names who made it", () => {
+    it("is taken only under that person's session, and leaves another one signed in", async () => {
+      const make = (author: number) => tech.client.request<any>("POST", "/work-orders", { title: `by ${author}` }, { "x-acting-user": `${author}` });
+      expect((await make(adminId)).status).toBe(409);
+      expect((await make(tech.id)).status).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
