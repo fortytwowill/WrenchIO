@@ -139,6 +139,8 @@ Deleting an asset answers 409 when it, or an asset below it, [has history](plann
 | DELETE | `/api/custom-fields/{id}` | signed in (client) |  |  |
 | PATCH | `/api/custom-fields/reorder` | signed in (client) |  | `List<Long>` |
 
+A company can have 50 fields per entity type. A field can have 500 options, 10 000 characters in all. The `customFieldValues` of a record name their field without its `options`; read those here.
+
 ## Company Settings
 
 | Method | Path | Access | Query | Body |

@@ -3,14 +3,15 @@ import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { type Request, Router } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
-import { companyCustomFieldOptions, customField, db, type Tx } from "../db/index.ts";
+import { companyCustomFieldOptions, companySettings, customField, db, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields } from "../lib/dto.ts";
 import { CustomFieldEntityType, CustomFieldType } from "../lib/enums.ts";
-import { forbidden, notFound } from "../lib/errors.ts";
+import { badRequest, forbidden, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
+import { optionsByField } from "../services/custom-fields.ts";
 import { cleanText } from "../services/sanitize.ts";
 
 export const router = Router();
@@ -18,12 +19,7 @@ export const router = Router();
 type FieldRow = typeof customField.$inferSelect;
 
 async function showDtos(rows: FieldRow[]) {
-  const options = rows.length
-    ? await db
-        .select()
-        .from(companyCustomFieldOptions)
-        .where(inArray(companyCustomFieldOptions.fieldId, rows.map((f) => f.id)))
-    : [];
+  const options = await optionsByField(rows.map((f) => f.id));
   return rows.map((f) => ({
     ...auditFields(f),
     label: f.label,
@@ -31,7 +27,7 @@ async function showDtos(rows: FieldRow[]) {
     entityType: f.entityType,
     required: f.required,
     copyOnRepeat: f.copyOnRepeat,
-    options: options.filter((o) => o.fieldId === f.id).map((o) => o.optionValue),
+    options: options.get(f.id) ?? [],
     order: f.fieldOrder,
   }));
 }
@@ -58,6 +54,11 @@ router.get("/custom-fields", async (_req, res) => {
   res.json(await showDtos(rows));
 });
 
+/** Of one entity type: a list shows every field of each record. */
+const MAX_FIELDS = 50;
+const MAX_OPTIONS = 500;
+const MAX_OPTIONS_LENGTH = 10_000;
+
 const fieldBody = z.object({
   label: zName,
   fieldType: z.enum(CustomFieldType),
@@ -65,6 +66,8 @@ const fieldBody = z.object({
   copyOnRepeat: zBool,
   options: z
     .array(z.string())
+    .max(MAX_OPTIONS)
+    .refine((options) => options.reduce((sum, o) => sum + o.length, 0) <= MAX_OPTIONS_LENGTH)
     .nullish()
     .transform((options) => options ?? []),
 });
@@ -94,10 +97,13 @@ router.post("/custom-fields", requireClient, async (req, res) => {
   const input = body(req, fieldBody.extend({ entityType: z.enum(CustomFieldEntityType) }));
   const companySettingsId = actor().companySettings.id;
   const made = await db.transaction(async (tx) => {
+    // Fields created at the same time are counted one after the other.
+    await tx.select({ id: companySettings.id }).from(companySettings).where(eq(companySettings.id, companySettingsId)).for("no key update");
     const [existing] = await tx
       .select({ n: count() })
       .from(customField)
       .where(and(eq(customField.companySettingsId, companySettingsId), eq(customField.entityType, input.entityType)));
+    if (existing!.n >= MAX_FIELDS) throw badRequest("accounts.customFieldLimit", { max: MAX_FIELDS });
     const [row] = await tx
       .insert(customField)
       .values({

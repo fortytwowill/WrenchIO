@@ -18,7 +18,7 @@ export type CustomFieldDefinition = {
 };
 
 /** One item of a record's `customFieldValues` as the API returns it. */
-export type CustomFieldValueShow = { customField: CustomFieldDefinition; value: string | null };
+export type CustomFieldValueShow = { customField: Omit<CustomFieldDefinition, "options">; value: string | null };
 
 /** One item of the `customFields` array the API accepts; `id` is the custom field's id. */
 export type CustomFieldValueInput = { id: number; value: string };
