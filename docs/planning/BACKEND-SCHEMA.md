@@ -913,12 +913,13 @@ Search lists show exactly the records the View column allows.
 | Change an approved purchase order | Its details: E on purchase orders. Its part lines: nobody |
 | Delete an approved purchase order | D on purchase orders, or its creator with E |
 | Company settings, roles, checklists, custom fields, workflows, webhooks, portals | V on settings |
+| A workflow that approves or rejects | Also the rights to do so by hand; for approving requests, E on assets too, since the rule sets the asset's status |
 | API keys | V on settings, and only one's own keys |
 | Change or delete a custom role | V on settings, for a role that can do no more than theirs |
 | Create a work order for a preventive maintenance | C on work orders, and may view the preventive maintenance |
 | Set an asset's status with a new work order or a request's approval | Edit rights on the asset |
 | Workload | O on work orders and E on people; scheduling also needs edit rights on the work order |
-| CSV import | C on the record type; changing an existing record needs edit rights on it |
+| CSV import | C on the record type; changing an existing record needs edit rights on it, and a new category C on categories |
 | CSV export | O on the record type; time and costs also needs V and O on people |
 | Invite a person | C on people, and only into a role that can do no more than theirs |
 | Change a role, disable, enable or remove a person | E on people, for roles within their own reach. Nobody changes their own role |

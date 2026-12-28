@@ -5,7 +5,7 @@ import { Priority, StatusStatus } from "../lib/enums.ts";
 import { forbidden } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
 import { searchWhere, type FilterField, type SearchCriteria, type SearchFields } from "../lib/search.ts";
-import { pmCalendarEvents } from "./preventive-maintenances.ts";
+import { MAX_EVENTS, pmCalendarEvents } from "./preventive-maintenances.ts";
 import { assignedToMe, viewableWhere } from "./work-order-access.ts";
 import { baseMiniOf } from "./work-order-dto.ts";
 import { baseLinks } from "./planning-base.ts";
@@ -148,12 +148,13 @@ export async function calendarEvents(range: DateRange, companyId: number | null)
         ),
       ),
     )
-    .orderBy(workOrder.id);
-  for (const row of rows) {
+    .orderBy(workOrder.id)
+    .limit(MAX_EVENTS + 1);
+  for (const row of rows.slice(0, MAX_EVENTS)) {
     const length = row.estimatedDuration > 0 ? row.estimatedDuration * 3_600_000 : 3_600_000;
     const date = row.estimatedStartDate ?? new Date(row.dueDate!.getTime() - length);
     const endDate = row.estimatedStartDate ? new Date(date.getTime() + length) : row.dueDate!;
     events.push({ type: "WORK_ORDER", event: baseMiniOf(row), date, endDate });
   }
-  return { events, truncated: upcoming.truncated };
+  return { events, truncated: upcoming.truncated || rows.length > MAX_EVENTS };
 }

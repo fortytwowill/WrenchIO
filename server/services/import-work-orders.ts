@@ -20,7 +20,7 @@ type Custom = Map<Row, Map<number, string>>;
 
 /** The columns both kinds share. References the row does not resolve are left as they were. */
 async function baseValues(tx: Tx, row: Row) {
-  const categoryId = await category(tx, workOrderCategory, row.text("category"));
+  const categoryId = await category(tx, workOrderCategory, row, "category");
   const locationId = await locationByName(tx, row.text("locationName"));
   const teamId = await teamByName(tx, row.text("teamName"));
   const primaryUserId = await userByEmail(tx, row.text("primaryUserEmail"));

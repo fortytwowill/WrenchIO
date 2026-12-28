@@ -24,10 +24,11 @@ import {
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
-import { sendMail } from "../lib/emails.ts";
+import { addressesIn, sendMail } from "../lib/emails.ts";
 import { byIds } from "../lib/dto.ts";
 import { enumName, Priority, RelationTypeInternal, StatusStatus } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
+import { orTooManyRequests, tryReport } from "../lib/rate-limit.ts";
 import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
 import { withoutMentionIds } from "../lib/mentions.ts";
 import { type EmbedImage, pdfImages } from "../lib/pdf-images.ts";
@@ -403,8 +404,11 @@ export async function sendReport(
   await assertRefs(customer, "customers", customerIds);
   const onOrder = (await linked({ table: workOrderCustomers, owner: "workOrderId", ref: "customersId" }, [id])).get(id);
   await assertPickable(customer, customerIds, onOrder);
-  const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
+  // One customer's field may hold several: each counts, and each is compared with the sender's own.
+  const typed = [...(await byIds(customer, customerIds)).values()].flatMap((c) => addressesIn(c.email ?? ""));
+  const emails = [...new Map(typed.map((email) => [email.toLowerCase(), email])).values()];
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
+  await orTooManyRequests(tryReport(me.companyId, emails));
   const mail = async (to: string[], forCustomers: boolean) =>
     sendMail({
       to,
@@ -427,7 +431,7 @@ export async function sendReport(
   // Customers see every cost; a sender who may not gets a copy of their own.
   const labors = config.cost ? await laborsOfWorkOrder(wo.id) : [];
   const seesAll = labors.every(await rateVisibility(labors));
-  const others = [...new Set(emails as string[])].filter((email) => email.toLowerCase() !== me.email.toLowerCase());
+  const others = emails.filter((email) => email.toLowerCase() !== me.email.toLowerCase());
   await mail(seesAll ? [...others, me.email] : others, true);
   if (!seesAll) await mail([me.email], false);
 }

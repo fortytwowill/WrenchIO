@@ -30,6 +30,14 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
   const address = (who: string) => `${who}-${run}@example.test`;
   const register = (email: string, password = PASSWORD) =>
     server.client().post<{ message: string }>("/auth/signup", { email, password, firstName: "Ada", lastName: "Byron", companyName: `${email} Inc` });
+  /** Signs up and waits for the mail, which follows the answer. */
+  async function registered(email: string, password = PASSWORD) {
+    const before = box.to(email).length;
+    const reply = await register(email, password);
+    expect(reply.status).toBe(200);
+    await expect.poll(() => box.to(email).length).toBe(before + 1);
+    return reply;
+  }
   /** The token of the button in the newest mail to this address. */
   const tokenFor = (email: string) => {
     const link = /<a href="([^"]+)"/.exec(box.to(email).at(-1)!.html)![1]!.replaceAll("&#38;", "&");
@@ -54,7 +62,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
   /** Signs up and confirms the address. */
   async function activated(who: string): Promise<{ email: string; client: Client }> {
     const email = address(who);
-    expect((await register(email)).status).toBe(200);
+    await registered(email);
     await activate(tokenFor(email));
     const { client, reply } = await signIn(email);
     expect(reply.status).toBe(200);
@@ -87,7 +95,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
   it("keeps no usable token of an activation, deletion or reset link", async () => {
     const { db, verificationToken, verification, eq } = await database();
     const email = address("hashed");
-    expect((await register(email)).status).toBe(200);
+    await registered(email);
     const id = (await person(email))!.id;
     const stored = async () => (await db.select().from(verificationToken).where(eq(verificationToken.userId, id))).map((r) => r.token!);
 
@@ -116,7 +124,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
 
   it("changes nothing when a link is only opened, and leads to the page that asks", async () => {
     const email = address("opened");
-    expect((await register(email)).status).toBe(200);
+    await registered(email);
     const token = tokenFor(email);
     expect(box.to(email).at(-1)!.html).toContain(`${APP}/confirm-account?action=activate`);
     // The address mails sent earlier hold.
@@ -475,8 +483,9 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       const { email } = await activated("taken");
       const before = await person(email);
       box.clear();
-      const fresh = await register(address("fresh"));
+      const fresh = await registered(address("fresh"));
       const taken = await register(email.toUpperCase(), `${PASSWORD}-other`);
+      await expect.poll(() => box.to(email).length).toBe(1);
       expect({ status: taken.status, body: taken.body }).toEqual({ status: fresh.status, body: fresh.body });
       expect(taken.status).toBe(200);
       expect(taken.headers.getSetCookie()).toEqual(fresh.headers.getSetCookie());
@@ -489,8 +498,28 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       expect(untranslated(notice!.html + notice!.subject)).toEqual([]);
       // Repeating it does not fill the mailbox.
       expect((await register(email)).body).toEqual(fresh.body);
+      await Bun.sleep(300);
       expect(box.to(email)).toHaveLength(1);
       expect((await signIn(email)).reply.status).toBe(200);
+    });
+
+    it("answers before either mail is sent", async () => {
+      const { email } = await activated("taken-time");
+      const fresh = address("fresh-time");
+      const held = Promise.withResolvers<void>();
+      box.hold = held.promise;
+      box.clear();
+      try {
+        for (const who of [fresh, email]) {
+          const answered = register(who).then((r) => r.status);
+          expect(await Promise.race([answered, Bun.sleep(3000).then(() => "waiting for the mail server")]), who).toBe(200);
+          expect(box.to(who)).toEqual([]);
+        }
+      } finally {
+        box.hold = undefined;
+        held.resolve();
+      }
+      await expect.poll(() => [box.to(fresh).length, box.to(email).length]).toEqual([1, 1]);
     });
 
     it("signing in afterwards tells no more: an unconfirmed account answers like a wrong password", async () => {
@@ -498,7 +527,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       const pending = address("probe-new");
       const guess = `${PASSWORD}-guess`;
       await register(email, guess);
-      await register(pending, guess);
+      await registered(pending, guess);
       const answer = async (path: string, body: unknown) => {
         const { status, body: said } = await server.client().post(path, body);
         return { status, said };
@@ -529,6 +558,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
 
     it("sends nothing to the platform administrator's placeholder address", async () => {
       expect((await register("superadmin@test.com")).status).toBe(200);
+      await Bun.sleep(300);
       expect(box.to("superadmin@test.com")).toEqual([]);
     });
   });

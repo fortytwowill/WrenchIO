@@ -58,5 +58,36 @@ describe.skipIf(!TEST_DATABASE_URL)("the sender's copy of a report", () => {
     await send(tech, self);
     expect(box.mails).toHaveLength(1);
     expect(textFor(email)[0]).not.toContain("7311");
+
+    // Nor does one that lists it next to another address get the sender the customer's version.
+    const both = (await admin.post<{ id: number }>("/customers", { name: "Both", email: `${customer.email}; ${email}` })).body.id;
+    expect((await admin.patch(`/work-orders/${order}`, { title: "Boiler", assignedTo: [{ id: techId }], customers: [{ id: both }] })).status).toBe(200);
+    await send(tech, both);
+    expect(textFor(customer.email)[0]).toContain("7311");
+    expect(textFor(email)).toHaveLength(1);
+    expect(textFor(email)[0]).not.toContain("7311");
   });
+
+  it("goes to one address, and to customers of one company, only so often", async () => {
+    const { client: admin } = await server.signUp("reports");
+    const customer = async () => {
+      const email = `customer-${randomUUID().slice(0, 8)}@example.test`;
+      return { id: (await admin.post<{ id: number }>("/customers", { name: "Acme", email })).body.id, email };
+    };
+    const [first, second] = [await customer(), await customer()];
+    const order = (await admin.post<{ id: number }>("/work-orders", { title: "Pump" })).body.id;
+    const send = async (customers: { id: number }[], message?: string) =>
+      (await admin.post(`/work-orders/${order}/report/send`, { customers: customers.map(({ id }) => ({ id })), message })).status;
+    box.clear();
+    for (let i = 0; i < 10; i++) expect(await send([first])).toBe(200);
+    expect(await send([second, first])).toBe(429);
+    expect(box.to(first.email)).toHaveLength(10);
+    expect(box.to(second.email)).toEqual([]);
+    expect(await send([second])).toBe(200);
+    // Written differently or among others, it is still the same address.
+    const list = (await admin.post<{ id: number }>("/customers", { name: "Acme", email: `another@example.test; ${first.email}` })).body;
+    expect(await send([list])).toBe(429);
+    expect(await send([second], "x".repeat(5001))).toBe(400);
+    expect(await send(Array.from({ length: 51 }, () => second))).toBe(400);
+  }, 60_000);
 });

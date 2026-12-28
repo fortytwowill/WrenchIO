@@ -140,7 +140,7 @@ export async function latestWorkOrders(pmIds: number[]): Promise<Map<number, Lat
 
 /**
  * When a completion-based schedule runs: on its start date, then `frequency` periods after the last
- * work order is completed. Null while that work order is open.
+ * work order is completed. Null while that work order is open, or when that is past `LAST_DATE`.
  */
 export function completionDue(row: ScheduleWithDays, latest: LatestWorkOrder | undefined, timeZone: string): Date | null {
   if (!latest) return row.startsOn;
@@ -175,8 +175,8 @@ export async function pmShows(rows: PmRow[]): Promise<Record<string, unknown>[]>
 }
 
 const DAY = 86_400_000;
-/** Runs one calendar request returns, over all its schedules. */
-const MAX_EVENTS = 20_000;
+/** Runs one calendar request returns, over all its schedules, and work orders it returns next to them. */
+export const MAX_EVENTS = 20_000;
 
 /**
  * Upcoming runs of the schedules that match, for the days the calendar shows. Java returned at most 1001 each.

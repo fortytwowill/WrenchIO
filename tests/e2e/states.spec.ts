@@ -171,7 +171,8 @@ test("a sign-out the server did not get is repeated, and opens nothing meanwhile
   await expect(notice).toHaveCount(0);
   await expect(page.getByLabel("Email")).toBeVisible();
   await expect(page.getByText(/session expired/i)).toHaveCount(0);
-  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+  // The page shows before the repeated sign-out is answered.
+  await expect.poll(async () => (await page.request.get("/api/auth/me")).status()).toBe(401);
 });
 
 test("signing in again while a sign-out is pending keeps the new session", async ({ page }) => {
@@ -270,6 +271,16 @@ test("a page the role may not open shows the no-access page, and Home leaves it"
   await looksRight(page, testInfo, "no-access");
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/requests$/);
+});
+
+test("the address of a request portal leads to no other part of the API", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+  await page.goto("/request-portal/x%2F..%2F..%2F..%2Fauth%2Fproviders");
+  await expect.poll(() => asked.filter((path) => /request-portals|providers/.test(path))).toEqual([
+    "/request-portal/x%2F..%2F..%2F..%2Fauth%2Fproviders",
+    "/api/request-portals/public/x%2F..%2F..%2F..%2Fauth%2Fproviders",
+  ]);
 });
 
 test("a request portal that does not exist differs from one that did not load", async ({ page }, testInfo) => {

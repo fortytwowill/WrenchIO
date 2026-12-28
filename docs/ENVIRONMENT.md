@@ -34,7 +34,7 @@ database, so an outside database means overriding them.
 | `PORT` | `3201` | Port the server listens on. The container always uses 3201; use `APP_PORT` to publish another. |
 | `TRUSTED_ORIGINS` | empty | Extra origins allowed to call the API with cookies, comma separated. |
 | `TRUST_PROXY` | off | Behind a reverse proxy: hop count or CIDR. Without it every visitor shares the proxy's address for rate limits. |
-| `RATE_LIMIT_ENABLED` | `true` | 100 requests a minute and 1000 an hour for each person or API key, and the limits on anonymous API calls. `false` turns these off; sign-in, password reset, invitation mail and upload limits stay. |
+| `RATE_LIMIT_ENABLED` | `true` | 100 requests a minute and 1000 an hour for each person or API key, and the limits on anonymous API calls. `false` turns these off; sign-in, password reset, invitation mail, report mail and upload limits stay. |
 | `SUPER_ADMIN_PASSWORD` | random | Password of the platform administrator `superadmin@test.com`, 12 characters or more. |
 | `SENTRY_DSN` | empty | Error reporting. |
 | `APP_VERSION` | `dev` | Shown in bug reports. Compose sets it from `WRENCHIO_TAG`. |
@@ -115,7 +115,7 @@ Setting `LDAP_URL` turns LDAP sign-in on. See [DEPLOYMENT.md](DEPLOYMENT.md#ldap
 | `LDAP_SYNC_ENABLED` | `false` | Scheduled synchronization. |
 | `LDAP_SYNC_CRON` | `0 0,12 * * *` | Five-field cron. |
 | `LDAP_SYNC_CREATE`, `LDAP_SYNC_UPDATE` | `true` | Add and update people. |
-| `LDAP_SYNC_DISABLE` | `false` | Disable people who left the directory. |
+| `LDAP_SYNC_DISABLE` | `false` | Disable people who left the directory, which ends their API keys, and enable them when they are back. Someone an administrator disabled stays disabled. |
 
 ## Uploads and bug reports
 

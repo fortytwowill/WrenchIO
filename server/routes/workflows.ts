@@ -81,6 +81,17 @@ function assertFamily(trigger: string | null, conditions: object[], action: obje
   check(action, "Action", "action");
 }
 
+/** A rule that decides on requests or orders takes the rights deciding on them by hand takes. */
+function assertMayDecide(action: { requestAction?: string | null; purchaseOrderAction?: string | null }): void {
+  if (action.requestAction === "APPROVE") {
+    assertCan("editOther", "REQUESTS");
+    assertCan("create", "WORK_ORDERS");
+    // Always: an approval without a status chosen sets the asset down.
+    assertCan("editOther", "ASSETS");
+  }
+  if (action.purchaseOrderAction === "APPROVE" || action.purchaseOrderAction === "REJECT") assertCan("editOther", "PURCHASE_ORDERS");
+}
+
 async function assertInputRefs(action: ActionInput | undefined, conditions: ConditionInput[], currentVendors: (number | null)[] = []): Promise<void> {
   const both = [...(action ? [action] : []), ...conditions];
   await assertRefs(asset, "asset", both.map((p) => p.asset));
@@ -241,6 +252,7 @@ router.post("/workflows", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const input = body(req, workflowInput);
   assertFamily(input.mainCondition, input.secondaryConditions, input.action);
+  assertMayDecide(input.action);
   await assertInputRefs(input.action, input.secondaryConditions);
   const { companyId } = actor();
   const id = await db.transaction(async (tx) => {
@@ -278,6 +290,8 @@ router.patch("/workflows/:id", requireClient, async (req, res) => {
   const before = (await show(row.id))!;
   if (mainCondition || secondaryConditions || action)
     assertFamily(mainCondition ?? before.mainCondition, secondaryConditions ?? before.secondaryConditions, action ?? before.action);
+  // Also for the action it already has: a changed condition, or switching it on again, decides anew.
+  assertMayDecide(action ?? before.action);
   const held = [before.action, ...before.secondaryConditions].map((p) => p.vendor?.id ?? null);
   await assertInputRefs(action, secondaryConditions ?? [], held);
   await db.transaction(async (tx) => {

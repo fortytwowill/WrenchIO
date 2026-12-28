@@ -6,7 +6,7 @@ import { type Actor, actor, loadActor, runAs } from "../lib/context.ts";
 import { fileMini, byIds, auditFields } from "../lib/dto.ts";
 import { sendMail } from "../lib/emails.ts";
 import { AssetStatus, Priority } from "../lib/enums.ts";
-import { HttpError, notFound } from "../lib/errors.ts";
+import { conflict, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
 import type { FilterField, SearchFields } from "../lib/search.ts";
@@ -182,7 +182,7 @@ export async function createRequest(
     locale,
   });
   await runRequestWorkflows(company.id, row.id, (assetStatus, stillMeets) =>
-    asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, stillMeets)),
+    asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, { stillMeets })),
   );
   return row;
 }
@@ -211,10 +211,15 @@ async function lockRequest(tx: Tx, id: number): Promise<RequestRow> {
 }
 
 /**
- * Turns a request into a work order as the current actor. A workflow approval passes `stillMeets`: it does not
- * run the approval rules again, and is a no-op when the request is already approved or no longer meets the rule.
+ * Turns a request into a work order as the current actor. A workflow's approval passes `stillMeets`: it does not
+ * run the approval rules again, and is a no-op when the request is already approved or no longer meets its rule.
+ * `seen`: the `updatedAt` of the request the person decided on; one that changed since is not approved.
  */
-export async function approveRequest(id: number, assetStatus: AssetStatus | null, stillMeets?: StillMeets): Promise<number | null> {
+export async function approveRequest(
+  id: number,
+  assetStatus: AssetStatus | null,
+  { stillMeets, seen = null }: { stillMeets?: StillMeets; seen?: Date | null } = {},
+): Promise<number | null> {
   const who = actor();
   const effects: AfterCommit[] = [];
   const outcome = await db.transaction(async (tx) => {
@@ -224,6 +229,7 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
       throw new HttpError(406, "planning.requestAlreadyApproved");
     }
     if (row.cancelled) throw new HttpError(406, "planning.requestCancelled");
+    if (seen && seen.getTime() !== row.updatedAt.getTime()) throw conflict("planning.requestChanged");
     if (stillMeets) {
       if (!(await stillMeets(row, tx))) return { workOrderId: null, created: null };
     } else {

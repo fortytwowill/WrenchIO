@@ -1,6 +1,8 @@
-import { MutationObserver, onlineManager } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MutationObserver, onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { keepUnsent, keptCount, queryClient, resendKept, type QueuedRequest } from "./offline";
+import { keepUnsent, keptCount, queryClient, resendKept, type QueuedRequest, useSendOrQueue } from "./offline";
 
 /** Makes the changes while offline, so they wait in the queue. */
 function queueOffline() {
@@ -47,6 +49,22 @@ describe("unsent changes after a lost session", () => {
     queryClient.clear();
     onlineManager.setOnline(true);
     expect(keptCount()).toBe(2);
+  });
+
+  it("name who made them, so the server can refuse them under another session", async () => {
+    let send!: ReturnType<typeof useSendOrQueue>;
+    const Page = () => {
+      send = useSendOrQueue();
+      return null;
+    };
+    renderToStaticMarkup(createElement(QueryClientProvider, { client: queryClient }, createElement(Page)));
+    queryClient.setQueryData(["auth", "me"], { id: 7 });
+    await send({ method: "post", path: "comments", refresh: [] });
+    expireSeven();
+    resendKept(7);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    const authors = vi.mocked(fetch).mock.calls.map(([, init]) => new Headers(init!.headers).get("x-acting-user"));
+    expect(authors).toEqual(["7", "7", "7"]);
   });
 
   it("another user never sends them", () => {

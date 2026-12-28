@@ -27,11 +27,15 @@ export const unreachable = () => new TypeError(unreachableText());
 export const failureText = (error: unknown): string =>
   (error instanceof Error && !(error instanceof TypeError) && error.message) || unreachableText();
 
-/** Sends a request and gives the raw reply. Anything but a success throws. */
-export async function send(method: string, path: string, body?: unknown): Promise<Response> {
+/**
+ * Sends a request and gives the raw reply. Anything but a success throws.
+ * `userId`: who it is from; the server refuses it when the session is someone else's by now.
+ */
+export async function send(method: string, path: string, body?: unknown, userId?: number): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   // The server words errors and e-mails in the language the app is showing.
   if (i18next.language) headers["x-locale"] = i18next.language;
+  if (userId !== undefined) headers["x-acting-user"] = String(userId);
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
 
@@ -54,14 +58,14 @@ export async function send(method: string, path: string, body?: unknown): Promis
   return res;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const text = await (await send(method, path, body)).text();
+async function request<T>(method: string, path: string, body?: unknown, userId?: number): Promise<T> {
+  const text = await (await send(method, path, body, userId)).text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
 export const api = {
   get: <T>(path: string) => request<T>("GET", path),
-  post: <T>(path: string, body?: unknown) => request<T>("POST", path, body ?? {}),
-  patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body ?? {}),
+  post: <T>(path: string, body?: unknown, userId?: number) => request<T>("POST", path, body ?? {}, userId),
+  patch: <T>(path: string, body?: unknown, userId?: number) => request<T>("PATCH", path, body ?? {}, userId),
   del: <T = unknown>(path: string) => request<T>("DELETE", path),
 };

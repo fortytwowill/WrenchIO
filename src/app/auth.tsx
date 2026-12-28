@@ -1,3 +1,4 @@
+import { notifications } from "@mantine/notifications";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, setSignedOutHandler } from "../api/client";
@@ -86,11 +87,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   /** Whose data this tab holds. */
   const shown = useRef<number>(undefined);
 
+  /** Drops what this tab holds in memory of the person: records, and messages, one of which may be an invitation link. */
+  const wipe = () => {
+    client.clear();
+    notifications.clean();
+    notifications.cleanQueue();
+  };
   const reset = () => {
     live.current = false;
     shown.current = undefined;
     localStorage.removeItem(SIGNED_IN);
-    client.clear();
+    wipe();
     // A signed-out phone must not keep the previous user's records.
     void clearOfflineData();
     setSignedIn(false);
@@ -139,7 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (pathname.startsWith("/request-portal/")) {
         // Someone may be writing a request here, which needs no session: only the former user's data goes.
         live.current = false;
-        client.clear();
+        wipe();
         setSignedIn(false);
       } else if (live.current || pathname === "/sign-in") void restart();
     };
@@ -182,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     live.current = true;
     setExpired(false);
     localStorage.setItem(SIGNED_IN, "1");
-    client.clear();
+    wipe();
     shown.current = undefined;
     setSignedIn(true);
     tellOtherTabs("replaced");

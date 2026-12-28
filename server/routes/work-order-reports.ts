@@ -41,7 +41,7 @@ router.post("/work-orders/report/:id/stream", requireClient, async (req, res) =>
 router.post("/work-orders/:id/report/send", requireClient, async (req, res) => {
   const input = body(
     req,
-    z.object({ customers: z.array(zRequiredRef), config: reportConfig.nullish(), message: z.string().nullish() }),
+    z.object({ customers: z.array(zRequiredRef).max(50), config: reportConfig.nullish(), message: z.string().max(5000).nullish() }),
   );
   await sendReport(
     intParam(req),

@@ -2,7 +2,7 @@
 
 ## Authentication
 
-Every path below is under `/api` unless noted. Send either the session cookie set by `POST /api/auth/sign-in/email` `{"email","password"}` (browser requests also need an `Origin` the server trusts) or an API key in the `x-api-key` header. `x-locale` (or `Accept-Language`) picks the language of messages: `en-CA`, `fr-CA`, `es-419`. Errors are `{"success": false, "message": "..."}` with the HTTP status. Each person is rate limited; over the limit the reply is 429.
+Every path below is under `/api` unless noted. Send either the session cookie set by `POST /api/auth/sign-in/email` `{"email","password"}` (browser requests also need an `Origin` the server trusts) or an API key in the `x-api-key` header. `x-locale` (or `Accept-Language`) picks the language of messages: `en-CA`, `fr-CA`, `es-419`. `x-acting-user` (optional) names the person a request is from by id; when the session or key is someone else's, the reply is 409. Errors are `{"success": false, "message": "..."}` with the HTTP status. Each person is rate limited; over the limit the reply is 429.
 
 A `SearchCriteria` holds up to 50 `filterFields` with up to 20 `alternatives` each, and up to 100 conditions and 5 000 `values` in all. Alternatives have no alternatives of their own, and a text value has up to 1 000 characters. Beyond that the reply is 400.
 
@@ -467,6 +467,9 @@ order is decided as it stands.
 | PATCH | `/api/requests/{id}/cancel` | signed in (client) | reason |  |
 | DELETE | `/api/requests/{id}` | signed in (client) |  |  |
 
+`approve` also takes the `updatedAt` of the request you decided on: if it has changed since, the answer is 409
+and nothing is approved. Without it, the request is approved as it stands.
+
 ## Roles
 
 | Method | Path | Access | Query | Body |
@@ -671,7 +674,7 @@ signatures, each the hex HMAC-SHA256 with the webhook's secret:
 | GET | `/api/work-orders/report/{id}` | signed in (client) |  |  |
 | POST | `/api/work-orders/report/{id}` | signed in (client) |  | `ReportConfig` |
 | POST | `/api/work-orders/report/{id}/stream` | signed in (client) |  | `ReportConfig` |
-| POST | `/api/work-orders/{id}/report/send` | signed in (client) |  | `WorkOrderSendReportDTO` |
+| POST | `/api/work-orders/{id}/report/send` | signed in (client) |  | `WorkOrderSendReportDTO`: up to 50 customers and 5,000 characters. A company sends 200 an hour, 10 to one address |
 | GET | `/api/work-orders/urgent` | signed in |  |  |
 | PATCH | `/api/work-orders/files/{id}/add` | signed in (client) |  | `List<File>` |
 | DELETE | `/api/work-orders/files/{id}/{fileId}/remove` | signed in (client) |  |  |

@@ -341,6 +341,101 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("workflow rules that decide", () => {
+    const rule = (mainCondition: string, action: object) => ({ title: "rule", mainCondition, secondaryConditions: [], action });
+    const approveRequests = rule("REQUEST_CREATED", { requestAction: "APPROVE" });
+    const rejectOrders = rule("PURCHASE_ORDER_UPDATED", { purchaseOrderAction: "REJECT" });
+
+    it("take the rights deciding by hand takes, to make and to change", async () => {
+      const settings = await custom("rules", { viewPermissions: ["SETTINGS"] });
+      const requests = await custom("rulesrequests", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS", "ASSETS"], createPermissions: ["WORK_ORDERS"] });
+      const noAssets = await custom("rulesnoassets", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS"], createPermissions: ["WORK_ORDERS"] });
+      const orders = await custom("rulesorders", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["PURCHASE_ORDERS"] });
+      const make = async (client: Client, body: object) => {
+        const reply = await client.post<any>("/workflows", body);
+        if (reply.status === 200) await made(admin, "DELETE", `/workflows/${reply.body.id}`);
+        return reply.status;
+      };
+      expect(await make(settings.client, approveRequests)).toBe(403);
+      expect(await make(settings.client, rejectOrders)).toBe(403);
+      expect(await make(orders.client, approveRequests)).toBe(403);
+      expect(await make(requests.client, rejectOrders)).toBe(403);
+      expect(await make(noAssets.client, rule("REQUEST_CREATED", { requestAction: "APPROVE", assetStatus: "DOWN" }))).toBe(403);
+      // Without a status the rule sets the asset down.
+      expect(await make(noAssets.client, approveRequests)).toBe(403);
+      expect(await make(requests.client, approveRequests)).toBe(200);
+      expect(await make(orders.client, rejectOrders)).toBe(200);
+
+      const harmless = (await made(settings.client, "POST", "/workflows", rule("REQUEST_CREATED", { requestAction: "ASSIGN_PRIORITY", priority: "HIGH" }))).id;
+      const narrow = { ...approveRequests, secondaryConditions: [{ requestCondition: "PRIORITY_IS", priority: "LOW" }] };
+      const deciding = (await made(admin, "POST", "/workflows", narrow)).id;
+      expect(await status(settings.client, "PATCH", `/workflows/${harmless}`, { action: approveRequests.action })).toBe(403);
+      expect(await status(settings.client, "PATCH", `/workflows/${deciding}`, { secondaryConditions: [] })).toBe(403);
+      expect(await status(settings.client, "PATCH", `/workflows/${harmless}`, { title: "renamed" })).toBe(200);
+      expect(await status(admin, "PATCH", `/workflows/${deciding}`, { title: "renamed" })).toBe(200);
+      for (const id of [harmless, deciding]) await made(settings.client, "DELETE", `/workflows/${id}`);
+    });
+  });
+
+  describe("imports", () => {
+    it("create a missing category only for someone who may create categories", async () => {
+      const rows = (category: string) => [{ name: `imported ${uid()}`, category }];
+      const names = async () => (await made<any[]>(admin, "GET", "/part-categories")).map((c) => c.name);
+      const known = `known ${uid()}`;
+      await made(admin, "POST", "/part-categories", { name: known });
+      const importer = await custom("importer", { viewPermissions: ["PARTS_AND_MULTIPARTS"], createPermissions: ["PARTS_AND_MULTIPARTS"] });
+      const refused = await importer.client.post<any>("/import/parts", rows("smuggled"));
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain("you cannot create categories");
+      expect(await names()).not.toContain("smuggled");
+      expect(await status(importer.client, "POST", "/import/parts", rows(known))).toBe(200);
+      expect(await status(admin, "POST", "/import/parts", rows("added"))).toBe(200);
+      expect(await names()).toContain("added");
+    });
+  });
+
+  describe("the limited administrator role", () => {
+    it("is handed out only by someone who may decide on requests themselves", async () => {
+      const roles = await made<any[]>(admin, "GET", "/roles");
+      const limited = roles.find((r) => r.code === "LIMITED_ADMIN");
+      const lists = {
+        viewPermissions: limited.viewPermissions,
+        viewOtherPermissions: limited.viewOtherPermissions,
+        editOtherPermissions: limited.editOtherPermissions,
+        createPermissions: [...limited.createPermissions, "PEOPLE_AND_TEAMS"],
+      };
+      const recruiter = await custom("recruiter", lists);
+      const manager = await custom("manager", { ...lists, viewPermissions: [...limited.viewPermissions, "SETTINGS"] });
+      const invite = (client: Client, role: number) => status(client, "POST", "/users/invite", { role: ref(role), emails: [`${uid()}@example.test`] });
+      expect(await invite(recruiter.client, limited.id)).toBe(403);
+      expect(await invite(manager.client, limited.id)).toBe(200);
+      expect(await invite(recruiter.client, roles.find((r) => r.code === "TECHNICIAN").id)).toBe(200);
+    });
+  });
+
+  describe("the customers of a work order", () => {
+    it("are not told to someone who may not edit it", async () => {
+      const [linked, unlinked] = [await made(admin, "POST", "/customers", { name: `linked ${uid()}` }), await made(admin, "POST", "/customers", { name: `unlinked ${uid()}` })];
+      const order = await made(admin, "POST", "/work-orders", { title: "customers", customers: [ref(linked.id)] });
+      const stranger = await custom("stranger", { viewPermissions: ["WORK_ORDERS"] });
+      const patch = async (id: number) => {
+        const { status: code, body } = await stranger.client.patch<any>(`/work-orders/${order.id}`, { title: "customers", customers: [ref(id)] });
+        return { code, message: body.message };
+      };
+      const known = await patch(linked.id);
+      expect(known.code).toBe(403);
+      expect(await patch(unlinked.id)).toEqual(known);
+    });
+  });
+
+  describe("a change that names who made it", () => {
+    it("is taken only under that person's session, and leaves another one signed in", async () => {
+      const make = (author: number) => tech.client.request<any>("POST", "/work-orders", { title: `by ${author}` }, { "x-acting-user": `${author}` });
+      expect((await make(adminId)).status).toBe(409);
+      expect((await make(tech.id)).status).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
@@ -364,6 +459,18 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect((await made(editor.client, "PATCH", `/requests/${await file()}/cancel?reason=no`)).cancelled).toBe(true);
       expect(await status(decider.client, "PATCH", `/requests/${id}/approve`, {})).toBe(200);
       expect(await status(other, "PATCH", `/requests/${await file()}/approve`, {})).toBe(404);
+    });
+
+    it("approves only what the approver saw", async () => {
+      const id = await file();
+      const seen = (await made(admin, "GET", `/requests/${id}`)).updatedAt;
+      await made(requester.client, "PATCH", `/requests/${id}`, { description: "something else" });
+      expect(await status(admin, "PATCH", `/requests/${id}/approve`, { updatedAt: seen })).toBe(409);
+      const now = await made(admin, "GET", `/requests/${id}`);
+      expect(now.workOrder).toBeNull();
+      expect(await status(admin, "PATCH", `/requests/${id}/approve`, { updatedAt: now.updatedAt })).toBe(200);
+      // An API client that does not send it approves as before.
+      expect(await status(admin, "PATCH", `/requests/${await file()}/approve`, {})).toBe(200);
     });
 
     it("stays open to a limited administrator", async () => {
@@ -873,6 +980,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   });
 
   describe("a linked child company", () => {
+    it("keeps its work orders from being deleted with the super account's own rights", async () => {
+      const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
+      const linked = await join(technician, "linked-orders", other);
+      await data.systemDb.insert(data.superAccountRelation).values({ superUserId: adminId, childUserId: linked.id });
+      const theirs = (await made(other, "POST", "/work-orders", { title: "child order" })).id as number;
+      expect(await status(admin, "GET", `/work-orders/${theirs}`)).toBe(200);
+      expect(await status(admin, "DELETE", `/work-orders/${theirs}`)).toBe(404);
+      expect(await status(other, "DELETE", `/work-orders/${theirs}`)).toBe(200);
+      await made(other, "PATCH", `/users/soft-delete/${linked.id}`);
+    });
+
     it("closes to the super account once it disables or removes the linked person", async () => {
       const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
       const theirs = (await made(other, "POST", "/assets", { name: "child asset" })).id as number;

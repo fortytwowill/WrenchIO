@@ -30,7 +30,9 @@ export async function mailTokenOwner(token: string, kind: MailLinkKind) {
     .from(verificationToken)
     .innerJoin(ownUser, eq(ownUser.id, verificationToken.userId))
     .where(and(eq(verificationToken.token, hashToken(token)), eq(verificationToken.payload, kind)));
-  return found?.expiryDate && found.expiryDate > new Date() ? found.person : undefined;
+  if (!found?.expiryDate || found.expiryDate <= new Date()) return undefined;
+  // Whoever was disabled after asking may no longer delete anything. Activating is for the disabled.
+  return kind === "delete" && !found.person.enabled ? undefined : found.person;
 }
 
 export async function findByEmail(email: string) {

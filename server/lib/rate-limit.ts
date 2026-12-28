@@ -45,6 +45,11 @@ const LIMITS = {
   /** Invitations of one company refused because the address has an account, which tells that it has one. */
   invitationTaken: [band(20, HOUR), band(50, 24 * HOUR)],
   invitationRecipientTotal: [band(10, HOUR), band(20, 24 * HOUR)],
+  /** Work order reports one company mails to customers (a request names up to 50), and to one address. */
+  report: [band(200, HOUR), band(1000, 24 * HOUR)],
+  reportRecipient: [band(10, HOUR), band(30, 24 * HOUR)],
+  /** Status mail of one company to one address left on its public request form, which nobody proved is theirs. */
+  portalContact: [band(10, HOUR), band(30, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
@@ -114,6 +119,16 @@ export async function tryInvite(companyId: number, emails: string[]): Promise<bo
     return [["invitationRecipient", `${companyId}|${to}`, 1], ["invitationRecipientTotal", to, 1]];
   });
   wanted.push(["invitation", `${companyId}`, emails.length]);
+  return tryAll(wanted);
+}
+
+/** Reports mailed to customers, counted the same way. */
+export async function tryReport(companyId: number, emails: string[]): Promise<boolean> {
+  return tryAll([...emails.map((email): [Limit, string, number] => ["reportRecipient", `${companyId}|${email.toLowerCase()}`, 1]), ["report", `${companyId}`, emails.length]]);
+}
+
+/** Takes from every bucket, or from none. */
+async function tryAll(wanted: [Limit, string, number][]): Promise<boolean> {
   for (const [at, take] of wanted.entries()) {
     if (await tryConsume(...take)) continue;
     for (const taken of wanted.slice(0, at)) await giveBack(...taken);

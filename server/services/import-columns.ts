@@ -9,9 +9,13 @@ export interface ImportColumn {
   /** What the cell holds; text when left out. */
   type?: "number" | "date";
   min?: number;
+  max?: number;
   /** The record's column, when it is named differently. */
   column?: string;
 }
+
+/** Days between two readings of a meter. More would put the next reading past the last date a program can hold. */
+export const MAX_UPDATE_FREQUENCY = 1_000_000;
 
 export const IMPORT_COLUMNS = {
   WORK_ORDER: [
@@ -77,7 +81,7 @@ export const IMPORT_COLUMNS = {
     { key: "id", headers: ["ID"], type: "number" },
     { key: "name", headers: ["Name", "Nom", "Nombre"], required: true },
     { key: "unit", headers: ["Unit", "Unit�", "Unidad", "Unité"] },
-    { key: "updateFrequency", headers: ["Update Frequency", "Fr�quence de mise � jour", "Frecuencia de actualización", "Fréquence de mise à jour"], type: "number" },
+    { key: "updateFrequency", headers: ["Update Frequency", "Fr�quence de mise � jour", "Frecuencia de actualización", "Fréquence de mise à jour"], type: "number", min: 0, max: MAX_UPDATE_FREQUENCY },
     { key: "meterCategory", headers: ["Category", "Cat�gorie", "Categoría", "Catégorie"] },
     { key: "assetName", headers: ["Asset Name", "Nom de l'�quipement", "Nombre del activo", "Nom de l'Equipement"], required: true },
     { key: "locationName", headers: ["Location Name", "Nom de l'emplacement", "Ubicación", "Nom de l'Emplacement"] },
