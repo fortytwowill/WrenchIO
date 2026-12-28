@@ -141,6 +141,39 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("directory accounts", () => {
     expect(await signIn("jones")).toEqual(jones);
   });
 
+  it("ends the API keys of someone who left, for good", async () => {
+    await add("keyed");
+    const client = server.client();
+    expect((await client.post("/auth/signin-ldap", { username: "keyed", password: "keyed-pw" })).status).toBe(200);
+    const { systemDb: db, apiKey } = await import("../../server/db/index.ts");
+    const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+    const raw = `key-${run}`;
+    const person = (await account("keyed"))!;
+    await db.insert(apiKey).values({ userId: person.id, companyId: person.companyId!, label: "leaked", code: hashApiKey(raw) });
+    const me = async () => (await server.client({ "x-api-key": raw }).get("/auth/me")).status;
+    expect(await me()).toBe(200);
+    await ldap.modifyDN(dn("keyed"), `uid=keyed,${LDAP_BASE}`);
+    await sync();
+    await ldap.modifyDN(`uid=keyed,${LDAP_BASE}`, dn("keyed"));
+    await sync();
+    expect(await account("keyed")).toMatchObject({ enabled: true });
+    expect(await me()).toBe(401);
+  });
+
+  it("leaves someone an administrator disabled disabled", async () => {
+    await add("barred");
+    await signIn("barred");
+    const owner = server.client();
+    expect((await owner.post("/auth/sign-in/email", { email: OWNER, password: PASSWORD })).status).toBe(200);
+    const { id } = (await account("barred"))!;
+    expect((await owner.patch(`/users/${id}/disable`)).status).toBe(200);
+    await sync();
+    expect(await account("barred")).toMatchObject({ enabled: false });
+    expect((await owner.patch(`/users/${id}/enable`)).status).toBe(200);
+    await sync();
+    expect(await account("barred")).toMatchObject({ enabled: true });
+  });
+
   it("goes on knowing a person's entry after their address is proven", async () => {
     const { systemDb: db, account: signIns, user } = await import("../../server/db/index.ts");
     const { eq } = await import("drizzle-orm");
