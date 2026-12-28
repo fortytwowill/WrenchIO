@@ -104,6 +104,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <NumberInput
             label={t("preferences.pmDays")}
             min={0}
+            max={365}
             allowDecimal={false}
             required
             value={days}

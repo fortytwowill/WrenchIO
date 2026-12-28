@@ -108,6 +108,9 @@ function skipMonths(start: Wall, months: number, periods: number): Wall {
   return wall;
 }
 
+/** How long before a run its reminder may be sent. */
+export const MAX_REMINDER_DAYS = 365;
+
 /** No schedule runs from this date on: a date object holds a few hundred thousand years more, then fails. */
 export const LAST_DATE = Date.UTC(9999, 0, 1);
 
