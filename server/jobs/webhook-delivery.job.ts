@@ -28,4 +28,9 @@ async function deliver({ endpointId, event, deliveryId, body }: Delivery): Promi
   await db.update(webhookEndpoint).set({ lastTriggeredAt: new Date() }).where(eq(webhookEndpoint.id, endpointId));
 }
 
-export default { name: "webhook-delivery", handler: deliver } satisfies Job<Delivery>;
+export default {
+  name: "webhook-delivery",
+  // Slow receivers hold up their own company's deliveries, not everyone's.
+  work: { localConcurrency: 10, localGroupConcurrency: 2 },
+  handler: deliver,
+} satisfies Job<Delivery>;
