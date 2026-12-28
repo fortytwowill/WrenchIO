@@ -421,6 +421,41 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("figures outside the analytics pages", () => {
+    it("count only work orders and rates the person may see", async () => {
+      const range = { start: "2020-01-01T00:00:00.000Z", end: "2100-01-01T00:00:00.000Z" };
+      const viewer = await custom("figures", { viewPermissions: ["ASSETS", "WORK_ORDERS"], viewOtherPermissions: ["ASSETS"] });
+      const analyst = await custom("analyst", { viewPermissions: ["ASSETS", "ANALYTICS"], viewOtherPermissions: ["ASSETS"] });
+      const asset = (await made(admin, "POST", "/assets", { name: "measured" })).id;
+      const order = async (cost: number, more: object = {}) => {
+        const { id } = await made(admin, "POST", "/work-orders", { title: "measured", asset: ref(asset), ...more });
+        await made(admin, "POST", "/additional-costs", { description: "part", cost, workOrder: ref(id), includeToTotalCost: true });
+        return id as number;
+      };
+      await order(1000);
+      const shown = await order(5, { primaryUser: ref(viewer.id) });
+      await data.systemDb.insert(data.labor).values(
+        [adminId, viewer.id].map((assignedToId, i) => ({
+          workOrderId: shown, companyId, assignedToId, hourlyRate: i ? 10 : 700, duration: 3600, includeToTotalTime: true, logged: true, isDemo: false,
+        })),
+      );
+      const total = async (client: Client) => (await made(client, "POST", `/analytics/assets/${asset}/overview`, range)).totalCost;
+      expect(await total(viewer.client)).toBe(15);
+      expect(await total(analyst.client)).toBe(1715);
+
+      const open = async (client: Client) => (await made(client, "GET", "/analytics/work-orders/mobile/overview")).open;
+      expect(await open(viewer.client)).toBe(1);
+      expect(await open(analyst.client)).toBeGreaterThan(1);
+      const outsider = await custom("nothing", { viewPermissions: ["ASSETS"] });
+      expect(await open(outsider.client)).toBe(0);
+      const done = await made(admin, "POST", "/work-orders", { title: "done" });
+      await data.systemDb.update(data.workOrder).set({ status: 3, completedOn: new Date() }).where(eq(data.workOrder.id, done.id));
+      const complete = async (client: Client) => (await made(client, "GET", "/analytics/work-orders/mobile/complete-compliant")).complete;
+      expect(await complete(viewer.client)).toBe(0);
+      expect(await complete(analyst.client)).toBeGreaterThan(0);
+    });
+  });
+
   describe("purchase orders", () => {
     let buyer: { client: Client; id: number };
     let part: number;
