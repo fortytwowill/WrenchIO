@@ -7,6 +7,7 @@ import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { WorkOrderMeterTriggerCondition } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { assertCan } from "../lib/permissions.ts";
 import { findOwned } from "../lib/tenant.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
 import { accessibleMeter } from "../services/meters.ts";
@@ -59,6 +60,8 @@ router.get("/work-order-meter-triggers/:id", async (req, res) => {
 });
 
 router.post("/work-order-meter-triggers", requireClient, async (req, res) => {
+  // A trigger writes the work orders it opens.
+  assertCan("create", "WORK_ORDERS");
   const input = body(req, createBody);
   if (input.meter == null) throw badRequest("errors.invalidReference", { field: "meter" });
   const meter = await accessibleMeter(input.meter, "edit");
@@ -80,6 +83,7 @@ router.post("/work-order-meter-triggers", requireClient, async (req, res) => {
 });
 
 router.patch("/work-order-meter-triggers/:id", requireClient, async (req, res) => {
+  assertCan("create", "WORK_ORDERS");
   const current = await load(intParam(req), "edit");
   const input = patchBody(req, triggerBody);
   await assertBaseRefs(input, { links: triggerLinks, row: current });

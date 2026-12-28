@@ -5,6 +5,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
+import { useAuth } from "../../app/auth";
+import { PermissionEntity } from "../../app/permissions";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { QueryState } from "../../components/States";
 import { formatNumber } from "../../lib/format";
@@ -13,6 +15,8 @@ import type { MeterShowDTO, TriggerShowDTO } from "./types";
 
 export function Triggers({ meter, canEdit }: { meter: MeterShowDTO; canEdit: boolean }) {
   const { t } = useTranslation(["meters", "common"]);
+  const { canCreate } = useAuth();
+  const canWrite = canEdit && canCreate(PermissionEntity.WORK_ORDERS);
   const query = useGet<TriggerShowDTO[]>(`work-order-meter-triggers/meter/${meter.id}`);
   const remove = useWrite((id: number) => api.del(`work-order-meter-triggers/${id}`), "work-order-meter-triggers");
   // null: closed; "new": adding; a trigger: editing it.
@@ -21,7 +25,7 @@ export function Triggers({ meter, canEdit }: { meter: MeterShowDTO; canEdit: boo
   return (
     <Stack>
       <Text fw={600}>{t("triggers.title")}</Text>
-      {canEdit && (
+      {canWrite && (
         <Group>
           <Button variant="default" onClick={() => setOpen("new")}>
             {t("triggers.add")}
@@ -46,14 +50,16 @@ export function Triggers({ meter, canEdit }: { meter: MeterShowDTO; canEdit: boo
                 </Stack>
                 {canEdit && (
                   <Group gap="xs">
-                    <ActionIcon
-                      variant="default"
-                      size={44}
-                      aria-label={t("triggers.editNamed", { name: trigger.name })}
-                      onClick={() => setOpen(trigger)}
-                    >
-                      <Pencil aria-hidden size={16} />
-                    </ActionIcon>
+                    {canWrite && (
+                      <ActionIcon
+                        variant="default"
+                        size={44}
+                        aria-label={t("triggers.editNamed", { name: trigger.name })}
+                        onClick={() => setOpen(trigger)}
+                      >
+                        <Pencil aria-hidden size={16} />
+                      </ActionIcon>
+                    )}
                     <ConfirmButton onConfirm={() => remove.mutateAsync(trigger.id)} />
                   </Group>
                 )}
