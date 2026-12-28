@@ -341,6 +341,39 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("workflow rules that decide", () => {
+    const rule = (mainCondition: string, action: object) => ({ title: "rule", mainCondition, secondaryConditions: [], action });
+    const approveRequests = rule("REQUEST_CREATED", { requestAction: "APPROVE" });
+    const rejectOrders = rule("PURCHASE_ORDER_UPDATED", { purchaseOrderAction: "REJECT" });
+
+    it("take the rights deciding by hand takes, to make and to change", async () => {
+      const settings = await custom("rules", { viewPermissions: ["SETTINGS"] });
+      const requests = await custom("rulesrequests", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["REQUESTS"], createPermissions: ["WORK_ORDERS"] });
+      const orders = await custom("rulesorders", { viewPermissions: ["SETTINGS"], editOtherPermissions: ["PURCHASE_ORDERS"] });
+      const make = async (client: Client, body: object) => {
+        const reply = await client.post<any>("/workflows", body);
+        if (reply.status === 200) await made(admin, "DELETE", `/workflows/${reply.body.id}`);
+        return reply.status;
+      };
+      expect(await make(settings.client, approveRequests)).toBe(403);
+      expect(await make(settings.client, rejectOrders)).toBe(403);
+      expect(await make(orders.client, approveRequests)).toBe(403);
+      expect(await make(requests.client, rejectOrders)).toBe(403);
+      expect(await make(requests.client, rule("REQUEST_CREATED", { requestAction: "APPROVE", assetStatus: "DOWN" }))).toBe(403);
+      expect(await make(requests.client, approveRequests)).toBe(200);
+      expect(await make(orders.client, rejectOrders)).toBe(200);
+
+      const harmless = (await made(settings.client, "POST", "/workflows", rule("REQUEST_CREATED", { requestAction: "ASSIGN_PRIORITY", priority: "HIGH" }))).id;
+      const narrow = { ...approveRequests, secondaryConditions: [{ requestCondition: "PRIORITY_IS", priority: "LOW" }] };
+      const deciding = (await made(admin, "POST", "/workflows", narrow)).id;
+      expect(await status(settings.client, "PATCH", `/workflows/${harmless}`, { action: approveRequests.action })).toBe(403);
+      expect(await status(settings.client, "PATCH", `/workflows/${deciding}`, { secondaryConditions: [] })).toBe(403);
+      expect(await status(settings.client, "PATCH", `/workflows/${harmless}`, { title: "renamed" })).toBe(200);
+      expect(await status(admin, "PATCH", `/workflows/${deciding}`, { title: "renamed" })).toBe(200);
+      for (const id of [harmless, deciding]) await made(settings.client, "DELETE", `/workflows/${id}`);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
