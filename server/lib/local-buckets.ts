@@ -27,15 +27,15 @@ export class LocalBuckets {
     return this.#buckets.size;
   }
 
-  /** Takes one token. False when any window is used up (nothing is taken then). */
-  take(id: string, bands: readonly Band[], now = Date.now()): boolean {
+  /** Takes one token, or with `cost` 0 only looks. False when any window is used up (nothing is taken then). */
+  take(id: string, bands: readonly Band[], now = Date.now(), cost = 1): boolean {
     const known = this.#buckets.get(id);
     this.#buckets.delete(id);
     this.#sweep(now);
     const elapsed = known ? Math.max(0, now - known.at) : 0;
     const held = bands.map((b, i) => (known ? Math.min(b.capacity, known.tokens[i]! + (elapsed * b.refill) / b.periodMs) : b.capacity));
     const allowed = held.every((t) => t >= 1);
-    const tokens = allowed ? held.map((t) => t - 1) : held;
+    const tokens = allowed ? held.map((t) => t - cost) : held;
     const fullAt = now + Math.max(...bands.map((b, i) => ((b.capacity - tokens[i]!) * b.periodMs) / b.refill));
     this.#buckets.set(id, { tokens, at: now, fullAt });
     return allowed;

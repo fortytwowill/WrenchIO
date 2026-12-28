@@ -202,6 +202,43 @@ describe.skipIf(!TEST_DATABASE_URL)("security hardening", () => {
     });
   });
 
+  describe("bodies and keys of strangers", () => {
+    const post = (path: string, body: string, headers: Record<string, string> = {}) =>
+      fetch(`${server.url}/api${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+    test("a body is read only once its sender may use the route", async () => {
+      expect((await post("/work-orders", "{not json")).status).toBe(401);
+      expect((await post("/auth/signup", "{not json")).status).toBe(400);
+      expect((await post("/auth/signin-ldap", JSON.stringify({ username: "a\0b", password: "x" }))).status).toBe(400);
+      const wide = JSON.stringify({ title: "x".repeat(300 * 1024) });
+      expect((await post(`/requests/portal/${crypto.randomUUID()}`, wide)).status).toBe(413);
+      expect((await post(`/requests/portal/${crypto.randomUUID()}`, "{}")).status).toBe(404);
+    });
+
+    test("one nested deeper than the stack is refused, not a fault", async () => {
+      const deep = "[".repeat(120_000) + "]".repeat(120_000);
+      expect((await post(`/requests/portal/${crypto.randomUUID()}`, deep)).status).toBe(404);
+    });
+
+    test("keys that do not work are looked up a limited number of times", async () => {
+      const { client } = await server.signUp("keys");
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "k" })).body;
+      const me = (key: string) => fetch(`${server.url}/api/auth/me`, { headers: { "x-api-key": key } }).then((r) => r.status);
+      config.RATE_LIMIT_ENABLED = true;
+      try {
+        // Keys that work do not count.
+        for (let i = 0; i < 5; i++) expect(await me(code)).toBe(200);
+        const replies = await Promise.all(Array.from({ length: 320 }, () => me("wrong")));
+        expect(replies.filter((s) => s === 401).length).toBeGreaterThanOrEqual(300);
+        expect(await me("another")).toBe(429);
+        // People signed in at that address are not affected.
+        expect((await client.get("/auth/me")).status).toBe(200);
+      } finally {
+        config.RATE_LIMIT_ENABLED = false;
+      }
+    });
+  });
+
   describe("anonymous reads", () => {
     test("configuration, health, images and bug-report limits share a generous budget and then refuse", async () => {
       const paths = ["/health-check", "/storage/unsigned", "/api/instance-config", "/api/auth/providers", "/api/bug-reports/limits"];

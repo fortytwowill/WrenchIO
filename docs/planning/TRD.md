@@ -118,6 +118,7 @@ Limits per window (`server/lib/rate-limit.ts`):
 | --- | --- |
 | Signed-in person or API key | 100 a minute, 1000 an hour; off with `RATE_LIMIT_ENABLED=false` |
 | Anonymous API call, per address | 20 a minute, 80 an hour; off with `RATE_LIMIT_ENABLED=false` |
+| API keys that do not work, per address | 300 a minute, 6000 an hour, counted in memory; then its working keys wait too |
 | Health check, storage, pre-sign-in configuration | 300 a minute, 6000 an hour, counted in memory |
 | Sign-in, per account and address | 5 in 15 minutes, 20 a day; per account 50 and 200 |
 | Password reset, per account and address | 3 in 10 minutes, 10 a day; per account 10 and 30 |
