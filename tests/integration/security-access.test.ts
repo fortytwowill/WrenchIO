@@ -410,6 +410,21 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("the customers of a work order", () => {
+    it("are not told to someone who may not edit it", async () => {
+      const [linked, unlinked] = [await made(admin, "POST", "/customers", { name: `linked ${uid()}` }), await made(admin, "POST", "/customers", { name: `unlinked ${uid()}` })];
+      const order = await made(admin, "POST", "/work-orders", { title: "customers", customers: [ref(linked.id)] });
+      const stranger = await custom("stranger", { viewPermissions: ["WORK_ORDERS"] });
+      const patch = async (id: number) => {
+        const { status: code, body } = await stranger.client.patch<any>(`/work-orders/${order.id}`, { title: "customers", customers: [ref(id)] });
+        return { code, message: body.message };
+      };
+      const known = await patch(linked.id);
+      expect(known.code).toBe(403);
+      expect(await patch(unlinked.id)).toEqual(known);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 

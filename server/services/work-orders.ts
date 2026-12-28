@@ -32,6 +32,7 @@ import { cleanText } from "./sanitize.ts";
 import {
   canDeleteWorkOrder,
   canEditWorkOrder,
+  editableWorkOrder,
   findWorkOrder,
   lockWorkOrder,
   workOrderUserIds,
@@ -245,6 +246,8 @@ export async function patchWorkOrder(id: number, sent: WorkOrderPatch, attachmen
   const { image, files, attachmentsBase, ...fields } = sent;
   if (attachmentsOnly && image === undefined && files === undefined) throw badRequest("workOrders.attachmentsRequired");
   const patch: WorkOrderPatch = attachmentsOnly ? {} : fields;
+  // Before the references: their check lets linked customers through, which would tell others who is linked.
+  if ((await editableWorkOrder(id)).companyId !== actor().companyId) throw notFound();
   await assertBaseRefs(patch, { links: baseLinks.workOrder, row: { id, imageId: null } });
   const effects: AfterCommit[] = [];
   await db.transaction(async (tx) => {
