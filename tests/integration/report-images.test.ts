@@ -14,12 +14,12 @@ function chunk(type: string, data: Buffer): Buffer {
   out.writeUInt32BE(crc32(body), body.length + 4);
   return out;
 }
-/** An RGBA PNG header; `raw` is how many bytes its pixel data really inflates to. */
-function header(width: number, height: number): Buffer {
+/** A PNG header, RGBA by default; `raw` is how many bytes its pixel data really inflates to. */
+function header(width: number, height: number, depth = 8, color = 6): Buffer {
   const data = Buffer.alloc(13);
   data.writeUInt32BE(width);
   data.writeUInt32BE(height, 4);
-  data.set([8, 6], 8);
+  data.set([depth, color], 8);
   return chunk("IHDR", data);
 }
 const png = (headers: Buffer[], raw: number) =>
@@ -30,12 +30,20 @@ const png = (headers: Buffer[], raw: number) =>
     chunk("IEND", Buffer.alloc(0)),
   ]);
 
+/** A palette PNG of 1 bit per pixel with a transparent colour. */
+const palette = (width: number, height: number) =>
+  png(
+    [header(width, height, 1, 3), chunk("PLTE", Buffer.from("000000ffffff", "hex")), chunk("tRNS", Buffer.from([0]))],
+    height * (Math.ceil(width / 8) + 1),
+  );
+
 const good = png([header(10, 10)], 410);
 const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffc0000b080001000101011100ffd9", "hex");
 const bad: [string, Buffer][] = [
   ["huge dimensions", png([header(20_000, 20_000)], 410)],
   ["more pixel data than its dimensions", png([header(10, 10)], 5_000_000)],
   ["a second header", png([header(10, 10), header(20_000, 20_000)], 410)],
+  ["more pixels than its packed size shows", palette(28_000, 28_000)],
   ["no end", good.subarray(0, -12)],
 ];
 
@@ -92,6 +100,11 @@ describe.skipIf(!TEST_DATABASE_URL)("report images", () => {
 
   test.each(bad)("leaves out a signature with %s", async (_, bytes) => {
     expect(await reported([], url(bytes))).toEqual([]);
+  });
+
+  test("limits the pixels of one report together", async () => {
+    const large = palette(4_800, 5_000);
+    expect(await reported([large, large, large, good])).toEqual([url(large), url(large), url(good)]);
   });
 
   test("limits the images of one report together", async () => {
