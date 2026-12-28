@@ -1,7 +1,7 @@
 /** Upload, the signed download link through /storage, and the size limit. */
 import { createServer, type AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { asSystem } from "../../server/db/scope.ts";
 import { type Client, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
@@ -144,5 +144,33 @@ describe.skipIf(!TEST_DATABASE_URL)("files", () => {
     const made = await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["mine.txt", "mine"]));
     const stranger = await server.signUp("other-files");
     expect([403, 404]).toContain((await stranger.client.get(`/files/${made.body[0]!.id}`)).status);
+  });
+
+  test("exports and reports are removed once their links have ended, and uploads are not", async () => {
+    const jobs = await Array.fromAsync(new Bun.Glob("*.job.ts").scan(new URL("../../server/jobs/", import.meta.url).pathname));
+    const upload = (await client.post<Stored[]>("/files/upload?hidden=false&type=OTHER", form(["kept.txt", "kept"]))).body[0]!.url;
+    const order = (await client.post<{ id: number }>("/work-orders", { title: "Reported" })).body.id;
+    const made = [
+      (await client.get<{ message: string }>("/export/assets")).body.message,
+      (await client.get<{ message: string }>(`/work-orders/report/${order}`)).body.message,
+    ];
+    const statuses = () => Promise.all([upload, ...made].map(async (url) => (await fetch(here(url))).status));
+    const runJobs = async () => {
+      for (const file of jobs.filter((name) => name.includes("cleanup"))) {
+        const job = ((await import(/* @vite-ignore */ `../../server/jobs/${file}`)) as { default: { handler: () => Promise<void> } }).default;
+        await asSystem(() => job.handler());
+      }
+    };
+    expect(await statuses()).toEqual([200, 200, 200]);
+    await runJobs();
+    expect(await statuses()).toEqual([200, 200, 200]);
+    const later = Date.now() + 5 * 3600_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await runJobs();
+    } finally {
+      clock.mockRestore();
+    }
+    expect(await statuses()).toEqual([200, 404, 404]);
   });
 });

@@ -14,7 +14,7 @@ All settings are environment variables. Put them in `.env` at the repository roo
 | `MIGRATION_DATABASE_URL` | The database owner, for the migrate step only. Compose builds it from the `POSTGRES_*` values. |
 | `APP_DB_PASSWORD` | Compose only: the password of the server's login, `wrenchio_app`. |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose only: account of the bundled database. |
-| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage keys, also the root account of the bundled MinIO (secret of 8 characters or more). |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Object storage keys, also the root account of the bundled MinIO (secret of 8 characters or more). They must be allowed to list the bucket, not only to read, write and delete. |
 
 ## Database over a network
 

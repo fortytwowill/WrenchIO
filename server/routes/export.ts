@@ -30,7 +30,7 @@ for (const entity of EXPORT_ENTITIES) {
       assertCan("viewOther", "PEOPLE_AND_TEAMS");
     }
     const { fileName, content } = await exportCsv(entity);
-    const key = objectKey(fileName, `${actor().companyId}/exports/${crypto.randomUUID()}/${entity}`);
+    const key = objectKey(fileName, `exports/${actor().companyId}`);
     await putObject(key, new TextEncoder().encode(content), "text/csv; charset=utf-8");
     res.json({ success: true, message: signedUrl(key) });
   });
