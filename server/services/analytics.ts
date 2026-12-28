@@ -8,8 +8,9 @@ import { StatusStatus } from "../lib/enums.ts";
 import { forbidden } from "../lib/errors.ts";
 import { body } from "../lib/http.ts";
 import { can } from "../lib/permissions.ts";
-import { laborCost } from "./labors.ts";
+import { laborCost, rateVisibility } from "./labors.ts";
 import { workingRole } from "./audience.ts";
+import { viewableWhere } from "./work-order-access.ts";
 
 export const COMPLETE = StatusStatus.indexOf("COMPLETE");
 
@@ -76,6 +77,9 @@ export type WorkOrderRow = typeof workOrder.$inferSelect;
 export const workOrders = (...where: (SQL | undefined)[]): Promise<WorkOrderRow[]> =>
   db.select().from(workOrder).where(and(...where));
 
+/** For figures open to people without the analytics permission: only the work orders they may see count. */
+export const countedWhere = (): SQL | undefined => (can("view", "ANALYTICS") ? undefined : viewableWhere());
+
 export const createdBetween = (companyId: number, range: Range): Promise<WorkOrderRow[]> =>
   workOrders(eq(workOrder.companyId, companyId), inRange(workOrder.createdAt, range));
 
@@ -112,7 +116,8 @@ export const laborsOf = async (rows: WorkOrderRow[]) =>
 /** Whether labour counts towards a total cost; the labour cost itself is always reported. */
 export const includeLabor = (): boolean => actor().preferences.laborCostInTotalCost;
 
-export async function workOrderCosts(rows: WorkOrderRow[]) {
+/** `visibleRates` leaves out the labour of people whose rate the actor may not see. */
+export async function workOrderCosts(rows: WorkOrderRow[], { visibleRates = false } = {}) {
   const ids = rows.map((w) => w.id);
   const [labors, extras, parts] = ids.length
     ? await Promise.all([
@@ -125,8 +130,9 @@ export async function workOrderCosts(rows: WorkOrderRow[]) {
           .where(inArray(partQuantity.workOrderId, ids)),
       ])
     : [[], [], []];
+  const priced = visibleRates ? labors.filter(await rateVisibility(labors)) : labors;
   return {
-    laborCost: sum(labors, laborCost),
+    laborCost: sum(priced, laborCost),
     laborTime: sum(labors, (l) => l.duration),
     additionalCost: sum(extras, (c) => c.cost),
     partCost: sum(parts, (p) => p.cost * p.quantity),
