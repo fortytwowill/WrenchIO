@@ -416,6 +416,18 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(other, "PATCH", `/requests/${await file()}/approve`, {})).toBe(404);
     });
 
+    it("approves only what the approver saw", async () => {
+      const id = await file();
+      const seen = (await made(admin, "GET", `/requests/${id}`)).updatedAt;
+      await made(requester.client, "PATCH", `/requests/${id}`, { description: "something else" });
+      expect(await status(admin, "PATCH", `/requests/${id}/approve`, { updatedAt: seen })).toBe(409);
+      const now = await made(admin, "GET", `/requests/${id}`);
+      expect(now.workOrder).toBeNull();
+      expect(await status(admin, "PATCH", `/requests/${id}/approve`, { updatedAt: now.updatedAt })).toBe(200);
+      // An API client that does not send it approves as before.
+      expect(await status(admin, "PATCH", `/requests/${await file()}/approve`, {})).toBe(200);
+    });
+
     it("stays open to a limited administrator", async () => {
       const roles = await made<any[]>(admin, "GET", "/roles");
       const limited = await join(roles.find((r) => r.code === "LIMITED_ADMIN").id, "limited");
