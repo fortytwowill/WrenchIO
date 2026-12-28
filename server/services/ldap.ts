@@ -4,6 +4,7 @@ import { config } from "../config.ts";
 import { db, ownUser, user } from "../db/index.ts";
 import { createSignIn, endSessions } from "../auth/credentials.ts";
 import { hashPassword } from "../auth/password.ts";
+import { unitsOf } from "../lib/dn.ts";
 import type { UserRow } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
@@ -71,10 +72,8 @@ async function roleFor(dn: string): Promise<number> {
       .filter((kv) => kv.length === 2)
       .map(([ou, code]) => [ou!.trim().toLowerCase(), code!.trim().toUpperCase()]),
   );
-  const mapped = dn
-    .split(",")
-    .filter((part) => part.toLowerCase().startsWith("ou="))
-    .map((part) => mappings.get(part.slice(3).trim().toLowerCase()))
+  const mapped = unitsOf(dn)
+    .map((unit) => mappings.get(unit.toLowerCase()))
     .find(Boolean);
   const code = RoleCode.find((c) => c === mapped) ?? RoleCode.find((c) => c === config.LDAP_DEFAULT_ROLE) ?? "LIMITED_TECHNICIAN";
   const found = await defaultRole(code);
