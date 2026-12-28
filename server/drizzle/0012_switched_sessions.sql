@@ -1,3 +1,4 @@
+ALTER TABLE "api_key" ADD COLUMN "switched_from" text;--> statement-breakpoint
 ALTER TABLE "session" ADD COLUMN "switched_from" text;--> statement-breakpoint
 ALTER TABLE "session" ADD CONSTRAINT "session_switched_from_user_id_fk" FOREIGN KEY ("switched_from") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "session_switched_from_idx" ON "session" USING btree ("switched_from");--> statement-breakpoint

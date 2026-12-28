@@ -71,7 +71,7 @@ export async function claimAccount(authUserId: string, { deleteKeys }: { deleteK
     await tx.delete(session).where(openedBy(authUserId));
     if (deleteKeys && !vouched) {
       const owners = tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, authUserId));
-      await tx.delete(apiKey).where(inArray(apiKey.userId, owners));
+      await tx.delete(apiKey).where(or(inArray(apiKey.userId, owners), eq(apiKey.switchedFrom, authUserId)));
     }
   });
 }
@@ -109,6 +109,15 @@ export async function createSignIn(tx: Tx, who: { email: string; name: string; p
   await tx.insert(user).values({ id, name: who.name, email: who.email, emailVerified: who.verified });
   await tx.insert(account).values({ id: crypto.randomUUID(), accountId: id, providerId: "credential", userId: id, password: who.passwordHash });
   return id;
+}
+
+/** The identity that switched to this account from a super account, if this session or key goes back to that. */
+export async function switchedFrom(credential: { sessionId: string } | { apiKeyId: number }): Promise<string | undefined> {
+  const [found] =
+    "sessionId" in credential
+      ? await db.select({ from: session.switchedFrom }).from(session).where(eq(session.id, credential.sessionId))
+      : await db.select({ from: apiKey.switchedFrom }).from(apiKey).where(eq(apiKey.id, credential.apiKeyId));
+  return found?.from ?? undefined;
 }
 
 /** Signs the person out everywhere. */

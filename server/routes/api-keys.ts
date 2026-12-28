@@ -50,8 +50,8 @@ async function issue(credential: NonNullable<Express.Request["credential"]>, lab
     await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.id, actor().id)).for("update");
     const [live] =
       "sessionId" in credential
-        ? await tx.select({ id: session.id }).from(session).where(eq(session.id, credential.sessionId))
-        : await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, credential.apiKeyId), isNull(apiKey.revokedAt)));
+        ? await tx.select({ switchedFrom: session.switchedFrom }).from(session).where(eq(session.id, credential.sessionId))
+        : await tx.select({ switchedFrom: apiKey.switchedFrom }).from(apiKey).where(and(eq(apiKey.id, credential.apiKeyId), isNull(apiKey.revokedAt)));
     if (!live) throw new HttpError(401, "errors.unauthorized");
     if (replaces !== undefined) {
       // Still live now: of two rotations of one key, only the first makes a successor.
@@ -64,7 +64,7 @@ async function issue(credential: NonNullable<Express.Request["credential"]>, lab
     }
     return tx
       .insert(apiKey)
-      .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt })
+      .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt, switchedFrom: live.switchedFrom })
       .returning();
   });
   return { ...(await showDtos([made!]))[0]!, code };

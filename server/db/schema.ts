@@ -3010,6 +3010,8 @@ export const apiKey = pgTable("api_key", {
 	updatedBy: bigint("updated_by", { mode: "number" }),
 	expiresAt: timestamp("expires_at", { mode: 'date' }),
 	revokedAt: timestamp("revoked_at", { mode: 'date' }),
+	/** The identity that made this key while switched in from a super account; it works only while they may sign in. No foreign key: a missing identity must keep refusing it. */
+	switchedFrom: text("switched_from"),
 }, (table): PgTableExtraConfigValue[] => [
 	foreignKey({
 			columns: [table.userId],

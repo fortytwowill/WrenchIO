@@ -1,5 +1,5 @@
 {
-  "id": "817e3bf4-29e5-415b-9916-5f7542c364d3",
+  "id": "4aa976c5-891a-47ef-8a74-3f47d53b4296",
   "prevId": "dda23dd9-808d-4d61-9dcc-effde0ada34b",
   "version": "7",
   "dialect": "postgresql",
@@ -343,6 +343,12 @@
         "revoked_at": {
           "name": "revoked_at",
           "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "switched_from": {
+          "name": "switched_from",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

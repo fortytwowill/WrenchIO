@@ -107,7 +107,8 @@ refused:
   right to create work orders.
 - Only a session that a super account switched into a linked account can switch back; someone who signed in to
   that account cannot open the super account. Such a session ends with the super account's own: when it is
-  disabled, resets its password or signs out everywhere. The upgrade signs linked accounts out once.
+  disabled, resets its password or signs out everywhere. API keys made in it stop working while the super
+  account is disabled. The upgrade signs linked accounts out once.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
   or removing a person still ends their keys.
 - A webhook's signing secret is shown when it is created or replaced, and masked after that.
