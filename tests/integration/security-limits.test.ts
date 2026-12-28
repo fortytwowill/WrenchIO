@@ -151,6 +151,22 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect(total).toBe(50);
   });
 
+  it("limits the conditions of a whole search, however they are nested", async () => {
+    const named = (value: unknown, more: object = {}) => ({ field: "name", operation: "cn", value, ...more });
+    const search = async (filterFields: object[]) => (await boss.post("/locations/search", { filterFields })).status;
+    const many = (n: number, item: object) => Array.from({ length: n }, () => item);
+
+    expect(await search([named("a", { alternatives: many(20, named("b")) })])).toBe(200);
+    expect(await search(many(4, named("a", { alternatives: many(20, named("b")) })))).toBe(200);
+    expect(await search(many(5, named("a", { alternatives: many(20, named("b")) })))).toBe(400);
+    expect(await search([named("a", { alternatives: [named("b", { alternatives: [named("c")] })] })])).toBe(400);
+    expect(await search([named("a".repeat(1001))])).toBe(400);
+    expect(await search([named(["a".repeat(100_000)])])).toBe(400);
+    const ids = { field: "id", operation: "in", values: Array(1000).fill(1) };
+    expect(await search(many(5, ids))).toBe(200);
+    expect(await search(many(6, ids))).toBe(400);
+  });
+
   it("takes a Google link as proof, so an older account keeps its keys and link at its first reset", async () => {
     const { claimAccount, resetDeletesKeys } = await import("../../server/auth/credentials.ts");
     const { auth } = await import("../../server/auth/auth.ts");
