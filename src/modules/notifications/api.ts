@@ -50,6 +50,6 @@ export function useOpenNotification() {
 }
 
 export function useReadAll() {
-  const { mutate, isPending } = useWrite(() => api.get("notifications/read-all"), "notifications");
+  const { mutate, isPending } = useWrite(() => api.post("notifications/read-all"), "notifications");
   return { isPending, readAll: () => mutate(undefined, { onError: notifyError }) };
 }
