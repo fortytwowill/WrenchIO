@@ -9,6 +9,7 @@ import type { UserRow } from "../lib/dto.ts";
 import { RoleCode } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
 import { orTooManyRequests, resetLogin, tryLogin } from "../lib/rate-limit.ts";
+import { revokeApiKeys } from "./accounts.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
 import { insertPerson } from "./signup.ts";
@@ -263,8 +264,11 @@ export async function syncLdapUsers(): Promise<void> {
       }
       if (!entry) {
         if (disable && member.enabled) {
-          await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, member.id));
-          await endSessions(member);
+          await db.transaction(async (tx) => {
+            await tx.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, member.id));
+            await revokeApiKeys(member.id, tx);
+            await endSessions(member, tx);
+          });
         }
         continue;
       }
@@ -286,7 +290,8 @@ export async function syncLdapUsers(): Promise<void> {
           });
         }
       }
-      if (disable && !member.enabled) await db.update(ownUser).set({ enabled: true }).where(eq(ownUser.id, member.id));
+      // Disabling by an administrator clears both marks, and only an administrator undoes it.
+      if (disable && !member.enabled && member.enabledInSubscription) await db.update(ownUser).set({ enabled: true }).where(eq(ownUser.id, member.id));
     } catch (error) {
       // One clash (an address already in use) must not keep the rest from being updated or disabled.
       logFailure(error, `LDAP sync: could not update ${name}`);
