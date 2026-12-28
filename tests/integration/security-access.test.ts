@@ -39,9 +39,9 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   let data: typeof import("../../server/db/index.ts");
 
   /** Invites and signs up a member of the first company. */
-  async function join(roleId: number, tag: string) {
+  async function join(roleId: number, tag: string, by = admin) {
     const email = `${tag}-${uid()}@example.test`;
-    const invited = await made(admin, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
+    const invited = await made(by, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
     const client = server.client();
     const signed = await made(client, "POST", "/auth/signup", {
       email,
@@ -562,6 +562,21 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(own, "DELETE", `/vendors/${trusted}`)).toBe(200);
       expect(await order(stranger)).toBe("PENDING");
       expect((await made(own, "GET", `/workflows/${rule.id}`)).secondaryConditions).toHaveLength(1);
+    });
+  });
+
+  describe("a linked child company", () => {
+    it("closes to the super account once it disables or removes the linked person", async () => {
+      const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
+      const theirs = (await made(other, "POST", "/assets", { name: "child asset" })).id as number;
+      for (const [method, path] of [["PATCH", "disable"], ["PATCH", "soft-delete"]] as const) {
+        const linked = await join(technician, "linked", other);
+        await data.systemDb.insert(data.superAccountRelation).values({ superUserId: adminId, childUserId: linked.id });
+        expect(await status(admin, "GET", `/assets/${theirs}`)).toBe(200);
+        await made(other, method, path === "disable" ? `/users/${linked.id}/disable` : `/users/soft-delete/${linked.id}`);
+        expect(await status(admin, "GET", `/assets/${theirs}`), path).toBe(404);
+      }
+      expect(await status(admin, "GET", `/users/${adminId}`)).toBe(200);
     });
   });
 

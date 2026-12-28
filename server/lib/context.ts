@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { company, companySettings, db, generalPreferences, ownUser, role, superAccountRelation } from "../db/index.ts";
 import { companyScope, systemScope, withScope } from "../db/scope.ts";
 import type { Locale } from "../i18n/locales.ts";
@@ -76,7 +76,8 @@ export async function loadActor(userId: number): Promise<Actor | null> {
       .select({ companyId: ownUser.companyId })
       .from(superAccountRelation)
       .innerJoin(ownUser, eq(ownUser.id, superAccountRelation.childUserId))
-      .where(eq(superAccountRelation.superUserId, userId)),
+      // Disabling the linked person is how a child company ends the link.
+      .where(and(eq(superAccountRelation.superUserId, userId), eq(ownUser.enabled, true))),
   ]);
   const held = lists.get(found.role.id)!;
   const type = RoleType[found.role.roleType ?? 1]!;
