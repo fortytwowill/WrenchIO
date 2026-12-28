@@ -199,31 +199,36 @@ export async function syncLdapUsers(): Promise<void> {
   const members = await db.select().from(ownUser).where(and(eq(ownUser.companyId, companyId), eq(ownUser.ssoProvider, "LDAP")));
   const known = new Map(members.filter((m) => m.ssoProviderId).map((m) => [m.ssoProviderId!, m]));
   for (const [name, member] of known) {
-    const entry = directory.get(name);
-    if (!entry) {
-      if (disable && member.enabled) {
-        await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, member.id));
-        await endSessions(member);
+    try {
+      const entry = directory.get(name);
+      if (!entry) {
+        if (disable && member.enabled) {
+          await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, member.id));
+          await endSessions(member);
+        }
+        continue;
       }
-      continue;
-    }
-    if (update) {
-      const email = attribute(entry, config.LDAP_EMAIL_ATTRIBUTE)?.toLowerCase();
-      const firstName = cleanText(attribute(entry, config.LDAP_FIRST_NAME_ATTRIBUTE));
-      const lastName = cleanText(attribute(entry, config.LDAP_LAST_NAME_ATTRIBUTE));
-      const changes = {
-        ...(email && email !== member.email ? { email } : {}),
-        ...(firstName && firstName !== member.firstName ? { firstName } : {}),
-        ...(lastName && lastName !== member.lastName ? { lastName } : {}),
-      };
-      if (Object.keys(changes).length) {
-        await db.transaction(async (tx) => {
-          await tx.update(ownUser).set(changes).where(eq(ownUser.id, member.id));
-          if (changes.email && member.authUserId) await tx.update(user).set({ email: changes.email }).where(eq(user.id, member.authUserId));
-        });
+      if (update) {
+        const email = attribute(entry, config.LDAP_EMAIL_ATTRIBUTE)?.toLowerCase();
+        const firstName = cleanText(attribute(entry, config.LDAP_FIRST_NAME_ATTRIBUTE));
+        const lastName = cleanText(attribute(entry, config.LDAP_LAST_NAME_ATTRIBUTE));
+        const changes = {
+          ...(email && email !== member.email ? { email } : {}),
+          ...(firstName && firstName !== member.firstName ? { firstName } : {}),
+          ...(lastName && lastName !== member.lastName ? { lastName } : {}),
+        };
+        if (Object.keys(changes).length) {
+          await db.transaction(async (tx) => {
+            await tx.update(ownUser).set(changes).where(eq(ownUser.id, member.id));
+            if (changes.email && member.authUserId) await tx.update(user).set({ email: changes.email }).where(eq(user.id, member.authUserId));
+          });
+        }
       }
+      if (disable && !member.enabled) await db.update(ownUser).set({ enabled: true }).where(eq(ownUser.id, member.id));
+    } catch (error) {
+      // One clash (an address already in use) must not keep the rest from being updated or disabled.
+      logFailure(error, `LDAP sync: could not update ${name}`);
     }
-    if (disable && !member.enabled) await db.update(ownUser).set({ enabled: true }).where(eq(ownUser.id, member.id));
   }
   if (create) {
     for (const [name, entry] of directory) {
