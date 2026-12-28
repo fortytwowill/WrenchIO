@@ -111,6 +111,19 @@ describeIfDb("permissions the role matrix does not cover", () => {
     });
   });
 
+  describe("meter triggers", () => {
+    it("open work orders, so someone assigned to the meter needs the right to create those", async () => {
+      const meter = (await made(admin, "POST", "/meters", { name: "trigger meter", asset: ref(o.asset), updateFrequency: 1, users: [ref(o.tech.id), ref(o.limited.id)] })).id;
+      const body = { name: "hot", title: "Cool it down", triggerCondition: "MORE_THAN", value: 10 };
+      const kept = await made(o.tech.client, "POST", "/work-order-meter-triggers", { ...body, meter: ref(meter) });
+
+      expect((await send(o.limited.client, "POST", "/work-order-meter-triggers", { ...body, meter: ref(meter) })).status).toBe(403);
+      expect((await send(o.limited.client, "PATCH", `/work-order-meter-triggers/${kept.id}`, { ...body, title: "Mine" })).status).toBe(403);
+      expect((await made<any[]>(admin, "GET", `/work-order-meter-triggers/meter/${meter}`)).map((t) => t.title)).toEqual(["Cool it down"]);
+      expect((await send(o.tech.client, "PATCH", `/work-order-meter-triggers/${kept.id}`, { ...body, value: 20 })).status).toBe(200);
+    });
+  });
+
   describe("comments and report e-mails", () => {
     beforeAll(async () => {
       o.wo = (await made(admin, "POST", "/work-orders", { title: "perm wo", assignedTo: [ref(o.tech.id)] })).id;
