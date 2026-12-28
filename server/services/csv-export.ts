@@ -44,6 +44,7 @@ import {
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
 import { FORMULA_CELL } from "../lib/csv.ts";
+import { groupBy } from "../lib/dto.ts";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 
 type Cell = string | number | null | undefined;
@@ -377,13 +378,15 @@ async function costsAndTimesSheet(companyId: number): Promise<Sheet> {
     named(costCategory, costs.map((c) => c.categoryId)),
     named(timeCategory, labors.map((l) => l.timeCategoryId)),
   ]);
+  const costsOf = groupBy(costs, (c) => c.workOrderId);
+  const laborsOf = groupBy(labors, (l) => l.workOrderId);
   const rows: Cell[][] = [];
   for (const order of orders) {
-    for (const c of costs.filter((x) => x.workOrderId === order.id)) {
+    for (const c of costsOf.get(order.id) ?? []) {
       const assignee = get(people, c.assignedToId);
       rows.push([c.id, order.title, order.id, assignee?.email, get(people, c.createdBy)?.email, stamp(c.createdAt), "Cost", double(c.cost), get(costCategories, c.categoryId)?.name, null, c.description, null, assignee?.rate]);
     }
-    for (const l of labors.filter((x) => x.workOrderId === order.id)) {
+    for (const l of laborsOf.get(order.id) ?? []) {
       const hours = l.duration / 3600;
       rows.push([l.id, order.title, order.id, get(people, l.assignedToId)?.email, get(people, l.createdBy)?.email, stamp(l.createdAt), "Time", double(l.hourlyRate * hours), null, get(timeCategories, l.timeCategoryId)?.name, null, double(hours), l.hourlyRate]);
     }
