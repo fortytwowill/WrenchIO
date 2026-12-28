@@ -18,6 +18,7 @@ import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
+import { publicJson } from "../lib/nul-byte-guard.ts";
 import { orTooManyRequests, resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
@@ -65,7 +66,7 @@ const signupBody = z.object({
     .nullish(),
 });
 
-publicRouter.post("/auth/signup", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/signup", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const made = await signUp(body(req, signupBody), localeOf(req));
   if (!made.enabled) {
     res.json({ success: true, message: t(localeOf(req), "accounts.checkMailbox"), user: null, refreshToken: null });
@@ -75,7 +76,7 @@ publicRouter.post("/auth/signup", limitAnonymous, inSystem, async (req, res) => 
   res.json({ success: true, message: "OK", user: await userDtoById(made.userId), refreshToken: null });
 });
 
-publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/signin-ldap", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   // Before any account is looked up, so the answer is the same for all of them.
   if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
@@ -113,7 +114,7 @@ async function linkOwner(req: Request, kind: MailLinkKind) {
 }
 
 publicRouter.get("/auth/activate-account", limitAnonymous, inSystem, askFirst("activate"));
-publicRouter.post("/auth/activate-account", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/activate-account", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const person = await linkOwner(req, "activate");
   await db.transaction(async (tx) => {
     // Using the link does not prove the address: its owner may confirm a sign-up they never made, while
@@ -125,7 +126,7 @@ publicRouter.post("/auth/activate-account", limitAnonymous, inSystem, async (req
 });
 
 publicRouter.get("/auth/delete-account-confirm", limitAnonymous, inSystem, askFirst("delete"));
-publicRouter.post("/auth/delete-account-confirm", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/delete-account-confirm", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const person = await linkOwner(req, "delete");
   await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   await deleteAccount(person);
@@ -162,7 +163,7 @@ async function requestReset(req: Request, res: Response): Promise<void> {
 publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
   res.redirect(302, appLinks.recoverPassword(typeof req.query.email === "string" ? req.query.email : undefined));
 });
-publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
+publicRouter.post("/auth/resetpwd", limitAnonymous, publicJson, inSystem, requestReset);
 
 router.get("/auth/me", async (req, res) => {
   const me = await userDtoById(actor().id);

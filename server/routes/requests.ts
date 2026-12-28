@@ -10,6 +10,7 @@ import { actor } from "../lib/context.ts";
 import { AssetStatus } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { publicJson } from "../lib/nul-byte-guard.ts";
 import { assertCan, assertCanDelete, can } from "../lib/permissions.ts";
 import { PORTAL_CLAIM_MS, uploadedThrough } from "../lib/portal-uploads.ts";
 import { searchCriteria, searchRows } from "../lib/search.ts";
@@ -201,7 +202,7 @@ async function verifyRecaptcha(token: unknown): Promise<void> {
   if (!result.data?.success) throw badRequest("planning.recaptchaFailed");
 }
 
-publicRouter.post("/requests/portal/:uuid", limitAnonymous, async (req, res) => {
+publicRouter.post("/requests/portal/:uuid", limitAnonymous, publicJson, async (req, res) => {
   await verifyRecaptcha(req.query.recaptchaToken);
   const [portal] = await systemDb.select().from(requestPortal).where(eq(requestPortal.uuid, String(req.params.uuid)));
   if (!portal) throw notFound("planning.portalNotFound");
