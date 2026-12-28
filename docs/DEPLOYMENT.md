@@ -70,6 +70,9 @@ COMPOSE_PROJECT_NAME=wrenchio-restore scripts/restore.sh backups/<time>
 COMPOSE_PROJECT_NAME=wrenchio-restore kiri compose up -d
 ```
 
+Everyone signs in again after a restore, and reset links mailed before it no longer work. API keys come
+back as they were in the backup: revoke again any that were revoked since.
+
 Keep that project name in `.env` afterwards (`COMPOSE_PROJECT_NAME=wrenchio-restore`).
 
 ## Update

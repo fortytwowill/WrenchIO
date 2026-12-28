@@ -32,6 +32,13 @@ tables=$(kiri compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_D
 # A dump carries the policies and grants but not the roles, so those come first.
 kiri compose run --rm --build app bun server/db/migrate.ts --roles-only
 plain "$dump" | kiri compose exec -T db sh -c 'pg_restore --no-owner --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+# Sessions and links ended since the backup would work again. A database from Atlas CMMS has neither table.
+kiri compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+DO $$ BEGIN
+  IF to_regclass('public.session') IS NOT NULL THEN DELETE FROM public.session; END IF;
+  IF to_regclass('public.verification') IS NOT NULL THEN DELETE FROM public.verification; END IF;
+END $$;
+SQL
 if [ -s "$files" ]; then
   plain "$files" | kiri compose run --rm -T files-tool tar -C /data -xf -
   kiri compose restart minio
