@@ -183,7 +183,8 @@ export const auth = betterAuth({
       // What it replaced or removed must not open one more.
       if (ctx.path === "/sign-in/email") {
         // Nor may a password open an account its directory or provider manages.
-        if ((await credentialHash(made.user.id)) !== hashAtStart.get(ctx.request) || (await managedElsewhere(made.user.id))) {
+        // Locked, so a change that is still being saved counts too.
+        if ((await credentialHash(made.user.id, db, true)) !== hashAtStart.get(ctx.request) || (await managedElsewhere(made.user.id))) {
           await ctx.context.internalAdapter.deleteSession(made.session.token);
           throw new APIError("UNAUTHORIZED", WRONG_PASSWORD);
         }

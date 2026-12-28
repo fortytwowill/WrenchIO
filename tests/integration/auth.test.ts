@@ -245,6 +245,59 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await here.post("/auth/change-password", { currentPassword: NEW_PASSWORD, newPassword: PASSWORD })).status).toBe(404);
   });
 
+  it("opens no session with a password that is being replaced at that moment", async () => {
+    const { db, account, session, user } = await database();
+    const { config } = await import("../../server/config.ts");
+    const { hashPassword } = await import("../../server/auth/password.ts");
+    const directory = config.LDAP_URL;
+    for (const [path, name] of [["/auth/sign-in/email", "email"], ["/auth/signin-ldap", "username"]] as const) {
+      const owner = await server.signUp("replaced");
+      const [{ id }] = await db.select({ id: user.id }).from(user).where(eq(user.email, owner.email));
+      const next = await hashPassword(NEW_PASSWORD);
+      const browser = server.client();
+      let answered = false;
+      let reply: Promise<{ status: number }> | undefined;
+      config.LDAP_URL = "ldap://directory.invalid";
+      try {
+        await db.transaction(async (tx) => {
+          await tx.update(account).set({ password: next }).where(eq(account.userId, id));
+          await tx.delete(session).where(eq(session.userId, id));
+          reply = browser.post(path, { [name]: owner.email, password: PASSWORD }).finally(() => (answered = true));
+          while (!answered && !(await server.lockWaits())) continue;
+        });
+        expect((await reply!).status, path).toBeGreaterThanOrEqual(400);
+      } finally {
+        config.LDAP_URL = directory;
+      }
+      expect((await browser.get("/auth/me")).status, path).toBe(401);
+    }
+  });
+
+  it("leaves nobody signed in whose password change a reset overtook", async () => {
+    const owner = await server.signUp("overtaken");
+    const { db, account, apiKey, session, user } = await database();
+    const { hashPassword } = await import("../../server/auth/password.ts");
+    const [{ id }] = await db.select({ id: user.id }).from(user).where(eq(user.email, owner.email));
+    expect((await owner.client.post("/api-keys", { label: "held" })).status).toBe(200);
+    const recovered = await hashPassword(`${NEW_PASSWORD}-owner`);
+    let answered = false;
+    let reply: Promise<{ status: number }> | undefined;
+    await db.transaction(async (tx) => {
+      // Holds the change up after its password is saved and before it opens the new session.
+      await tx.select({ id: apiKey.id }).from(apiKey).where(eq(apiKey.userId, owner.user.id)).for("update");
+      reply = owner.client
+        .post("/auth/updatepwd", { oldPassword: PASSWORD, newPassword: NEW_PASSWORD, revokeApiKeys: true })
+        .finally(() => (answered = true));
+      while (!answered && !(await server.lockWaits())) continue;
+      expect(answered).toBe(false);
+      await db.update(account).set({ password: recovered }).where(eq(account.userId, id));
+      await db.delete(session).where(eq(session.userId, id));
+    });
+    expect((await reply!).status).toBe(406);
+    expect(await db.$count(session, eq(session.userId, id))).toBe(0);
+    expect((await signIn(owner.email, `${NEW_PASSWORD}-owner`)).status).toBe(200);
+  });
+
   it("ends all sessions on a reset, whose link works once", async () => {
     const owner = await server.signUp("reset");
     expect((await server.client().post("/auth/resetpwd", { email: owner.email })).status).toBe(200);
