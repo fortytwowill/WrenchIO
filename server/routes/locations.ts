@@ -1,14 +1,14 @@
-import { and, count, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, count, eq, isNull, type SQL } from "drizzle-orm";
 import { Router } from "express";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, location } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { locationMini } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { page } from "../lib/page.ts";
-import { assertCanPick, can } from "../lib/permissions.ts";
-import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
+import { assertCanPick } from "../lib/permissions.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { findOwned, inCompany } from "../lib/tenant.ts";
 import { joined } from "../services/links.ts";
 import {
@@ -50,17 +50,9 @@ const fields: SearchFields = {
 const sortable = { id: location.id, name: location.name, customId: location.customId, createdAt: location.createdAt };
 
 router.post("/locations/search", async (req, res) => {
-  const criteria = body(req, searchCriteria);
-  const who = actor();
-  let scope: SQL = inCompany(location);
-  if (who.role.type === "ROLE_CLIENT") {
-    if (!can("view", "LOCATIONS")) throw forbidden();
-    if (!can("viewOther", "LOCATIONS")) scope = and(scope, eq(location.createdBy, who.id))!;
-  }
-  const found = await searchPage(location, fields, criteria, scope);
-  const rows = found.content.length ? await db.select().from(location).where(inArray(location.id, found.content)) : [];
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  res.json({ ...found, content: await locationShows(found.content.map((id) => byId.get(id)!)) });
+  // A platform administrator lists every location of the company.
+  const visible = actor().role.type === "ROLE_CLIENT" ? visibleLocations() : undefined;
+  res.json(await searchRows(location, fields, body(req, searchCriteria), and(inCompany(location), visible), locationShows));
 });
 
 /** Roots when `id` is 0, else the children of a location the actor can reach. */
@@ -114,7 +106,7 @@ router.post("/locations", requireClient, async (req, res) => {
 });
 
 router.patch("/locations/:id", requireClient, async (req, res) => {
-  res.json(await patchLocation(intParam(req), body(req, locationInput)));
+  res.json(await patchLocation(intParam(req), patchBody(req, locationInput)));
 });
 
 router.delete("/locations/:id", requireClient, async (req, res) => {
