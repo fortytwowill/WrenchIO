@@ -24,7 +24,7 @@ import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { portalFolder } from "../lib/portal-uploads.ts";
+import { portalClaim, portalFolder } from "../lib/portal-uploads.ts";
 import { orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchRows, type SearchFields } from "../lib/search.ts";
 import { logFailure } from "../lib/sentry.ts";
@@ -167,16 +167,15 @@ publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
   await asCompanies([portal.companyId], async () => {
     const files = await receiveFiles(req, res);
     const { type } = uploadParams.pick({ type: true }).parse({ ...req.query, ...req.body });
-    res.json(
-      await storeFiles(files, {
-        folder: portalFolder(portal.companyId, portal.uuid),
-        companyId: portal.companyId,
-        createdBy: null,
-        type,
-        hidden: true,
-        taskId: null,
-      }),
-    );
+    const stored = await storeFiles(files, {
+      folder: portalFolder(portal.companyId, portal.uuid),
+      companyId: portal.companyId,
+      createdBy: null,
+      type,
+      hidden: true,
+      taskId: null,
+    });
+    res.json(stored.map((f) => ({ ...f, claim: portalClaim(f.id) })));
   });
 });
 

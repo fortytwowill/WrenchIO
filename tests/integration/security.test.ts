@@ -748,12 +748,12 @@ describe.skipIf(!TEST_DATABASE_URL)("public routes", () => {
   it("lets an upload be attached once, to a request of the same portal only", async () => {
     const form = new FormData();
     form.append("files", png());
-    const sent = await server.client().request<{ id: number }[]>("POST", `/files/upload/request-portal/${a.ids.portalUuid}?type=IMAGE`, form);
+    const sent = await server.client().request<{ id: number; claim: string }[]>("POST", `/files/upload/request-portal/${a.ids.portalUuid}?type=IMAGE`, form);
     expect(sent.status).toBe(200);
-    const [file] = sent.body;
-    expect((await submit(other, { files: [ref(file!.id)] })).status).toBe(400);
-    expect((await submit(a.ids.portalUuid, { files: [ref(file!.id)] })).status).toBe(200);
-    expect((await submit(a.ids.portalUuid, { files: [ref(file!.id)] })).status).toBe(400);
+    const files = sent.body.map(({ id, claim }) => ({ id, claim }));
+    expect((await submit(other, { files })).status).toBe(400);
+    expect((await submit(a.ids.portalUuid, { files })).status).toBe(200);
+    expect((await submit(a.ids.portalUuid, { files })).status).toBe(400);
   });
 
   it("limits how often one address can call any anonymous route", async () => {

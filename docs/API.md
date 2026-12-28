@@ -702,8 +702,10 @@ more than their record, and are saved whole or not at all:
 `POST` and `PATCH /workflows` accept the rules in `server/lib/workflow-catalogue.ts`; older rules of other
 kinds are still listed, but never run. `PATCH /workflows/{id}` keeps the id.
 
-`POST /requests/portal/{uuid}` answers `{"id": …}` only. `PATCH /users/{id}` cannot set your own
-password; use `POST /auth/updatepwd`. See [MIGRATION.md](MIGRATION.md#behaviour-that-changed).
+`POST /requests/portal/{uuid}` answers `{"id": …}` only. Its `image`, `audioDescription` and `files` name
+uploads as `{"id": …, "claim": …}`, both from the reply of `POST /files/upload/request-portal/{uuid}`.
+
+`PATCH /users/{id}` cannot set your own password; use `POST /auth/updatepwd`. See [MIGRATION.md](MIGRATION.md#behaviour-that-changed).
 
 ## Bug reports
 
