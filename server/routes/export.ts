@@ -22,6 +22,7 @@ const PERMISSION: Record<ExportEntity, PermissionEntity> = {
 // Java answered at once and pushed the file URL over a websocket; here the URL is the reply.
 for (const entity of EXPORT_ENTITIES) {
   router.get(`/export/${entity}`, requireClient, async (_req, res) => {
+    assertCan("view", PERMISSION[entity]);
     assertCan("viewOther", PERMISSION[entity]);
     // This one has a column of hourly rates.
     if (entity === "costs-times") {
