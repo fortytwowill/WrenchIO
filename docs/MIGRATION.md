@@ -116,6 +116,8 @@ refused:
   provider other than Google or Microsoft is removed from such an account; it comes back at the next
   sign-in if the provider says it verified the address. `auth:prove` leaves an account alone that has
   no password and only such a link: it can still sign in as before.
+- Microsoft single sign-on joins an existing account only when the ID token has the optional claim
+  `xms_edov` set to true. Accounts already joined keep working.
 - A provider other than Google or Microsoft must say it verified the address, or a first sign-in opens
   no company.
 - Administrators can no longer set a password for the company owner, or for anyone who signs in through

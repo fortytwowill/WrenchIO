@@ -114,7 +114,11 @@ export const auth = betterAuth({
       verify: ({ hash, password }) => verifyPassword(password, hash),
     },
   },
-  account: { accountLinking: { enabled: true, trustedProviders }, encryptOAuthTokens: true },
+  account: {
+    // Microsoft joins an existing account only by an address it says is verified (see mapProfileToUser).
+    accountLinking: { enabled: true, trustedProviders: trustedProviders.filter((id) => id !== "microsoft") },
+    encryptOAuthTokens: true,
+  },
   plugins: [
     serverSessions,
     genericOAuth({
@@ -130,6 +134,8 @@ export const auth = betterAuth({
               ...(oauthProvider === "microsoft" && {
                 mapProfileToUser: (profile: Record<string, unknown>) => ({
                   email: String(profile.email ?? profile.preferred_username ?? ""),
+                  // Whoever manages the tenant's users can type any address there; this optional claim says its domain's owner verified it.
+                  emailVerified: !!profile.email && ["true", "1"].includes(String(profile.xms_edov).toLowerCase()),
                 }),
               }),
             },
