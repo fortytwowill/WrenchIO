@@ -1365,7 +1365,7 @@ export const part = pgTable("part", {
 			columns: [table.categoryId],
 			foreignColumns: [partCategory.id],
 			name: "fk_part_category"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],
@@ -1567,12 +1567,12 @@ export const taskBase = pgTable("task_base", {
 			columns: [table.assetId],
 			foreignColumns: [asset.id],
 			name: "fkfcyjas01bhns54mn9uxk3xqx8"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.meterId],
 			foreignColumns: [meter.id],
 			name: "fkgtij68ko3kykqk1od01ahoudg"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],
@@ -2650,7 +2650,7 @@ export const requestPortal = pgTable("request_portal", {
 			columns: [table.companyId],
 			foreignColumns: [company.id],
 			name: "fk_request_portal_company"
-		}),
+		}).onDelete("cascade"),
 ]);
 
 export const requestPortalField = pgTable("request_portal_field", {
@@ -2680,12 +2680,12 @@ export const requestPortalField = pgTable("request_portal_field", {
 			columns: [table.requestPortalId],
 			foreignColumns: [requestPortal.id],
 			name: "fk_request_portal_field_request_portal"
-		}),
+		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],
 			name: "fk_request_portal_field_company"
-		}),
+		}).onDelete("cascade"),
 ]);
 
 export const comment = pgTable("comment", {

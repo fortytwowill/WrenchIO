@@ -83,17 +83,12 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
       await deleted(`/parts/${part}`);
     });
 
-    test("deleting a category does not take a part with history along", async () => {
+    test("deleting a category leaves its parts, without it", async () => {
       const category = await make("/part-categories", { name: "Belts" });
       const [used, unused] = [await makePart({ category: ref(category) }), await makePart({ category: ref(category) })];
       await send("POST", `/parts/${used}/restock`, { quantity: 3 });
-      await refused(`/part-categories/${category}`, /category/);
-      await send("GET", `/parts/${used}`);
-      await send("GET", `/parts/${unused}`);
-
-      await send("PATCH", `/parts/${used}`, { name: "Belt", cost: 2, category: null });
       await deleted(`/part-categories/${category}`);
-      await send("GET", `/parts/${used}`);
+      for (const id of [used, unused]) expect(await send("GET", `/parts/${id}`)).toMatchObject({ id, category: null });
     });
 
     test("other categories are deleted as before", async () => {
@@ -195,11 +190,10 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
     const asset = await makeAsset();
     const meter = await makeMeter(asset);
     await make("/readings", { value: 5, meter: ref(meter) });
-    const category = await make("/part-categories", { name: "Belts" });
-    const part = await makePart({ category: ref(category) });
+    const part = await makePart();
     const order = await makeOrder();
     await send("PATCH", `/part-quantities/work-order/${order}`, [part]);
-    for (const path of [`/parts/${part}`, `/part-categories/${category}`, `/meters/${meter}`, `/assets/${asset}`, `/work-orders/${order}`]) {
+    for (const path of [`/parts/${part}`, `/meters/${meter}`, `/assets/${asset}`, `/work-orders/${order}`]) {
       const words = [];
       for (const locale of ["en-CA", "fr-CA", "es-419"]) {
         const reply = await client.request<{ message: string }>("DELETE", path, undefined, { "x-locale": locale });
@@ -242,12 +236,9 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
     }
     const stamp = () => ({ createdAt: new Date(), updatedAt: new Date() });
 
-    test("for a part and its category", async () => {
-      const category = await make("/part-categories", { name: "Belts" });
-      const move = (partId: number) => (tx: Tx) => tx.insert(data.partTransaction).values({ companyId, partId, quantity: 1, ...stamp() });
-      const part = await makePart({ category: ref(category) });
-      await race(`/parts/${part}`, move(part));
-      await race(`/part-categories/${category}`, move(await makePart({ category: ref(category) })));
+    test("for a part", async () => {
+      const partId = await makePart();
+      await race(`/parts/${partId}`, (tx) => tx.insert(data.partTransaction).values({ companyId, partId, quantity: 1, ...stamp() }));
     });
 
     test("for a meter and the asset above it", async () => {
@@ -273,14 +264,29 @@ describe.skipIf(!TEST_DATABASE_URL)("deleting records with history", () => {
     });
   });
 
+  test("a task keeps its answer when the asset and meter it names are deleted", async () => {
+    const order = await makeOrder();
+    const asset = await makeAsset();
+    const [meter, pump] = [await makeMeter(await makeAsset()), await makeAsset()];
+    await make("/request-portals", { title: "Other", fields: [{ type: "ASSET", asset: ref(asset) }] });
+    const [task] = await send<Row[]>("PATCH", `/tasks/work-order/${order}`, [{ label: "Read it", taskType: "METER", asset: ref(pump), meter: ref(meter) }]);
+    await send("PATCH", `/tasks/${task!.id}`, { value: "42", notes: "loud" });
+    await deleted(`/meters/${meter}`);
+    await deleted(`/assets/${pump}`);
+    expect(await send<Row[]>("GET", `/tasks/work-order/${order}`)).toMatchObject([
+      { id: task!.id, value: "42", notes: "loud", taskBase: { label: "Read it", asset: null, meter: null } },
+    ]);
+  });
+
   test("a company with history is still deleted whole", async () => {
     const asset = await makeAsset();
     await make("/readings", { value: 5, meter: ref(await makeMeter(asset)) });
     const order = await makeOrder();
     await send("PATCH", `/part-quantities/work-order/${order}`, [await makePart()]);
+    await make("/request-portals", { title: "Report it", fields: [{ type: "ASSET", asset: ref(asset) }, { type: "FILES" }] });
     const { deleteCompany } = await import("../../server/services/company.ts");
     await asSystem(() => deleteCompany(companyId));
-    for (const table of [data.asset, data.part, data.workOrder, data.partTransaction] as const) {
+    for (const table of [data.asset, data.part, data.workOrder, data.partTransaction, data.requestPortal, data.requestPortalField] as const) {
       expect(await data.systemDb.$count(table, eq(table.companyId, companyId))).toBe(0);
     }
   });

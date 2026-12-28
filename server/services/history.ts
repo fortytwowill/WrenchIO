@@ -11,8 +11,6 @@ import {
   assetDowntime,
   labor,
   meter,
-  part,
-  partCategory,
   partQuantity,
   partTransaction,
   reading,
@@ -24,21 +22,13 @@ import { lockPart } from "./parts.ts";
 const has = async (tx: Tx, table: PgTable, where: SQL | undefined) => (await tx.select().from(table).where(where).limit(1)).length > 0;
 
 /** A stock movement, or a line on a work order or purchase order. */
-const partsUsed = async (tx: Tx, ids: number[]) =>
-  (await has(tx, partTransaction, inArray(partTransaction.partId, ids))) ||
-  has(tx, partQuantity, and(inArray(partQuantity.partId, ids), or(isNotNull(partQuantity.workOrderId), isNotNull(partQuantity.purchaseOrderId))));
+const partUsed = async (tx: Tx, id: number) =>
+  (await has(tx, partTransaction, eq(partTransaction.partId, id))) ||
+  has(tx, partQuantity, and(eq(partQuantity.partId, id), or(isNotNull(partQuantity.workOrderId), isNotNull(partQuantity.purchaseOrderId))));
 
 export async function lockUnusedPart(tx: Tx, id: number): Promise<void> {
   await lockPart(tx, id);
-  if (await partsUsed(tx, [id])) throw conflict("inventory.partHasHistory");
-}
-
-/** Deleting a part category deletes the parts in it. */
-export async function lockUnusedPartCategory(tx: Tx, id: number): Promise<void> {
-  const [found] = await tx.select({ id: partCategory.id }).from(partCategory).where(eq(partCategory.id, id)).for("update");
-  if (!found) throw notFound();
-  const parts = await tx.select({ id: part.id }).from(part).where(eq(part.categoryId, id)).orderBy(part.id).for("update");
-  if (parts.length && (await partsUsed(tx, parts.map((p) => p.id)))) throw conflict("inventory.categoryHasHistory");
+  if (await partUsed(tx, id)) throw conflict("inventory.partHasHistory");
 }
 
 export async function lockUnreadMeter(tx: Tx, id: number): Promise<void> {

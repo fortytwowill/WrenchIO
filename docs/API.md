@@ -343,7 +343,7 @@ Deleting a meter that has readings answers 409.
 | PATCH | `/api/part-categories/{id}` | signed in (client) |  | `CategoryPatchDTO` |
 | DELETE | `/api/part-categories/{id}` | signed in (client) |  |  |
 
-Deleting a category deletes its parts, so it answers 409 when one of them [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted).
+Deleting a category keeps its parts, without the category.
 
 ## Part Quantities
 
