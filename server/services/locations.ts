@@ -122,7 +122,9 @@ export function visibleLocations(): SQL | undefined {
 }
 
 export async function locationEditable(row: LocationRow): Promise<boolean> {
-  if (can("editOther", "LOCATIONS") || row.createdBy === actor().id) return true;
+  if (can("editOther", "LOCATIONS")) return true;
+  if (!can("view", "LOCATIONS")) return false;
+  if (row.createdBy === actor().id) return true;
   return (await locationUserIds(row.id)).includes(actor().id);
 }
 

@@ -92,7 +92,9 @@ export async function meterViewable(row: MeterRow): Promise<boolean> {
 }
 
 export async function meterEditable(row: MeterRow): Promise<boolean> {
-  if (can("editOther", "METERS") || row.createdBy === actor().id) return true;
+  if (can("editOther", "METERS")) return true;
+  if (!can("view", "METERS")) return false;
+  if (row.createdBy === actor().id) return true;
   return (await meterUserIds(row.id)).includes(actor().id);
 }
 

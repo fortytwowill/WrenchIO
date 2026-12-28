@@ -90,8 +90,14 @@ export async function canViewRequest(row: RequestRow): Promise<boolean> {
   return can("viewOther", "REQUESTS") || row.createdBy === actor().id || (await worksOnRequest(row));
 }
 
+/** Its creator and the people it is assigned to may edit it too, while they may view requests. */
+export async function canEditRequest(row: RequestRow): Promise<boolean> {
+  if (can("editOther", "REQUESTS")) return true;
+  return can("view", "REQUESTS") && (row.createdBy === actor().id || (await worksOnRequest(row)));
+}
+
 /** Whether the actor is the primary user, in the team or assigned. */
-export async function worksOnRequest(row: RequestRow): Promise<boolean> {
+async function worksOnRequest(row: RequestRow): Promise<boolean> {
   return (await workers(row, (await linked(links.assignedTo, [row.id])).get(row.id) ?? [])).includes(actor().id);
 }
 

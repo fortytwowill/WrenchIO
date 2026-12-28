@@ -898,6 +898,10 @@ whatever its other letters say.
 | Comment | Anyone who may view the work order | Its author, while they may comment | Its author, while they may comment |
 | Task, time, cost, part used, link | As the work order | As editing the work order | As editing the work order |
 
+Being on a work order, request, asset, location, meter or part, or having created it, lets someone edit it
+only while they may view it: a role that loses V loses both. The same goes for the tasks of a preventive
+maintenance.
+
 "Is on it" means primary user, additional assignee or member of the team.
 
 Search lists show exactly the records the View column allows.

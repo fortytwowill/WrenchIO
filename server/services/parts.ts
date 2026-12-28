@@ -120,6 +120,12 @@ export function visibleParts(): SQL | undefined {
   );
 }
 
+/** Its creator and the people it is assigned to may edit it too, while they may view parts. */
+export function canEditPart(row: PartRow, users: number[]): boolean {
+  if (can("editOther", "PARTS_AND_MULTIPARTS")) return true;
+  return can("view", "PARTS_AND_MULTIPARTS") && (row.createdBy === actor().id || users.includes(actor().id));
+}
+
 /** The part, if the actor may see it: 404 when missing, 403 otherwise. */
 export async function viewablePart(id: number): Promise<PartRow> {
   const row = await findOwned(part, id);

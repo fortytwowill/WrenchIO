@@ -18,7 +18,7 @@ import { localeOfLanguage } from "../lib/recipients.ts";
 import { t } from "../i18n/index.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
 import { assertBaseRefs, baseColumns, baseLinks, baseShape, writeBaseLinks } from "../services/planning-base.ts";
-import { approveRequest, cancelRequest, canViewRequest, createRequest, requestListScope, requestSearchFields, requestShow, requestShows, requestStateWhere, worksOnRequest } from "../services/requests.ts";
+import { approveRequest, cancelRequest, canViewRequest, createRequest, requestListScope, requestSearchFields, requestShow, requestShows, requestStateWhere, canEditRequest } from "../services/requests.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { workOrderShow } from "../services/work-order-dto.ts";
 import { expandLocations } from "../services/work-order-search.ts";
@@ -83,8 +83,7 @@ router.post("/requests", requireClient, async (req, res) => {
 router.patch("/requests/:id", requireClient, async (req, res) => {
   const row = await findOwned(request, intParam(req));
   if (row.workOrderId !== null) throw new HttpError(406, "planning.patchApprovedRequest");
-  // The people the request is assigned to may edit it too.
-  if (!can("editOther", "REQUESTS") && row.createdBy !== actor().id && !(await worksOnRequest(row))) throw forbidden();
+  if (!(await canEditRequest(row))) throw forbidden();
   const input = patchBody(req, requestInput);
   await assertBaseRefs(input, { links: baseLinks.request, row });
   await assertRefs(file, "audioDescription", input.audioDescription);
