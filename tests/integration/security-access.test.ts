@@ -446,6 +446,24 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(found.content).toEqual([]);
     });
 
+    it("hold one line for each part, and at most 1,000", async () => {
+      const held = async (id: number) => (await made(admin, "GET", `/part-quantities/purchase-order/${id}`)).map((l: any) => l.quantity);
+      const path = (id: number) => `/part-quantities/purchase-order/${id}`;
+      const many = Array.from({ length: 1001 }, () => line(1));
+      expect(await status(buyer.client, "POST", "/purchase-orders", { name: "many", partQuantities: many })).toBe(400);
+
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "repeated", partQuantities: many.slice(1) })).id;
+      expect(await held(id)).toEqual([1000]);
+      expect(await status(buyer.client, "PATCH", path(id), many)).toBe(400);
+      await made(buyer.client, "PATCH", path(id), [line(2), line(3)]);
+      expect(await held(id)).toEqual([5]);
+      // A second line of the part, added on its own, is replaced with the rest.
+      await made(buyer.client, "POST", "/part-quantities", { ...line(4), purchaseOrder: ref(id) });
+      expect(await held(id)).toEqual([5, 4]);
+      await made(buyer.client, "PATCH", path(id), [line(9)]);
+      expect(await held(id)).toEqual([9]);
+    });
+
     it("add to stock exactly the lines they were approved with, even when both happen at once", async () => {
       for (let i = 0; i < 8; i++) {
         const fresh = await newPart();
