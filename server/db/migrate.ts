@@ -6,7 +6,7 @@ import { PgBoss } from "pg-boss";
 import postgres from "postgres";
 import { loadEnv } from "../env.ts";
 import { applyRls } from "./rls.ts";
-import { GROUP_ROLES, ensureGroupRoles, provisionLogin } from "./roles.ts";
+import { ensureGroupRoles, provisionLogin } from "./roles.ts";
 
 const MIGRATIONS = new URL("../drizzle/", import.meta.url).pathname;
 /** The last Liquibase change set of the Java app. A database behind it must run that release first. */
@@ -77,7 +77,7 @@ export async function runMigrations(ownerUrl: string, { loginUrl, provision }: {
     await migrate(drizzle(sql), { migrationsFolder: MIGRATIONS });
     await installQueue(ownerUrl);
     await applyRls(sql);
-    if (provision) await provisionLogin(sql, loginUrl, GROUP_ROLES);
+    if (provision) await provisionLogin(sql, loginUrl);
     await grantQueue(sql, loginUrl);
   } finally {
     await sql.end();
@@ -89,7 +89,7 @@ export async function createRoles(ownerUrl: string, loginUrl: string): Promise<v
   const sql = postgres(ownerUrl, { max: 1, onnotice: () => {} });
   try {
     await ensureGroupRoles(sql);
-    await provisionLogin(sql, loginUrl, GROUP_ROLES);
+    await provisionLogin(sql, loginUrl);
   } finally {
     await sql.end();
   }

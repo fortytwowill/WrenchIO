@@ -1,23 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { eq } from "drizzle-orm";
-import {
-  company,
-  companySettings,
-  db,
-  generalPreferences,
-  ownUser,
-  role,
-  roleCreatePermissions,
-  roleDeleteOtherPermissions,
-  roleEditOtherPermissions,
-  roleViewOtherPermissions,
-  roleViewPermissions,
-  superAccountRelation,
-} from "../db/index.ts";
+import { company, companySettings, db, generalPreferences, ownUser, role, superAccountRelation } from "../db/index.ts";
 import { companyScope, systemScope, withScope } from "../db/scope.ts";
-import type { Locale } from "../../src/i18n/locales.ts";
-import { localeFromTag } from "../../src/i18n/locales.ts";
-import { Language, PermissionEntity, RoleCode, RoleType } from "./enums.ts";
+import type { Locale } from "../i18n/locales.ts";
+import { PermissionEntity, RoleCode, RoleType } from "./enums.ts";
+import { permissionLists } from "./role-permissions.ts";
+import { localeOfLanguage } from "./recipients.ts";
 
 export type Permissions = ReadonlySet<PermissionEntity>;
 
@@ -71,15 +59,6 @@ export function runAs<T>(who: Actor, fn: () => T): T {
   return storage.run(who, () => withScope(scope, fn));
 }
 
-async function permissionSet(
-  table: typeof roleViewPermissions | typeof roleCreatePermissions | typeof roleViewOtherPermissions | typeof roleEditOtherPermissions | typeof roleDeleteOtherPermissions,
-  key: "viewPermissions" | "createPermissions" | "viewOtherPermissions" | "editOtherPermissions" | "deleteOtherPermissions",
-  roleId: number,
-): Promise<Permissions> {
-  const rows: Record<string, number | null>[] = await db.select().from(table).where(eq(table.roleId, roleId));
-  return new Set(rows.map((r) => PermissionEntity[r[key]!]!));
-}
-
 export async function loadActor(userId: number): Promise<Actor | null> {
   const [found] = await db
     .select({ user: ownUser, role, company, companySettings, preferences: generalPreferences })
@@ -91,18 +70,15 @@ export async function loadActor(userId: number): Promise<Actor | null> {
     .where(eq(ownUser.id, userId));
   if (!found) return null;
 
-  const [view, create, viewOther, editOther, deleteOther, children] = await Promise.all([
-    permissionSet(roleViewPermissions, "viewPermissions", found.role.id),
-    permissionSet(roleCreatePermissions, "createPermissions", found.role.id),
-    permissionSet(roleViewOtherPermissions, "viewOtherPermissions", found.role.id),
-    permissionSet(roleEditOtherPermissions, "editOtherPermissions", found.role.id),
-    permissionSet(roleDeleteOtherPermissions, "deleteOtherPermissions", found.role.id),
+  const [lists, children] = await Promise.all([
+    permissionLists([found.role.id]),
     db
       .select({ companyId: ownUser.companyId })
       .from(superAccountRelation)
       .innerJoin(ownUser, eq(ownUser.id, superAccountRelation.childUserId))
       .where(eq(superAccountRelation.superUserId, userId)),
   ]);
+  const held = lists.get(found.role.id)!;
   const type = RoleType[found.role.roleType ?? 1]!;
   const language = found.user.language ?? found.preferences.language;
 
@@ -124,14 +100,14 @@ export async function loadActor(userId: number): Promise<Actor | null> {
       name: found.role.name,
       code: RoleCode[found.role.code ?? RoleCode.indexOf("USER_CREATED")]!,
       type,
-      view,
-      create,
-      viewOther,
-      editOther,
-      deleteOther,
+      view: new Set(held.view),
+      create: new Set(held.create),
+      viewOther: new Set(held.viewOther),
+      editOther: new Set(held.editOther),
+      deleteOther: new Set(held.deleteOther),
     },
     isSuperAdmin: type === "ROLE_SUPER_ADMIN",
     childCompanyIds: children.map((c) => c.companyId!).filter((id) => id !== found.company.id),
-    locale: localeFromTag(language == null ? null : Language[language]),
+    locale: localeOfLanguage(language),
   };
 }

@@ -2,14 +2,14 @@
  * Outgoing e-mail. Text comes from `server/i18n/messages/email.ts` in each recipient's language.
  * Like Java's asynchronous mailer, a delivery failure is reported and never reaches the caller.
  */
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { createTransport } from "nodemailer";
-import { type Locale, localeFromTag } from "../../src/i18n/locales.ts";
+import type { Locale } from "../i18n/locales.ts";
 import { config } from "../config.ts";
-import { company, companySettings, db, generalPreferences, ownUser } from "../db/index.ts";
+import { ownUser } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { BRAND, renderMail } from "./mail-templates.ts";
-import { Language } from "./enums.ts";
+import { localeOfLanguage, recipients } from "./recipients.ts";
 import { reportError } from "./sentry.ts";
 
 export interface Mail {
@@ -29,19 +29,8 @@ const transport = config.SMTP_URL
   : null;
 
 async function byLanguage(to: string[], fallback: Locale): Promise<Map<Locale, string[]>> {
-  const users = await db
-    .select({ email: ownUser.email, language: ownUser.language, companyLanguage: generalPreferences.language })
-    .from(ownUser)
-    .leftJoin(company, eq(company.id, ownUser.companyId))
-    .leftJoin(companySettings, eq(companySettings.id, company.companySettingsId))
-    .leftJoin(generalPreferences, eq(generalPreferences.id, companySettings.generalPreferencesId))
-    .where(inArray(ownUser.email, to));
-  const known = new Map(
-    users.map((u) => {
-      const language = u.language ?? u.companyLanguage;
-      return [u.email, language == null ? fallback : localeFromTag(Language[language])];
-    }),
-  );
+  const users = await recipients(inArray(ownUser.email, to));
+  const known = new Map(users.map((u) => [u.email, u.language == null ? fallback : localeOfLanguage(u.language)]));
   const groups = new Map<Locale, string[]>();
   for (const email of to) {
     const locale = known.get(email) ?? fallback;
@@ -56,11 +45,10 @@ export async function sendMail(mail: Mail): Promise<void> {
   // No mail server: say what would have gone out. Logs never carry addresses, subjects, links or tokens.
   if (!transport) return void console.log(`[mail] ${mail.template} to ${mail.to.length} recipient(s) (SMTP_URL not set)`);
   try {
-    const appUrl = config.APP_URL.replace(/\/+$/, "");
     const attachments = mail.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content) }));
     for (const [locale, recipients] of await byLanguage(mail.to, mail.locale)) {
       const subject = t(locale, mail.subjectKey, { brand: BRAND, ...mail.params });
-      const html = renderMail(mail.template, locale, mail.params, appUrl);
+      const html = renderMail(mail.template, locale, mail.params, config.APP_URL);
       // One message each, so recipients do not see one another's addresses.
       for (const to of recipients) {
         await transport.sendMail({ from: config.EMAIL_FROM, to, subject, html, attachments });

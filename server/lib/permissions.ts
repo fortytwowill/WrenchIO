@@ -16,8 +16,11 @@ export function assertCanPick(entity: "ASSETS" | "LOCATIONS"): void {
 }
 
 /** Edit: allowed on own records, or on anyone's with the editOther permission. */
+export const canEdit = (entity: PermissionEntity, createdBy: number | null | undefined): boolean =>
+  createdBy === actor().id || can("editOther", entity);
+
 export function assertCanEdit(entity: PermissionEntity, createdBy: number | null | undefined): void {
-  if (createdBy !== actor().id && !can("editOther", entity)) throw forbidden();
+  if (!canEdit(entity, createdBy)) throw forbidden();
 }
 
 export function assertCanDelete(entity: PermissionEntity, createdBy: number | null | undefined): void {

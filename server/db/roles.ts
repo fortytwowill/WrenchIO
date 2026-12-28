@@ -28,12 +28,8 @@ export async function ensureGroupRoles(owner: postgres.Sql | postgres.Transactio
   await owner.unsafe(createRole("wrenchio_system", "NOLOGIN BYPASSRLS"));
 }
 
-/** Creates or updates the login named in `loginUrl` and lets it switch to `groups`. */
-export async function provisionLogin(
-  owner: postgres.Sql,
-  loginUrl: string,
-  groups: readonly string[],
-): Promise<void> {
+/** Creates or updates the login named in `loginUrl` and lets it switch to the group roles. */
+export async function provisionLogin(owner: postgres.Sql, loginUrl: string): Promise<void> {
   const url = new URL(loginUrl);
   const name = decodeURIComponent(url.username);
   const password = decodeURIComponent(url.password);
@@ -53,7 +49,7 @@ export async function provisionLogin(
   await owner.unsafe(
     `ALTER ROLE "${name}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS PASSWORD '${scramVerifier(password)}'`,
   );
-  await owner.unsafe(`GRANT ${groups.join(", ")} TO "${name}" WITH INHERIT FALSE, SET TRUE`);
+  await owner.unsafe(`GRANT ${GROUP_ROLES.join(", ")} TO "${name}" WITH INHERIT FALSE, SET TRUE`);
 
   const login = postgres(loginUrl, { max: 1 });
   try {

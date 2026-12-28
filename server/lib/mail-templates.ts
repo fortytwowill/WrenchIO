@@ -1,6 +1,9 @@
 /** The Thymeleaf mail templates of the Java app as functions. Every inserted value is escaped. */
-import type { Locale } from "../../src/i18n/locales.ts";
+import type { Locale } from "../i18n/locales.ts";
 import { t } from "../i18n/index.ts";
+import { appLinks } from "./app-links.ts";
+import { replaceMentions } from "./mentions.ts";
+import { statusLabel } from "./recipients.ts";
 
 export const BRAND = "WrenchIO";
 const COLOR = "#5569ff";
@@ -10,14 +13,9 @@ type Params = Record<string, unknown>;
 export const escapeHtml = (value: unknown): string =>
   String(value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Comment text with `@[Name](user:5)` mentions turned into links to the person. */
-function commentHtml(content: unknown, appUrl: string): string {
-  return escapeHtml(content)
-    .replace(
-      /@\[(.*?)\]\(user:(\d+)\)/g,
-      (_, name: string, id: string) => `<a href="${escapeHtml(appUrl)}/app/people-teams/people/${id}">@${name}</a>`,
-    )
-    .replace(/\n/g, "<br>");
+/** Comment text with `@[Name](user:5)` mentions turned into links to the people page. */
+function commentHtml(content: unknown): string {
+  return replaceMentions(escapeHtml(content), (name) => `<a href="${escapeHtml(appLinks.people())}">@${name}</a>`).replace(/\n/g, "<br>");
 }
 
 interface Layout {
@@ -116,12 +114,9 @@ export function renderMail(template: string, locale: Locale, params: Params, app
   const layout = TEMPLATES[template];
   if (!layout) throw new Error(`Unknown mail template: ${template}`);
   const plain: Params = { brand: BRAND, title: params.workOrderTitle, ...params };
-  if (typeof plain.status === "string") {
-    const translated = t(locale, `notifications.status_${plain.status}`);
-    if (!translated.startsWith("notifications.")) plain.status = translated;
-  }
+  if (typeof plain.status === "string") plain.status = statusLabel(locale, plain.status);
   const escaped: Params = Object.fromEntries(Object.entries(plain).map(([k, v]) => [k, escapeHtml(v)]));
-  if ("commentContent" in plain) escaped.commentContent = commentHtml(plain.commentContent, appUrl);
+  if ("commentContent" in plain) escaped.commentContent = commentHtml(plain.commentContent);
 
   const text = (key: string) => escapeHtml(t(locale, `email.${key}`, plain));
   const link = layout.button && String(plain[layout.button.link] ?? "");
