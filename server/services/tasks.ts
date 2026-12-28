@@ -3,7 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { asset, db, file, meter, ownUser, task, taskBase, taskOption, type Tx } from "../db/index.ts";
 import { createdByActor } from "../lib/audit.ts";
-import { assetMini, auditFields, byIds, fileShow, named, userMinis } from "../lib/dto.ts";
+import { assetMini, auditFields, byIds, fileShow, groupBy, named, userMinis } from "../lib/dto.ts";
 import { enumName, ordinal, TaskType } from "../lib/enums.ts";
 import { assertRefs } from "../lib/tenant.ts";
 import { cleanText } from "./sanitize.ts";
@@ -18,6 +18,15 @@ export const taskBaseInput = z.object({
   options: z.array(z.string()).nullish(),
 });
 export type TaskBaseInput = z.infer<typeof taskBaseInput>;
+
+const MAX_TASKS = 500;
+/** Over all tasks of one list. */
+const MAX_TASK_OPTIONS = 5000;
+/** The tasks of one work order, preventive maintenance or checklist. */
+export const taskBasesInput = z
+  .array(taskBaseInput)
+  .max(MAX_TASKS)
+  .refine((tasks) => tasks.reduce((sum, t) => sum + (t.options?.length ?? 0), 0) <= MAX_TASK_OPTIONS);
 
 export type TaskRow = typeof task.$inferSelect;
 type TaskBaseRow = typeof taskBase.$inferSelect;
@@ -36,6 +45,7 @@ export async function taskBaseParts(rows: TaskBaseRow[]) {
     byIds(asset, rows.map((r) => r.assetId)),
     byIds(meter, rows.map((r) => r.meterId)),
   ]);
+  const optionsByBase = groupBy(options, (o) => o.taskBaseId);
   return new Map(
     rows.map((r) => [
       r.id,
@@ -43,7 +53,7 @@ export async function taskBaseParts(rows: TaskBaseRow[]) {
         ...auditFields(r),
         label: r.label,
         taskType: enumName(TaskType, r.taskType) ?? "SUBTASK",
-        options: options.filter((o) => o.taskBaseId === r.id).map((o) => ({ ...auditFields(o), label: o.label })),
+        options: (optionsByBase.get(r.id) ?? []).map((o) => ({ ...auditFields(o), label: o.label })),
         asset: assetMini(r.assetId ? assets.get(r.assetId) : null),
         meter: named(r.meterId ? meters.get(r.meterId) : null),
       },
@@ -59,6 +69,7 @@ export async function taskShows(rows: TaskRow[]): Promise<Record<string, unknown
     userMinis([...bases.values()].map((b) => b.userId)),
     db.select().from(file).where(inArray(file.taskId, rows.map((r) => r.id))).orderBy(asc(file.id)),
   ]);
+  const imagesByTask = groupBy(images, (f) => f.taskId);
   return rows.map((r) => {
     const userId = bases.get(r.taskBaseId)!.userId;
     return {
@@ -67,7 +78,7 @@ export async function taskShows(rows: TaskRow[]): Promise<Record<string, unknown
       taskBase: { ...parts.get(r.taskBaseId)!, user: userId ? (users.get(userId) ?? null) : null },
       notes: r.notes,
       value: r.value,
-      images: images.filter((f) => f.taskId === r.id).map(fileShow),
+      images: (imagesByTask.get(r.id) ?? []).map(fileShow),
     };
   });
 }
@@ -140,23 +151,9 @@ export async function copyPmTasks(
     );
 }
 
-/** Same definition: label, type, links and option labels. */
-function matches(
-  saved: TaskBaseRow,
-  savedOptions: string[],
-  input: TaskBaseInput,
-): boolean {
-  const wanted = [...(input.options ?? [])].sort();
-  return (
-    saved.label === input.label &&
-    enumName(TaskType, saved.taskType) === (input.taskType ?? "SUBTASK") &&
-    saved.userId === (input.user) &&
-    saved.assetId === (input.asset) &&
-    saved.meterId === (input.meter) &&
-    savedOptions.length === wanted.length &&
-    [...savedOptions].sort().every((o, i) => o === wanted[i])
-  );
-}
+/** Equal for the same definition: label, type, links and option labels in any order. */
+const definitionKey = (d: TaskBaseInput): string =>
+  JSON.stringify([d.label, d.taskType ?? "SUBTASK", d.user, d.asset, d.meter, [...(d.options ?? [])].sort()]);
 
 /**
  * Makes the owner's tasks equal `incoming`, in that order. Unchanged definitions keep their task
@@ -166,16 +163,25 @@ export async function replaceTasks(tx: Tx, owner: TaskOwner, incoming: TaskBaseI
   const saved = await tasksOf(owner, tx);
   const baseIds = saved.map((t) => t.taskBaseId);
   const bases = baseIds.length ? await tx.select().from(taskBase).where(inArray(taskBase.id, baseIds)) : [];
-  const options = await optionsOf(baseIds, tx);
+  const optionsByBase = groupBy(await optionsOf(baseIds, tx), (o) => o.taskBaseId);
+  const keys = new Map(
+    bases.map((b) => [
+      b.id,
+      definitionKey({
+        label: b.label!,
+        taskType: enumName(TaskType, b.taskType),
+        user: b.userId,
+        asset: b.assetId,
+        meter: b.meterId,
+        options: optionsByBase.get(b.id)?.map((o) => o.label!),
+      }),
+    ]),
+  );
   const unused = new Set(saved);
+  // Reversed, so that pop() takes the earliest of equal tasks first.
+  const candidates = groupBy(saved.toReversed(), (t) => keys.get(t.taskBaseId)!);
   const kept = incoming.map((input) => {
-    const found = [...unused].find((t) =>
-      matches(
-        bases.find((b) => b.id === t.taskBaseId)!,
-        options.filter((o) => o.taskBaseId === t.taskBaseId).map((o) => o.label!),
-        input,
-      ),
-    );
+    const found = candidates.get(definitionKey(input))?.pop();
     if (found) unused.delete(found);
     return found;
   });

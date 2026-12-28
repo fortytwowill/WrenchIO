@@ -12,13 +12,11 @@ import { findOwned } from "../lib/tenant.ts";
 import { runWorkflows } from "../services/workflows.ts";
 import { canViewPm } from "../services/preventive-maintenances.ts";
 import { cleanText } from "../services/sanitize.ts";
-import { assertTaskBaseRefs, replaceTasks, type TaskBaseInput, taskBaseInput, type TaskOwner, type TaskRow, taskShows, tasksOf } from "../services/tasks.ts";
+import { assertTaskBaseRefs, replaceTasks, type TaskBaseInput, taskBasesInput, type TaskOwner, type TaskRow, taskShows, tasksOf } from "../services/tasks.ts";
 import { accessibleTask, canEditPm } from "../services/task-access.ts";
 import { canEditWorkOrder, canViewWorkOrder, findWorkOrder } from "../services/work-order-access.ts";
 
 export const router = Router();
-
-const taskBases = z.array(taskBaseInput);
 
 async function saveTasks(owner: TaskOwner, incoming: TaskBaseInput[], companyId: number): Promise<TaskRow[]> {
   await assertTaskBaseRefs(incoming);
@@ -40,13 +38,13 @@ router.get("/tasks/preventive-maintenance/:id", async (req, res) => {
 router.patch("/tasks/work-order/:id", requireClient, async (req, res) => {
   const wo = await findWorkOrder(intParam(req));
   if (!(await canEditWorkOrder(wo))) throw notFound();
-  res.json(await taskShows(await saveTasks({ workOrderId: wo.id }, body(req, taskBases), wo.companyId)));
+  res.json(await taskShows(await saveTasks({ workOrderId: wo.id }, body(req, taskBasesInput), wo.companyId)));
 });
 
 router.patch("/tasks/preventive-maintenance/:id", requireClient, async (req, res) => {
   const pm = await findOwned(preventiveMaintenance, intParam(req));
   if (!(await canEditPm(pm))) throw notFound();
-  res.json(await taskShows(await saveTasks({ preventiveMaintenanceId: pm.id }, body(req, taskBases), pm.companyId)));
+  res.json(await taskShows(await saveTasks({ preventiveMaintenanceId: pm.id }, body(req, taskBasesInput), pm.companyId)));
 });
 
 router.get("/tasks/:id", async (req, res) => {
