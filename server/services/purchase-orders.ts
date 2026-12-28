@@ -5,7 +5,7 @@ import { z } from "zod";
 import { zRequiredRef } from "../lib/inputs.ts";
 import { db, partQuantity, purchaseOrder, purchaseOrderCategory, type Tx, vendor } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
-import { auditFields, byIds, named, vendorMini } from "../lib/dto.ts";
+import { auditFields, byIds, groupBy, named, vendorMini } from "../lib/dto.ts";
 import { ApprovalStatus, enumName, type WebhookEvent } from "../lib/enums.ts";
 import { HttpError, notFound } from "../lib/errors.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
@@ -54,18 +54,22 @@ export async function showPurchaseOrders(rows: Row[]) {
       .orderBy(partQuantity.id),
   ]);
   const shown = await partQuantitiesShow(lines);
-  return rows.map((r) => ({
-    ...auditFields(r),
-    status: enumName(ApprovalStatus, r.status),
-    name: r.name,
-    category: r.categoryId ? named(categories.get(r.categoryId)) : null,
-    shippingDueDate: r.shippingDueDate,
-    ...(Object.fromEntries(strings.map((s) => [s, r[s]])) as Record<StringField, string | null>),
-    additionalInfoDate: r.additionalInfoDate,
-    vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
-    partQuantities: shown.filter((_, i) => lines[i]!.purchaseOrderId === r.id),
-    revision: orderRevision(r, lines.filter((l) => l.purchaseOrderId === r.id)),
-  }));
+  const linesOf = groupBy(lines.map((line, i) => ({ line, shown: shown[i]! })), ({ line }) => line.purchaseOrderId);
+  return rows.map((r) => {
+    const own = linesOf.get(r.id) ?? [];
+    return {
+      ...auditFields(r),
+      status: enumName(ApprovalStatus, r.status),
+      name: r.name,
+      category: r.categoryId ? named(categories.get(r.categoryId)) : null,
+      shippingDueDate: r.shippingDueDate,
+      ...(Object.fromEntries(strings.map((s) => [s, r[s]])) as Record<StringField, string | null>),
+      additionalInfoDate: r.additionalInfoDate,
+      vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
+      partQuantities: own.map((l) => l.shown),
+      revision: orderRevision(r, own.map((l) => l.line)),
+    };
+  });
 }
 
 /** Call after commit. The record goes along as the REST API returns it. */
