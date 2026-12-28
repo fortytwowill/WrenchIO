@@ -151,8 +151,8 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     expect(total).toBe(50);
   });
 
-  it("takes a Google link as proof, so an older account keeps its keys and link at its first reset", async () => {
-    const { claimAccount, resetDeletesKeys } = await import("../../server/auth/credentials.ts");
+  it("takes a Google link as proof, so an older account keeps its keys and link when it is proven", async () => {
+    const { claimAccount } = await import("../../server/auth/credentials.ts");
     const { auth } = await import("../../server/auth/auth.ts");
     const { db, user, account, apiKey, ownUser, eq } = await database();
     const [person] = await db.select().from(ownUser).where(eq(ownUser.email, listed));
@@ -161,7 +161,6 @@ describe.skipIf(!TEST_DATABASE_URL)("remaining known limits", () => {
     await db.insert(account).values({ id: `${id}-google`, accountId: "subject", providerId: "google", userId: id });
     expect((await boss.post("/api-keys", { label: "kept" })).status).toBe(200);
 
-    expect(await asSystem(() => resetDeletesKeys(id))).toBe(false);
     await asSystem(() => claimAccount(id, { deleteKeys: true }));
     expect(await db.select().from(apiKey).where(eq(apiKey.userId, person!.id))).toHaveLength(1);
     expect(await db.select().from(account).where(eq(account.userId, id))).toHaveLength(2);

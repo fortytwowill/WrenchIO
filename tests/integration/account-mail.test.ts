@@ -1,6 +1,7 @@
 /** Account e-mails: what the links in them do, and what the database keeps of them. */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { asSystem } from "../../server/db/scope.ts";
 import { type Mailbox, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
@@ -267,6 +268,123 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     const replaced = await holder.post<{ expiresAt: string }>(`/api-keys/${short.id}/rotate`);
     expect(replaced.status).toBe(200);
     expect(new Date(replaced.body.expiresAt).getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
+  });
+
+  describe("API keys of an account someone else had got into", () => {
+    async function withKey(who: string) {
+      const { client, email } = await activated(who);
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      return { client, email, works: async () => (await server.client({ "x-api-key": code }).get("/auth/me")).status === 200 };
+    }
+
+    it("end with a mailed reset, which says so", async () => {
+      const { email, works } = await withKey("keys-reset");
+      // Proven before, so this reset is not the first proof, which deletes keys anyway.
+      const { db, user, eq } = await database();
+      await db.update(user).set({ emailVerified: true }).where(eq(user.email, email));
+      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      expect(box.to(email).at(-1)!.html).toContain("deletes your API keys");
+      expect(await works()).toBe(true);
+      expect((await server.client().post("/auth/reset-password", { token: tokenFor(email), newPassword: `${PASSWORD}-new` })).status).toBe(200);
+      expect(await works()).toBe(false);
+    });
+
+    it("end with signing out everywhere, and with a password change that asks for it", async () => {
+      const left = await withKey("keys-everywhere");
+      expect((await left.client.post("/auth/logout-all")).status).toBe(200);
+      expect(await left.works()).toBe(false);
+
+      const changed = await withKey("keys-changed");
+      expect((await changed.client.post("/auth/updatepwd", { oldPassword: PASSWORD, newPassword: `${PASSWORD}-2` })).status).toBe(200);
+      expect(await changed.works()).toBe(true);
+      expect((await changed.client.post("/auth/updatepwd", { oldPassword: `${PASSWORD}-2`, newPassword: `${PASSWORD}-3`, revokeApiKeys: true })).status).toBe(200);
+      expect(await changed.works()).toBe(false);
+    });
+
+    it("end with a password an administrator sets", async () => {
+      const admin = await activated("keys-admin");
+      const { email, works } = await withKey("keys-set");
+      const { db, ownUser, eq } = await database();
+      const { companyId, roleId } = (await person(admin.email))!;
+      const id = (await person(email))!.id;
+      await db.update(ownUser).set({ companyId, roleId, ownsCompany: false }).where(eq(ownUser.id, id));
+      const { config } = await import("../../server/config.ts");
+      const before = config.INVITATION_VIA_EMAIL;
+      config.INVITATION_VIA_EMAIL = false;
+      try {
+        const set = await admin.client.patch(`/users/${id}`, { newPassword: `${PASSWORD}-set` });
+        expect(set.status, JSON.stringify(set.body)).toBe(200);
+      } finally {
+        config.INVITATION_VIA_EMAIL = before;
+      }
+      expect(await works()).toBe(false);
+    });
+
+    it("end also where they were made in a linked account", async () => {
+      const parent = await activated("ending-parent");
+      const child = await activated("ending-child");
+      const { db, superAccountRelation } = await database();
+      const [superUserId, childUserId] = [(await person(parent.email))!.id, (await person(child.email))!.id];
+      await db.insert(superAccountRelation).values({ superUserId, childUserId });
+      const { client } = await signIn(parent.email);
+      expect((await client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+      const code = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body.code;
+      const own = (await child.client.post<{ code: string }>("/api-keys", { label: "own" })).body.code;
+      const works = async (key: string) => (await server.client({ "x-api-key": key }).get("/auth/me")).status;
+      expect(await works(code)).toBe(200);
+      expect((await parent.client.post("/auth/logout-all")).status).toBe(200);
+      expect(await works(code)).toBe(401);
+      expect(await works(own)).toBe(200);
+    });
+
+    /** Replaces a key as the server does, but holds the commit until `meanwhile` waits for it or is done. */
+    async function replacedDuring(old: string, meanwhile: () => Promise<unknown>): Promise<string> {
+      const { db, apiKey, ownUser, eq } = await database();
+      const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+      const code = randomUUID();
+      let pending: Promise<unknown> | undefined;
+      await db.transaction(async (tx) => {
+        const [key] = await tx.select().from(apiKey).where(eq(apiKey.code, hashApiKey(old)));
+        await tx.select().from(ownUser).where(eq(ownUser.id, key!.userId!)).for("update");
+        await tx.update(apiKey).set({ revokedAt: new Date() }).where(eq(apiKey.id, key!.id));
+        const { id: _, ...same } = key!;
+        await tx.insert(apiKey).values({ ...same, revokedAt: null, code: hashApiKey(code) });
+        let done = false;
+        pending = meanwhile().finally(() => (done = true));
+        while (!done && !(await server.lockWaits())) continue;
+      });
+      await pending;
+      return code;
+    }
+    const answer = async (code: string) => (await server.client({ "x-api-key": code }).get("/auth/me")).status;
+
+    it("end when they are being replaced at that moment", async () => {
+      const { client, email } = await activated("keys-race");
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      const { revokeKeys } = await import("../../server/auth/credentials.ts");
+      const owner = (await person(email))!;
+      expect(await answer(await replacedDuring(code, () => asSystem(() => revokeKeys(owner))))).toBe(401);
+    });
+
+    it("end when they are being replaced in a linked account, however far down", async () => {
+      const [top, middle, last] = [await activated("race-top"), await activated("race-middle"), await activated("race-last")];
+      const [topId, middleId, lastId] = [(await person(top.email))!.id, (await person(middle.email))!.id, (await person(last.email))!.id];
+      const { db, superAccountRelation, apiKey, eq } = await database();
+      await db.insert(superAccountRelation).values([{ superUserId: topId, childUserId: middleId }, { superUserId: middleId, childUserId: lastId }]);
+      const { client } = await signIn(top.email);
+      for (const id of [middleId, lastId]) expect((await client.post(`/auth/switch-account?id=${id}`)).status).toBe(200);
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      expect(await answer(await replacedDuring(code, () => top.client.post("/auth/logout-all")))).toBe(401);
+
+      // A first key, so that no earlier one shows whose row to wait for.
+      const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+      const own = (await last.client.post<{ code: string }>("/api-keys", { label: "own" })).body.code;
+      const again = (await signIn(top.email)).client;
+      const from = (await person(top.email))!.authUserId!;
+      const first = await replacedDuring(own, async () => {});
+      await db.update(apiKey).set({ switchedFrom: from, revokedAt: new Date() }).where(eq(apiKey.code, hashApiKey(first)));
+      expect(await answer(await replacedDuring(first, () => again.post("/auth/logout-all")))).toBe(401);
+    });
   });
 
   describe("signing up with an address that has an account", () => {
