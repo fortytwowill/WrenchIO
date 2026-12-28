@@ -7,7 +7,7 @@ public issue.
 ## Known limits
 
 - The pick lists used to assign work (`/users/mini`, `/teams/mini`) show the whole company's names,
-  whatever "view other" says.
+  whatever "view other" says. Phone numbers are left out for people who may not view everyone.
 - The pick lists of parts, sets and meters show the whole company's names to anyone who may view that kind
   of record; those of assets and locations also to anyone who may create requests or work orders.
 - Signing up with a password does not prove who owns the address. (Beside single sign-on it cannot

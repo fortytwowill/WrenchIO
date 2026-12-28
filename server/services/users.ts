@@ -12,7 +12,7 @@ import {
   uiConfiguration,
 } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds, fileThumbnail, type UserRow } from "../lib/dto.ts";
+import { auditFields, byIds, fileThumbnail, type UserMini, type UserRow } from "../lib/dto.ts";
 import { enumName, Language } from "../lib/enums.ts";
 import { notFound } from "../lib/errors.ts";
 import { can } from "../lib/permissions.ts";
@@ -23,6 +23,11 @@ import { roleDtos } from "./roles.ts";
 export function canViewPerson(person: Pick<UserRow, "id" | "createdBy">): boolean {
   const me = actor().id;
   return can("view", "PEOPLE_AND_TEAMS") && (can("viewOther", "PEOPLE_AND_TEAMS") || person.createdBy === me || person.id === me);
+}
+
+/** For the pick lists of the whole company: the phone number only for whoever may view everyone. */
+export function forPickList(person: UserMini): UserMini {
+  return can("view", "PEOPLE_AND_TEAMS") && can("viewOther", "PEOPLE_AND_TEAMS") ? person : { ...person, phone: null };
 }
 
 export async function shiftDtos(ids: (number | null)[]) {

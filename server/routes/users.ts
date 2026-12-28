@@ -24,7 +24,7 @@ import { revokeApiKeys } from "../services/accounts.ts";
 import { assertRoleWithinReach } from "../services/roles.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { dropLapsedSignUp, emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
-import { canViewPerson, userDtoById, userDtos } from "../services/users.ts";
+import { canViewPerson, forPickList, userDtoById, userDtos } from "../services/users.ts";
 
 export const router = Router();
 
@@ -139,7 +139,7 @@ router.get("/users/invitations/last-week", requireClient, async (_req, res) => {
 
 async function minis(rows: (typeof ownUser.$inferSelect)[]) {
   const images = await byIds(file, rows.map((u) => u.imageId));
-  return rows.map((u) => userMini(u, images.get(u.imageId!)));
+  return rows.map((u) => forPickList(userMini(u, images.get(u.imageId!))!));
 }
 
 router.get("/users/mini", requireClient, async (req, res) => {
