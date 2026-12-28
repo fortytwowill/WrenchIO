@@ -12,7 +12,7 @@ import { can } from "../lib/permissions.ts";
 import type { FilterField, SearchFields } from "../lib/search.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
-import { applyRequestWorkflows, runRequestWorkflows } from "./workflows.ts";
+import { applyRequestWorkflows, runRequestWorkflows, type StillMeets } from "./workflows.ts";
 import { changeStatusIn } from "./asset-status.ts";
 import { assertCanEditAsset } from "./assets.ts";
 import { customFieldValuesByOwner, type CustomFieldValueInput, setCustomFieldValues } from "./custom-fields.ts";
@@ -175,7 +175,9 @@ export async function createRequest(
     params: { requestLink: appLinks.request(row.id), requestTitle: row.title, requester: requesterName },
     locale,
   });
-  await runRequestWorkflows(company.id, row.id, (assetStatus) => asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, true)));
+  await runRequestWorkflows(company.id, row.id, (assetStatus, stillMeets) =>
+    asCompanyOwner(company.id, () => approveRequest(row.id, assetStatus, stillMeets)),
+  );
   return row;
 }
 
@@ -203,27 +205,29 @@ async function lockRequest(tx: Tx, id: number): Promise<RequestRow> {
 }
 
 /**
- * Turns a request into a work order as the current actor. A workflow approval (`fromWorkflow`) does
- * not run the approval rules again and is a no-op when the request is already approved.
+ * Turns a request into a work order as the current actor. A workflow approval passes `stillMeets`: it does not
+ * run the approval rules again, and is a no-op when the request is already approved or no longer meets the rule.
  */
-export async function approveRequest(id: number, assetStatus: AssetStatus | null, fromWorkflow: boolean): Promise<number> {
+export async function approveRequest(id: number, assetStatus: AssetStatus | null, stillMeets?: StillMeets): Promise<number | null> {
   const who = actor();
   const effects: AfterCommit[] = [];
   const outcome = await db.transaction(async (tx) => {
     let row = await lockRequest(tx, id);
     if (row.workOrderId !== null) {
-      if (fromWorkflow) return { workOrderId: row.workOrderId, created: null };
+      if (stillMeets) return { workOrderId: row.workOrderId, created: null };
       throw new HttpError(406, "planning.requestAlreadyApproved");
     }
     if (row.cancelled) throw new HttpError(406, "planning.requestCancelled");
-    if (!fromWorkflow) {
+    if (stillMeets) {
+      if (!(await stillMeets(row, tx))) return { workOrderId: null, created: null };
+    } else {
       await applyRequestWorkflows("REQUEST_APPROVED", row.companyId, id, tx);
       row = await lockRequest(tx, id);
       if (row.workOrderId !== null) return { workOrderId: row.workOrderId, created: null };
     }
 
     if (row.assetId !== null && assetStatus !== null) {
-      if (!fromWorkflow) await assertCanEditAsset(row.assetId);
+      if (!stillMeets) await assertCanEditAsset(row.assetId);
       // A downtime already recorded for now must not undo the approval.
       await changeStatusIn(tx, row.assetId, assetStatus, effects, { keepExisting: true });
     }
@@ -245,7 +249,7 @@ export async function approveRequest(id: number, assetStatus: AssetStatus | null
     return { workOrderId, created: row };
   });
   const { created: row, workOrderId } = outcome;
-  if (!row) return workOrderId;
+  if (!row || workOrderId === null) return workOrderId;
 
   await afterCommit(effects);
   await emitWebhook(

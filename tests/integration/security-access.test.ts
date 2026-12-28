@@ -587,6 +587,94 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("a workflow rule that approves", () => {
+    /** A company with one rule: it approves what names `good`, not what names `bad`. */
+    async function ruled(kind: "order" | "request") {
+      const own = (await server.signUp("ruled")).client;
+      const isOrder = kind === "order";
+      const make = async (path: string, body: object) => (await made(own, "POST", path, body)).id as number;
+      const target = (name: string) =>
+        isOrder ? make("/vendors", { name, companyName: name, rate: 1, customFields: [] }) : make("/assets", { name });
+      const [good, bad] = [await target("good"), await target("bad")];
+      const part = isOrder ? await make("/parts", { name: "item", cost: 1, quantity: 0 }) : 0;
+      const field = isOrder ? "vendor" : "asset";
+      const rule = await make("/workflows", {
+        title: "auto",
+        mainCondition: isOrder ? "PURCHASE_ORDER_CREATED" : "REQUEST_CREATED",
+        action: isOrder ? { purchaseOrderAction: "APPROVE" } : { requestAction: "APPROVE", assetStatus: "OPERATIONAL" },
+        secondaryConditions: [{ [isOrder ? "purchaseOrderCondition" : "requestCondition"]: isOrder ? "VENDOR_IS" : "ASSET_IS", [field]: ref(good) }],
+      });
+      const path = isOrder ? "/purchase-orders" : "/requests";
+      const create = async (to: number) =>
+        (await made(own, "POST", path, { ...(isOrder ? { name: "r", partQuantities: [{ quantity: 1, part: ref(part) }] } : { title: "r" }), [field]: ref(to) })).id as number;
+      const approved = async (id: number) => {
+        const record = await made(own, "GET", `${path}/${id}`);
+        return isOrder ? record.status === "APPROVED" : record.workOrder !== null;
+      };
+      return { own, good, bad, part, rule, create, approved, table: isOrder ? data.purchaseOrder : data.request, set: isOrder ? { vendorId: bad } : { assetId: bad } };
+    }
+    const waiting = async (count: number) => {
+      while ((await server.lockWaits()) < count) continue;
+    };
+
+    it.each(["order", "request"] as const)("tests the %s again once it is locked", async (kind) => {
+      const { good, bad, create, approved, table, set } = await ruled(kind);
+      expect(await approved(await create(good))).toBe(true);
+      expect(await approved(await create(bad))).toBe(false);
+
+      const { sql, desc } = await import("drizzle-orm");
+      const [rulesHeld, rowHeld] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      let created: Promise<number> | undefined;
+      let changing: Promise<unknown> | undefined;
+      // The rules wait while the new record is locked; then they match it, and wait again to decide.
+      await data.systemDb.transaction(async (tx) => {
+        await tx.execute(sql`lock table workflow in access exclusive mode`);
+        created = create(good);
+        await waiting(1);
+        changing = data.systemDb.transaction(async (other) => {
+          const [row] = await other.select({ id: table.id }).from(table).orderBy(desc(table.id)).limit(1).for("update");
+          rowHeld.resolve();
+          await rulesHeld.promise;
+          await waiting(1);
+          await other.update(table).set(set as object).where(eq(table.id, row!.id));
+        });
+        await rowHeld.promise;
+      });
+      rulesHeld.resolve();
+      await changing;
+      expect(await approved(await created!)).toBe(false);
+    });
+
+    it("never runs without its conditions because it is being deleted", async () => {
+      const { bad, rule, create, approved } = await ruled("order");
+      const { sql } = await import("drizzle-orm");
+      let created: Promise<number> | undefined;
+      await data.systemDb.transaction(async (tx) => {
+        await tx.execute(sql`lock table workflow_secondary_conditions in access exclusive mode`);
+        created = create(bad);
+        await waiting(1);
+        await tx.delete(data.workflowSecondaryConditions).where(eq(data.workflowSecondaryConditions.workflowId, rule));
+        await tx.delete(data.workflow).where(eq(data.workflow.id, rule));
+      });
+      expect(await approved(await created!)).toBe(false);
+    });
+
+    it("leaves an order a person rejected to people", async () => {
+      const { own, good, bad, create, approved } = await ruled("order");
+      await made(own, "POST", "/workflows", {
+        title: "again",
+        mainCondition: "PURCHASE_ORDER_UPDATED",
+        action: { purchaseOrderAction: "APPROVE" },
+        secondaryConditions: [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(good) }],
+      });
+      const [rejected, open] = [await create(bad), await create(bad)];
+      await made(own, "PATCH", `/purchase-orders/${rejected}/respond?approved=false`);
+      for (const id of [rejected, open]) await made(own, "PATCH", `/purchase-orders/${id}`, { vendor: ref(good) });
+      expect([await approved(rejected), await approved(open)]).toEqual([false, true]);
+      await made(own, "PATCH", `/purchase-orders/${rejected}/respond?approved=true`);
+    });
+  });
+
   describe("deleting a record others name", () => {
     it("keeps the request whose recording it was", async () => {
       const recording = await upload(admin);

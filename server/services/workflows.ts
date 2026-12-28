@@ -1,5 +1,5 @@
 /** Company automation rules (Java WorkflowService): when a trigger fires and all conditions hold, do one action. */
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import {
   db,
   location,
@@ -17,9 +17,10 @@ import {
 } from "../db/index.ts";
 import { toWall } from "./recurrence.ts";
 import { timeZoneOf } from "./days.ts";
-import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder } from "./purchase-orders.ts";
+import { decidePurchaseOrder, emitPurchaseOrderWebhook, isPending, lockPurchaseOrder } from "./purchase-orders.ts";
 import { updateWorkOrder } from "./work-order-audit.ts";
 import { actorOrNull } from "../lib/context.ts";
+import { groupBy } from "../lib/dto.ts";
 import {
   ApprovalStatus,
   PurchaseOrderAction,
@@ -45,20 +46,20 @@ interface Rule {
   conditions: ConditionRow[];
 }
 
+/** One statement, so a rule edited or deleted meanwhile never shows up without its conditions: it would always match. */
 async function rulesFor(trigger: WFMainCondition, companyId: number, tx: Tx | typeof db): Promise<Rule[]> {
-  const found = await tx
-    .select({ id: workflow.id, action: workflowAction })
+  const rows = await tx
+    .select({ id: workflow.id, action: workflowAction, condition: workflowCondition })
     .from(workflow)
     .innerJoin(workflowAction, eq(workflowAction.id, workflow.actionId))
+    .leftJoin(workflowSecondaryConditions, eq(workflowSecondaryConditions.workflowId, workflow.id))
+    .leftJoin(workflowCondition, eq(workflowCondition.id, workflowSecondaryConditions.secondaryConditionsId))
     .where(and(eq(workflow.companyId, companyId), eq(workflow.mainCondition, WFMainCondition.indexOf(trigger)), eq(workflow.enabled, true)))
     .orderBy(asc(workflow.id));
-  if (!found.length) return [];
-  const conditions = await tx
-    .select({ workflowId: workflowSecondaryConditions.workflowId, condition: workflowCondition })
-    .from(workflowSecondaryConditions)
-    .innerJoin(workflowCondition, eq(workflowCondition.id, workflowSecondaryConditions.secondaryConditionsId))
-    .where(inArray(workflowSecondaryConditions.workflowId, found.map((f) => f.id)));
-  return found.map((f) => ({ action: f.action, conditions: conditions.filter((c) => c.workflowId === f.id).map((c) => c.condition) }));
+  return [...groupBy(rows, (r) => r.id).values()].map((group) => ({
+    action: group[0]!.action,
+    conditions: group.flatMap((r) => r.condition ?? []),
+  }));
 }
 
 /** The fields work orders and requests are matched on. */
@@ -74,8 +75,8 @@ interface Matched {
   status?: number | null;
 }
 
-async function withinLocation(id: number, ancestorId: number): Promise<boolean> {
-  const rows = await db.execute(sql`
+async function withinLocation(id: number, ancestorId: number, tx: Tx | typeof db): Promise<boolean> {
+  const rows = await tx.execute(sql`
     with recursive up as (
       select id, parent_location_id from ${location} where id = ${id}
       union
@@ -85,7 +86,7 @@ async function withinLocation(id: number, ancestorId: number): Promise<boolean> 
 }
 
 /** `kind` is the condition name of a work order or request rule; both enums share these. */
-async function matches(kind: WorkOrderCondition | undefined, c: ConditionRow, row: Matched, timeZone: string): Promise<boolean> {
+async function matches(kind: WorkOrderCondition | undefined, c: ConditionRow, row: Matched, timeZone: string, tx: Tx | typeof db): Promise<boolean> {
   switch (kind) {
     case "TEAM_IS":
       return row.teamId !== null && row.teamId === c.teamId;
@@ -96,7 +97,7 @@ async function matches(kind: WorkOrderCondition | undefined, c: ConditionRow, ro
     case "CATEGORY_IS":
       return row.categoryId !== null && row.categoryId === c.workOrderCategoryId;
     case "LOCATION_IS":
-      return row.locationId !== null && c.locationId !== null && (await withinLocation(row.locationId, c.locationId));
+      return row.locationId !== null && c.locationId !== null && (await withinLocation(row.locationId, c.locationId, tx));
     case "USER_IS":
       return row.primaryUserId !== null && row.primaryUserId === c.userId;
     case "CREATED_AT_BETWEEN": {
@@ -139,6 +140,11 @@ function assignment(name: string | undefined, action: ActionRow) {
   }
 }
 
+type RequestRow = typeof request.$inferSelect;
+/** Tests the rule once more, on the request as it is once locked. */
+export type StillMeets = (row: RequestRow, tx: Tx | typeof db) => Promise<boolean>;
+type ApproveByRule = (assetStatus: AssetStatus, stillMeets: StillMeets) => Promise<unknown>;
+
 type RequestTrigger = Extract<WFMainCondition, `REQUEST_${string}`>;
 
 /**
@@ -150,20 +156,22 @@ export async function applyRequestWorkflows(
   companyId: number,
   requestId: number,
   tx: Tx | typeof db = db,
-  approve?: (assetStatus: AssetStatus) => Promise<unknown>,
+  approve?: ApproveByRule,
 ): Promise<void> {
   const rules = await rulesFor(trigger, companyId, tx);
   if (!rules.length) return;
   const timeZone = await timeZoneOf(companyId);
   for (const rule of rules) {
+    const meets: StillMeets = (row, tx) =>
+      allMet(rule, (c) => matches(RequestCondition[c.requestCondition!] as WorkOrderCondition | undefined, c, row, timeZone, tx));
     const [row] = await tx.select().from(request).where(and(eq(request.id, requestId), eq(request.companyId, companyId)));
     if (!row) break;
-    if (!(await allMet(rule, (c) => matches(RequestCondition[c.requestCondition!] as WorkOrderCondition | undefined, c, row, timeZone)))) continue;
+    if (!(await meets(row, tx))) continue;
     const name = RequestAction[rule.action.requestAction ?? -1];
     const change = assignment(name, rule.action);
     if (change) await tx.update(request).set(change).where(eq(request.id, requestId));
     // Rules saved before the status could be chosen have none.
-    if (name === "APPROVE") await approve?.(enumName(AssetStatus, rule.action.assetStatus) ?? "DOWN");
+    if (name === "APPROVE") await approve?.(enumName(AssetStatus, rule.action.assetStatus) ?? "DOWN", meets);
   }
 }
 
@@ -174,21 +182,40 @@ async function runWorkOrderRules(trigger: WFMainCondition, companyId: number, id
   for (const rule of rules) {
     const [row] = await db.select().from(workOrder).where(and(eq(workOrder.id, id), eq(workOrder.companyId, companyId)));
     if (!row) return;
-    if (!(await allMet(rule, (c) => matches(WorkOrderCondition[c.workOrderCondition!], c, row, timeZone)))) continue;
+    if (!(await allMet(rule, (c) => matches(WorkOrderCondition[c.workOrderCondition!], c, row, timeZone, db)))) continue;
     const change = assignment(WorkOrderAction[rule.action.workOrderAction ?? -1], rule.action);
     if (!change) continue;
     await db.transaction((tx) => updateWorkOrder(tx, row, { ...change, updatedBy: actorOrNull()?.id ?? row.updatedBy }));
   }
 }
 
+const orderMeets = (rule: Rule, row: typeof purchaseOrder.$inferSelect): Promise<boolean> =>
+  allMet(rule, (c) => {
+    switch (PurchaseOrderCondition[c.purchaseOrderCondition ?? -1]) {
+      case "VENDOR_IS":
+        return row.vendorId !== null && row.vendorId === c.vendorId;
+      case "STATUS_IS":
+        return (row.status ?? ApprovalStatus.indexOf("PENDING")) === c.purchaseOrderStatus;
+      case "CATEGORY_IS":
+        return row.categoryId !== null && row.categoryId === c.purchaseOrderCategoryId;
+      case "DUE_DATE_AFTER":
+        return row.shippingDueDate !== null && c.endDate !== null && row.shippingDueDate > c.endDate;
+      case "DUE_DATE_BETWEEN":
+        return row.shippingDueDate !== null && c.startDate !== null && c.endDate !== null && row.shippingDueDate > c.startDate && row.shippingDueDate < c.endDate;
+      default:
+        return false;
+    }
+  });
+
 /**
  * A rule's decision counts like a person's: approval adds the stock once and is final. An order without
- * lines is not approved, since they could not be added afterwards; it waits for a person.
+ * lines is not approved, since they could not be added afterwards; it waits for a person, and so does one that
+ * was rejected. The order may have changed since the rule matched, so it is tested again once locked.
  */
-async function decideByRule(id: number, approved: boolean): Promise<void> {
+async function decideByRule(rule: Rule, id: number, approved: boolean): Promise<void> {
   const effects = await db.transaction(async (tx) => {
     const order = await lockPurchaseOrder(tx, id);
-    if (isApproved(order)) return [];
+    if (!isPending(order) || !(await orderMeets(rule, order))) return [];
     if (approved && !(await tx.$count(partQuantity, eq(partQuantity.purchaseOrderId, id)))) return [];
     return decidePurchaseOrder(tx, order, approved);
   });
@@ -199,25 +226,9 @@ async function runPurchaseOrderRules(trigger: WFMainCondition, companyId: number
   for (const rule of await rulesFor(trigger, companyId, db)) {
     const [row] = await db.select().from(purchaseOrder).where(and(eq(purchaseOrder.id, id), eq(purchaseOrder.companyId, companyId)));
     if (!row) return;
-    const met = await allMet(rule, (c) => {
-      switch (PurchaseOrderCondition[c.purchaseOrderCondition ?? -1]) {
-        case "VENDOR_IS":
-          return row.vendorId !== null && row.vendorId === c.vendorId;
-        case "STATUS_IS":
-          return (row.status ?? ApprovalStatus.indexOf("PENDING")) === c.purchaseOrderStatus;
-        case "CATEGORY_IS":
-          return row.categoryId !== null && row.categoryId === c.purchaseOrderCategoryId;
-        case "DUE_DATE_AFTER":
-          return row.shippingDueDate !== null && c.endDate !== null && row.shippingDueDate > c.endDate;
-        case "DUE_DATE_BETWEEN":
-          return row.shippingDueDate !== null && c.startDate !== null && c.endDate !== null && row.shippingDueDate > c.startDate && row.shippingDueDate < c.endDate;
-        default:
-          return false;
-      }
-    });
-    if (!met) continue;
+    if (!(await orderMeets(rule, row))) continue;
     const name = PurchaseOrderAction[rule.action.purchaseOrderAction ?? -1];
-    if (name === "APPROVE" || name === "REJECT") await decideByRule(id, name === "APPROVE");
+    if (name === "APPROVE" || name === "REJECT") await decideByRule(rule, id, name === "APPROVE");
     if (name === "ASSIGN_VENDOR" && row.vendorId !== rule.action.vendorId) {
       await db.update(purchaseOrder).set({ vendorId: rule.action.vendorId }).where(eq(purchaseOrder.id, id));
       await emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", id);
@@ -273,7 +284,7 @@ async function guarded(trigger: WFMainCondition, recordId: number, rules: Promis
 }
 
 /** Runs the company's enabled rules for a new request. */
-export const runRequestWorkflows = (companyId: number, requestId: number, approve: (assetStatus: AssetStatus) => Promise<unknown>) =>
+export const runRequestWorkflows = (companyId: number, requestId: number, approve: ApproveByRule) =>
   guarded("REQUEST_CREATED", requestId, applyRequestWorkflows("REQUEST_CREATED", companyId, requestId, db, approve));
 
 /** Runs the company's enabled rules for this trigger against the record with this id. */
