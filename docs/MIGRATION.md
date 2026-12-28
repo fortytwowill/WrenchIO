@@ -111,6 +111,8 @@ refused:
   account is disabled. The upgrade signs linked accounts out once.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
   or removing a person still ends their keys.
+- An API key can replace itself, but not make or replace other keys, or switch to a linked account. Sign in
+  for that.
 - A webhook's signing secret is shown when it is created or replaced, and masked after that.
 - A request portal lists assets or locations only when it has that field open.
 - Single sign-on joins a password account only after its address was proven by a mailed invitation or a
