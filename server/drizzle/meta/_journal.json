@@ -85,6 +85,13 @@
       "when": 1798429968311,
       "tag": "0011_lock_parent_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798434182688,
+      "tag": "0012_switched_sessions",
+      "breakpoints": true
     }
   ]
 }

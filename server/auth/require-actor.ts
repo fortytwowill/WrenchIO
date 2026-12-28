@@ -35,6 +35,10 @@ async function actorFromApiKey(raw: string, req: Request): Promise<Actor> {
   if (key.expiresAt && key.expiresAt < new Date()) throw new HttpError(401, "errors.apiKeyExpired");
   const who = await loadActor(key.userId!);
   if (!who?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  if (key.switchedFrom) {
+    const [maker] = await db.select({ enabled: ownUser.enabled }).from(ownUser).where(eq(ownUser.authUserId, key.switchedFrom));
+    if (!maker?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  }
   if (Date.now() - (lastUsedWritten.get(key.id) ?? 0) > 5 * 60_000) {
     lastUsedWritten.set(key.id, Date.now());
     await db.update(apiKey).set({ lastUsed: new Date() }).where(eq(apiKey.id, key.id));

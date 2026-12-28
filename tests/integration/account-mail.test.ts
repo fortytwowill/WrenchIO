@@ -152,6 +152,102 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(await me()).toBe(childUserId);
   });
 
+  describe("a session switched to a linked account", () => {
+    /** A super account with a second sign-in switched to its child, and the child's own sign-in. */
+    async function switched(who: string) {
+      const parent = await activated(`${who}-parent`);
+      const child = await activated(`${who}-child`);
+      const { db, superAccountRelation } = await database();
+      const [superUserId, childUserId] = [(await person(parent.email))!.id, (await person(child.email))!.id];
+      await db.insert(superAccountRelation).values({ superUserId, childUserId });
+      const { client } = await signIn(parent.email);
+      expect((await client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+      return { parent, child, client, superUserId, childUserId };
+    }
+    const status = async (client: Client) => (await client.get("/auth/me")).status;
+
+    it("goes back to the super account, which the child's own sign-in cannot open", async () => {
+      const { child, client, superUserId, childUserId } = await switched("back");
+      const me = async (who: Client) => (await who.get<{ id: number; parentSuperAccount: unknown }>("/auth/me")).body;
+
+      expect((await child.client.post(`/auth/switch-account?id=${superUserId}`)).status).toBe(403);
+      expect(await me(child.client)).toMatchObject({ id: childUserId, parentSuperAccount: null });
+
+      expect((await me(client)).parentSuperAccount).toMatchObject({ superUserId });
+      expect((await client.post(`/auth/switch-account?id=${superUserId}`)).status).toBe(200);
+      expect((await me(client)).id).toBe(superUserId);
+    });
+
+    it("offers only the way back it can take, in a chain and with two super accounts", async () => {
+      const { client, superUserId, childUserId } = await switched("chain");
+      const [last, other] = [await activated("chain-last"), await activated("chain-other")];
+      const { db, superAccountRelation } = await database();
+      const [lastId, otherId] = [(await person(last.email))!.id, (await person(other.email))!.id];
+      await db.insert(superAccountRelation).values({ superUserId: childUserId, childUserId: lastId });
+      const parentOf = async (who: Client) => (await who.get<{ parentSuperAccount: { superUserId: number } | null }>("/auth/me")).body.parentSuperAccount;
+
+      // The account in the middle is a child and a super account at once.
+      expect(await parentOf(client)).toMatchObject({ superUserId });
+      expect((await client.post(`/auth/switch-account?id=${superUserId}`)).status).toBe(200);
+      expect((await client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+
+      expect((await client.post(`/auth/switch-account?id=${lastId}`)).status).toBe(200);
+      expect((await client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(403);
+      expect(await parentOf(client)).toBeNull();
+
+      await db.insert(superAccountRelation).values({ superUserId: otherId, childUserId });
+      expect((await other.client.post(`/auth/switch-account?id=${childUserId}`)).status).toBe(200);
+      expect(await parentOf(other.client)).toMatchObject({ superUserId: otherId });
+    });
+
+    it("leaves no working API key once the super account is disabled", async () => {
+      const { child, client, superUserId } = await switched("keys");
+      const make = async (who: Client) => {
+        const made = await who.post<{ id: number; code: string }>("/api-keys", { label: "integration" });
+        expect(made.status, JSON.stringify(made.body)).toBe(200);
+        return made.body;
+      };
+      const [direct, old, own] = [await make(client), await make(client), await make(child.client)];
+      // A key that replaces itself stays tied to whoever made the first.
+      const rotated = await server.client({ "x-api-key": old.code }).post<{ code: string }>(`/api-keys/${old.id}/rotate`);
+      expect(rotated.status).toBe(200);
+      const answers = () => Promise.all([direct.code, rotated.body.code, own.code].map((code) => status(server.client({ "x-api-key": code }))));
+      expect(await answers()).toEqual([200, 200, 200]);
+
+      const { db, ownUser, eq } = await database();
+      await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.id, superUserId));
+      expect(await answers()).toEqual([401, 401, 200]);
+    });
+
+    it("ends when the super account signs out everywhere, and the child's own does not", async () => {
+      const { parent, child, client } = await switched("everywhere");
+      expect((await parent.client.post("/auth/logout-all")).status).toBe(200);
+      expect(await status(client)).toBe(401);
+      expect(await status(child.client)).toBe(200);
+    });
+
+    it("ends when the super account is disabled", async () => {
+      const { child, client, superUserId } = await switched("disabled");
+      const admin = await activated("disabled-admin");
+      const { db, ownUser, eq } = await database();
+      // Someone else in the super account's company, who may disable its people.
+      const { companyId, roleId } = (await person(admin.email))!;
+      await db.update(ownUser).set({ companyId, roleId, ownsCompany: false }).where(eq(ownUser.id, superUserId));
+      expect((await admin.client.patch(`/users/${superUserId}/disable`)).status).toBe(200);
+      expect(await status(client)).toBe(401);
+      expect(await status(child.client)).toBe(200);
+    });
+
+    it("ends when the super account's password is reset", async () => {
+      const { parent, child, client } = await switched("reset");
+      expect((await server.client().post("/auth/request-password-reset", { email: parent.email })).status).toBe(200);
+      const reset = await server.client().post("/auth/reset-password", { token: tokenFor(parent.email), newPassword: `${PASSWORD}-new` });
+      expect(reset.status).toBe(200);
+      expect(await status(client)).toBe(401);
+      expect(await status(child.client)).toBe(200);
+    });
+  });
+
   describe("signing up with an address that has an account", () => {
     it("answers as for a new address, changes nothing and tells the owner by mail", async () => {
       const { email } = await activated("taken");

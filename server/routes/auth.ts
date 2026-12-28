@@ -1,5 +1,5 @@
 import { zTimeZone } from "../lib/inputs.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { APIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { type Request, type Response, Router } from "express";
@@ -7,7 +7,7 @@ import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
-import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endSessions, setPassword, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -164,8 +164,20 @@ publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
 });
 publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
 
-router.get("/auth/me", async (_req, res) => {
-  res.json(await userDtoById(actor().id));
+router.get("/auth/me", async (req, res) => {
+  const me = await userDtoById(actor().id);
+  const from = me.parentSuperAccount && (await switchedFrom(req.credential!));
+  // Only a session that came from a super account can go back, and only to that one. It is in another company.
+  const [origin] = from
+    ? await asSystem(() =>
+        db
+          .select({ id: ownUser.id })
+          .from(superAccountRelation)
+          .innerJoin(ownUser, eq(ownUser.id, superAccountRelation.superUserId))
+          .where(and(eq(superAccountRelation.childUserId, me.id), eq(ownUser.authUserId, from))),
+      )
+    : [];
+  res.json({ ...me, parentSuperAccount: origin ? { ...me.parentSuperAccount, superUserId: origin.id } : null });
 });
 
 router.post("/auth/updatepwd", async (req, res) => {
@@ -193,17 +205,25 @@ router.post("/auth/switch-account", requireClient, async (req, res) => {
   await asSystem(async () => {
     const targetId = intParam(req);
     const me = actor().id;
-    const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
-    // A super account switches to its children; a child switches back to its parent.
-    const [superId, childId] = supervises.length ? [me, targetId] : [targetId, me];
-    const [relation] = await db
-      .select({ id: superAccountRelation.id })
+    const from = await switchedFrom(req.credential!);
+    const relations = await db
+      .select()
       .from(superAccountRelation)
-      .where(and(eq(superAccountRelation.superUserId, superId), eq(superAccountRelation.childUserId, childId)));
-    if (!relation) throw forbidden();
+      .where(
+        or(
+          and(eq(superAccountRelation.superUserId, me), eq(superAccountRelation.childUserId, targetId)),
+          and(eq(superAccountRelation.superUserId, targetId), eq(superAccountRelation.childUserId, me)),
+        ),
+      );
+    if (!relations.length) throw forbidden();
+    // A super account switches to its children; a child switches back to its parent.
+    const down = relations.some((r) => r.superUserId === me);
     const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
     if (!target?.enabled) throw forbidden();
-    await startSession(req, res, target.authUserId);
+    // Whoever holds the child's own sign-in, or an API key, is not the super account's owner.
+    if (!down && (!("sessionId" in req.credential!) || !from || from !== target.authUserId)) throw forbidden();
+    // The first in a chain of switches is the person behind it.
+    await startSession(req, res, target.authUserId, down ? (from ?? actor().user.authUserId ?? undefined) : undefined);
     res.json(ok());
   });
 });

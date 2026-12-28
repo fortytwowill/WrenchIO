@@ -1,4 +1,4 @@
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or } from "drizzle-orm";
 import { trustedSsoProviders } from "../config.ts";
 import { account, apiKey, db, ownUser, session, type Tx, user, verificationToken } from "../db/index.ts";
 
@@ -7,6 +7,9 @@ export interface SignInOwner {
   id: number;
   authUserId: string | null;
 }
+
+/** The sessions a person opened: their own, and those of accounts they switched to. */
+const openedBy = (authUserId: string) => or(eq(session.userId, authUserId), eq(session.switchedFrom, authUserId));
 
 /** True when a provider that owns its addresses signs this account in, which proves the address too. */
 async function providerVouches(authUserId: string, tx: Tx | typeof db): Promise<boolean> {
@@ -65,10 +68,10 @@ export async function claimAccount(authUserId: string, { deleteKeys }: { deleteK
         .set({ ssoProvider: null, ssoProviderId: null })
         .where(and(eq(ownUser.authUserId, authUserId), inArray(ownUser.ssoProvider, unlinked.map((l) => l.provider))));
     }
-    await tx.delete(session).where(eq(session.userId, authUserId));
+    await tx.delete(session).where(openedBy(authUserId));
     if (deleteKeys && !vouched) {
       const owners = tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.authUserId, authUserId));
-      await tx.delete(apiKey).where(inArray(apiKey.userId, owners));
+      await tx.delete(apiKey).where(or(inArray(apiKey.userId, owners), eq(apiKey.switchedFrom, authUserId)));
     }
   });
 }
@@ -108,10 +111,19 @@ export async function createSignIn(tx: Tx, who: { email: string; name: string; p
   return id;
 }
 
+/** The identity that switched to this account from a super account, if this session or key goes back to that. */
+export async function switchedFrom(credential: { sessionId: string } | { apiKeyId: number }): Promise<string | undefined> {
+  const [found] =
+    "sessionId" in credential
+      ? await db.select({ from: session.switchedFrom }).from(session).where(eq(session.id, credential.sessionId))
+      : await db.select({ from: apiKey.switchedFrom }).from(apiKey).where(eq(apiKey.id, credential.apiKeyId));
+  return found?.from ?? undefined;
+}
+
 /** Signs the person out everywhere. */
 export async function endSessions(person: SignInOwner, tx: Tx | typeof db = db): Promise<void> {
   await tx.update(ownUser).set({ sessionInvalidatedAt: new Date() }).where(eq(ownUser.id, person.id));
-  if (person.authUserId) await tx.delete(session).where(eq(session.userId, person.authUserId));
+  if (person.authUserId) await tx.delete(session).where(openedBy(person.authUserId));
 }
 
 /** Stores the hash on the person's credential account and ends their sessions. */
@@ -133,6 +145,8 @@ export async function setPassword(person: SignInOwner, passwordHash: string, tx:
 /** After Better Auth changed a password: ends what it left signed in. */
 export async function invalidateSessions(authUserId: string): Promise<void> {
   await db.update(ownUser).set({ sessionInvalidatedAt: new Date() }).where(eq(ownUser.authUserId, authUserId));
+  // Better Auth ends the person's own sessions itself, but knows nothing of these.
+  await db.delete(session).where(eq(session.switchedFrom, authUserId));
 }
 
 /** Removes identities with their accounts and sessions. */

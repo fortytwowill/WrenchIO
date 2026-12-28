@@ -48,10 +48,10 @@ const clientAddress = (request: Request) => addressKey(request.headers.get("x-fo
 const serverSessions = {
   id: "server-sessions",
   endpoints: {
-    startSession: createAuthEndpoint({ method: "POST", body: z.object({ userId: z.string() }) }, async (ctx) => {
+    startSession: createAuthEndpoint({ method: "POST", body: z.object({ userId: z.string(), switchedFrom: z.string().optional() }) }, async (ctx) => {
       const found = await ctx.context.internalAdapter.findUserById(ctx.body.userId);
       if (!found) throw new APIError("UNAUTHORIZED");
-      const created = await ctx.context.internalAdapter.createSession(found.id);
+      const created = await ctx.context.internalAdapter.createSession(found.id, false, { switchedFrom: ctx.body.switchedFrom });
       await setSessionCookie(ctx, { session: created, user: found });
       return ctx.json({ ok: true });
     }),
@@ -233,6 +233,7 @@ export const auth = betterAuth({
       },
     },
   },
+  session: { additionalFields: { switchedFrom: { type: "string", required: false, input: false, returned: false } } },
   rateLimit: {
     enabled: isProduction,
     storage: "database",
