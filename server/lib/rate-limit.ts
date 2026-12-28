@@ -36,6 +36,8 @@ const LIMITS = {
   /** Invitation mail one company sends (a request names up to 100 people), to one address, and to one address from all companies. */
   invitation: [band(100, HOUR), band(500, 24 * HOUR)],
   invitationRecipient: [band(3, HOUR), band(6, 24 * HOUR)],
+  /** Invitations of one company refused because the address has an account, which tells that it has one. */
+  invitationTaken: [band(20, HOUR), band(50, 24 * HOUR)],
   invitationRecipientTotal: [band(10, HOUR), band(20, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
@@ -112,6 +114,17 @@ export async function tryInvite(companyId: number, emails: string[]): Promise<bo
     return false;
   }
   return true;
+}
+
+/**
+ * Runs a check whose refusal tells the company something about an address, so only that costs it. Taken
+ * before the check: once used up, every address gets the same answer.
+ */
+export async function countRefusals<T>(limit: Limit, key: string, check: () => Promise<T>): Promise<T> {
+  await orTooManyRequests(tryConsume(limit, key));
+  const result = await check();
+  await giveBack(limit, key, 1);
+  return result;
 }
 
 /** Forgets the attempts after a successful sign-in. */
