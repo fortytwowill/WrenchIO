@@ -12,7 +12,7 @@ DECLARE
         -- One move at a time in a company: a second one waits here, then sees the first. The parent of a
         -- child company's record may be in another company. Nothing is below a new row, so it needs no lock.
         IF TG_OP = 'UPDATE' THEN
-        PERFORM pg_advisory_xact_lock(hashtext('asset_parent'), c.company_id::integer)
+        PERFORM pg_advisory_xact_lock(c.company_id::integer, c.company_id::integer)
         FROM (SELECT NEW.company_id
               UNION
               SELECT company_id FROM asset WHERE id = NEW.parent_asset_id
@@ -53,7 +53,7 @@ DECLARE
         -- One move at a time in a company: a second one waits here, then sees the first. The parent of a
         -- child company's record may be in another company. Nothing is below a new row, so it needs no lock.
         IF TG_OP = 'UPDATE' THEN
-        PERFORM pg_advisory_xact_lock(hashtext('location_parent'), c.company_id::integer)
+        PERFORM pg_advisory_xact_lock(c.company_id::integer, c.company_id::integer)
         FROM (SELECT NEW.company_id
               UNION
               SELECT company_id FROM location WHERE id = NEW.parent_location_id

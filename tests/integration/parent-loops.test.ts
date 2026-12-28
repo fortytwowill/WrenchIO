@@ -59,6 +59,33 @@ describe.skipIf(!TEST_DATABASE_URL)("parent loops", () => {
     expect((await second.reply).status).toBe(406);
   });
 
+  test.each(["asset", "location"] as const)("a bulk move and an edit or import of the same %s wait for each other", async (kind) => {
+    const isAsset = kind === "asset";
+    const table = isAsset ? data.asset : data.location;
+    const path = isAsset ? "/assets" : "/locations";
+    const create = (name: string) => make(path, isAsset ? { name } : { name, address: "1 Main St" });
+    const [parent, moved, first, second] = [await create("Parent"), await create("Moved"), await create("First"), await create("Second")];
+    const place = (id: number) => (isAsset ? { parentAssetId: id } : { parentLocationId: id }) as never;
+    const cells = isAsset ? { parentAssetName: "Parent" } : { address: "1 Main St", parentLocationName: "Parent" };
+    const requests = [
+      () => client.patch(`${path}/${first}`, isAsset ? { parentAsset: { id: parent } } : { parentLocation: { id: parent } }),
+      () => client.post(`/import${path}`, [{ id: first, name: "First", address: "1 Main St" }, { id: second, name: "Second", ...cells }]),
+    ];
+    for (const request of requests) {
+      await owner`UPDATE ${owner(kind)} SET ${owner(isAsset ? "parent_asset_id" : "parent_location_id")} = NULL WHERE id IN (${moved}, ${first}, ${second})`;
+      const { reply } = await data.systemDb.transaction(async (tx) => {
+        await tx.update(table).set(place(parent)).where(eq(table.id, moved));
+        let settled = false;
+        const reply = request().finally(() => (settled = true));
+        while (!settled && !(await server.lockWaits()));
+        // The row the request is about to change, or has changed already.
+        await tx.update(table).set({ name: "First" }).where(eq(table.id, first));
+        return { reply };
+      });
+      expect((await reply).status).toBe(200);
+    }
+  });
+
   test("an asset in a stored loop can go down and up again", async () => {
     const [a, b] = await storedLoop();
     for (const status of ["DOWN", "OPERATIONAL"]) {

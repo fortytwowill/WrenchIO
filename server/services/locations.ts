@@ -17,6 +17,7 @@ import {
   vendor,
   type Tx,
 } from "../db/index.ts";
+import { companyLock } from "./hierarchy.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields, byIds, fileMini, fileThumbnail, locationMini, type LocationRow, userMinis, vendorMini, customerMini } from "../lib/dto.ts";
@@ -215,6 +216,7 @@ export async function patchLocation(id: number, input: Partial<LocationInput>) {
   await checkRefs(input, before);
   const usersBefore = await locationUserIds(id);
   const row = await db.transaction(async (tx) => {
+    await companyLock(tx, before.companyId);
     const [updated] = await tx
       .update(location)
       .set({ ...columns(input), ...updatedByActor() })

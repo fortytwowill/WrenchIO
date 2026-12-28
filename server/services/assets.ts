@@ -18,6 +18,7 @@ import {
   vendor,
   type Tx,
 } from "../db/index.ts";
+import { companyLock } from "./hierarchy.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { type AssetRow } from "../lib/dto.ts";
@@ -250,6 +251,7 @@ export async function patchAsset(id: number, input: Partial<AssetInput>) {
 
   const effects: AfterCommit[] = [];
   const row = await db.transaction(async (tx) => {
+    await companyLock(tx, before.companyId);
     if (status) await changeStatusIn(tx, id, status, effects);
     const [updated] = await tx
       .update(asset)
