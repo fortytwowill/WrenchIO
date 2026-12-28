@@ -4,6 +4,7 @@
  */
 import { inArray } from "drizzle-orm";
 import { createTransport } from "nodemailer";
+import addressparser from "nodemailer/lib/addressparser";
 import type { Locale } from "../i18n/locales.ts";
 import { config } from "../config.ts";
 import { ownUser } from "../db/index.ts";
@@ -28,6 +29,9 @@ const transport = config.SMTP_URL
   ? createTransport({ url: config.SMTP_URL, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 })
   : null;
 
+/** The addresses in what someone typed as one, such as a customer's "a@example.com; b@example.com". */
+const addressesIn = (typed: string): string[] => addressparser(typed, { flatten: true }).flatMap(({ address }) => (address ? [address] : []));
+
 async function byLanguage(to: string[], fallback: Locale): Promise<Map<Locale, string[]>> {
   const users = await recipients(inArray(ownUser.email, to));
   const known = new Map(users.map((u) => [u.email, u.language == null ? fallback : localeOfLanguage(u.language)]));
@@ -46,7 +50,7 @@ export async function sendMail(mail: Mail): Promise<void> {
   if (!transport) return void console.log(`[mail] ${mail.template} to ${mail.to.length} recipient(s) (SMTP_URL not set)`);
   try {
     const attachments = mail.attachments?.map((a) => ({ ...a, content: Buffer.from(a.content) }));
-    for (const [locale, recipients] of await byLanguage(mail.to, mail.locale)) {
+    for (const [locale, recipients] of await byLanguage([...new Set(mail.to.flatMap(addressesIn))], mail.locale)) {
       const subject = t(locale, mail.subjectKey, { brand: BRAND, ...mail.params });
       const html = renderMail(mail.template, locale, mail.params, config.APP_URL);
       // One message each, so recipients do not see one another's addresses.
