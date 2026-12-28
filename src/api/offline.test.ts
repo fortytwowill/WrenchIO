@@ -40,6 +40,15 @@ describe("unsent changes after a lost session", () => {
     expect(keptCount()).toBe(0);
   });
 
+  it("two tabs that hold the same queue keep it once", () => {
+    queueOffline();
+    keepUnsent(7);
+    keepUnsent(7);
+    queryClient.clear();
+    onlineManager.setOnline(true);
+    expect(keptCount()).toBe(2);
+  });
+
   it("another user never sends them", () => {
     expireSeven();
     resendKept(8);
