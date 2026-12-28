@@ -1,7 +1,13 @@
 import type { NextFunction, Request, Response } from "express";
 import { forbidden } from "./errors.ts";
 
-const normalise = (origin: string): string => origin.trim().replace(/\/+$/, "");
+/** Cuts from the end: a pattern like /\/+$/ starts over at each slash of a long run of them. */
+function normalise(origin: string): string {
+  const value = origin.trim();
+  let end = value.length;
+  while (value[end - 1] === "/") end--;
+  return value.slice(0, end);
+}
 
 /**
  * Refuses writes that another site's page sends with the visitor's cookie: CORS only decides who may read
