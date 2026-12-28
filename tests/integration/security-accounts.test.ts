@@ -300,6 +300,31 @@ describe.skipIf(!TEST_DATABASE_URL)("accounts, invitations and mail links", () =
     });
   });
 
+  describe("the company owner", () => {
+    it("cannot be disabled, deleted or given another role by another administrator", async () => {
+      const other = await joined("ADMIN", mail("rival"));
+      const technician = await roleIdOf(admin, "TECHNICIAN");
+      for (const [path, body] of [
+        [`/users/${adminId}/disable`],
+        [`/users/soft-delete/${adminId}`],
+        [`/users/${adminId}/role?role=${technician}`],
+        [`/users/${adminId}`, { role: ref(technician) }],
+      ] as const) {
+        expect((await other.client.patch(path, body)).status, path).toBe(406);
+      }
+      expect((await admin.get<any>("/auth/me")).body).toMatchObject({ id: adminId, enabled: true, role: { code: "ADMIN" } });
+      // Everything else about them stays editable, and other administrators are not protected.
+      expect((await other.client.patch(`/users/${adminId}`, { jobTitle: "Owner" })).status).toBe(200);
+      expect((await admin.patch(`/users/${other.id}/disable`)).status).toBe(200);
+    });
+
+    it("may still leave", async () => {
+      const owner = await openSignUp("leaver");
+      expect((await owner.client.patch(`/users/soft-delete/${owner.user.id}`)).status).toBe(200);
+      expect((await owner.client.get("/auth/me")).status).toBe(401);
+    });
+  });
+
   describe("account mail links", () => {
     it("an activation link does not delete the account, and a deletion link does not activate it", async () => {
       const member = await joined("TECHNICIAN", mail("link-cross"));

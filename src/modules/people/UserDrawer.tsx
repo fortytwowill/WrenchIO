@@ -21,6 +21,7 @@ type Details = {
   jobTitle?: string | null;
   rate: number;
   enabled: boolean;
+  ownsCompany: boolean;
   lastLogin?: string | null;
   createdAt?: string | null;
   createdBy?: number | null;
@@ -59,6 +60,8 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
   const canManage = auth.canEdit(PermissionEntity.PEOPLE_AND_TEAMS, user);
   const canSetRate = auth.canEditOther(PermissionEntity.PEOPLE_AND_TEAMS);
   const locked = isSelf || !canManage;
+  // Only the owner can give up their own access.
+  const mayRemove = !isSelf && !user.ownsCompany;
   const [shift, setShift] = useState(false);
   const save = useWrite(async (body: Record<string, unknown>) => api.patch(`users/${user.id}`, body), "users");
   const setEnabled = useWrite((enable: boolean) => api.patch(`users/${user.id}/${enable ? "enable" : "disable"}`), "users");
@@ -118,6 +121,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
             label={t("role")}
             required
             allowDeselect={false}
+            disabled={user.ownsCompany}
             data={roles.map((r) => ({ value: String(r.id), label: r.name }))}
             value={roleId}
             onChange={setRoleId}
@@ -131,9 +135,11 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
           </Button>
           {!isSelf &&
             (user.enabled ? (
-              <ConfirmButton color="orange" message={t("disableConfirm")} onConfirm={() => setEnabled.mutateAsync(false)}>
-                {t("disable")}
-              </ConfirmButton>
+              mayRemove && (
+                <ConfirmButton color="orange" message={t("disableConfirm")} onConfirm={() => setEnabled.mutateAsync(false)}>
+                  {t("disable")}
+                </ConfirmButton>
+              )
             ) : (
               <Button
                 variant="light"
@@ -145,7 +151,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
                 {t("enable")}
               </Button>
             ))}
-          {!isSelf && (
+          {mayRemove && (
             <ConfirmButton message={t("deleteUserConfirm")} onConfirm={() => remove.mutateAsync(undefined).then(onClose)} />
           )}
         </Group>
