@@ -263,6 +263,19 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("meter readings", () => {
+    it("sent at once are taken only as often as the meter allows, and set off its triggers once", async () => {
+      const asset = (await made(admin, "POST", "/assets", { name: "read" })).id;
+      const meter = (await made(admin, "POST", "/meters", { name: "read", updateFrequency: 1, asset: ref(asset) })).id;
+      await made(admin, "POST", "/work-order-meter-triggers", { name: "t", title: `raised ${meter}`, triggerCondition: "MORE_THAN", value: 1, meter: ref(meter) });
+      const sent = await Promise.all(Array.from({ length: 6 }, () => status(admin, "POST", "/readings", { meter: ref(meter), value: 5 })));
+      expect(sent.sort()).toEqual([200, 406, 406, 406, 406, 406]);
+      expect(await made(admin, "GET", `/readings/meter/${meter}`)).toHaveLength(1);
+      const { content } = await made(admin, "POST", "/work-orders/search", { pageSize: 100, filterFields: [{ field: "title", operation: "eq", value: `raised ${meter}` }] });
+      expect(content).toHaveLength(1);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
