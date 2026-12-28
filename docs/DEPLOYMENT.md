@@ -56,7 +56,8 @@ BACKUP_PASSPHRASE_FILE=/root/wrenchio-backup.key scripts/restore.sh backups/<tim
 
 The files are `database.dump.enc` and `files.tar.enc` (AES-256, `openssl enc`). **A lost passphrase loses
 the backup**, so do not keep its only copy on the machine being backed up. Encryption hides the contents;
-it does not show whether someone changed them, so keep write access to backups restricted.
+it does not show whether someone changed them, so keep write access to backups restricted. With
+`BACKUP_PASSPHRASE_FILE` set, `scripts/restore.sh` refuses a backup that is not encrypted.
 
 ## Restore
 
