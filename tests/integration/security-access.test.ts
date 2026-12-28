@@ -421,6 +421,16 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("downtime", () => {
+    it("does not tell when an asset the person may not see went into service", async () => {
+      const id = (await made(admin, "POST", "/assets", { name: "hidden", inServiceDate: "2020-05-01T00:00:00.000Z" })).id;
+      const report = (client: Client, startsOn: string) => status(client, "POST", "/asset-downtimes", { asset: ref(id), startsOn, duration: 60 });
+      for (const day of ["2019-01-01T00:00:00.000Z", "2021-01-01T00:00:00.000Z"]) expect(await report(requester.client, day), day).toBe(403);
+      expect(await report(admin, "2019-01-01T00:00:00.000Z")).toBe(406);
+      expect(await report(admin, "2021-01-01T00:00:00.000Z")).toBe(200);
+    });
+  });
+
   describe("purchase orders", () => {
     let buyer: { client: Client; id: number };
     let part: number;
