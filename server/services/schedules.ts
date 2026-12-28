@@ -29,7 +29,7 @@ import { RecurrenceBasedOn, RecurrenceType } from "../lib/enums.ts";
 import { logFailure } from "../lib/sentry.ts";
 import { baseLinks, workOrderFrom } from "./planning-base.ts";
 import { completionDue, inZone, pmWorkers, type LatestWorkOrder, latestWorkOrders, type PmRow, ruleOf, type ScheduleWithDays, withDays } from "./preventive-maintenances.ts";
-import { addDays, latestOccurrence } from "./recurrence.ts";
+import { addDays, latestOccurrence, MAX_REMINDER_DAYS } from "./recurrence.ts";
 import { createWorkOrder } from "./work-orders.ts";
 import { zDate } from "../lib/inputs.ts";
 import { HttpError, notFound, badRequest } from "../lib/errors.ts";
@@ -269,7 +269,7 @@ export async function runSchedules(only?: number[], now = new Date()): Promise<v
   for (const [i, row] of rows.entries()) {
     const timeZone = row.timeZone ?? "UTC";
     const plan = inZone(plans[i]!, timeZone);
-    const item: Due = { ...row, plan, shift: plan.startsOn.getTime() - row.plan.startsOn.getTime(), timeZone, daysBefore: row.daysBefore ?? 0 };
+    const item: Due = { ...row, plan, shift: plan.startsOn.getTime() - row.plan.startsOn.getTime(), timeZone, daysBefore: Math.min(row.daysBefore ?? 0, MAX_REMINDER_DAYS) };
     try {
       const run = dueRun(item, latest.get(item.pm.id), now);
       if (run && !handled(item, item.firedUpTo, run)) await createRun(item, run);

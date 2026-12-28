@@ -232,6 +232,22 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     clean();
   });
 
+  test("takes at most a year's notice, and reads a longer one stored before as a year", async () => {
+    const { boss, preferences } = await team("EN");
+    const id = await preferences();
+    const set = async (days: number) => (await boss.client.patch(`/general-preferences/${id}`, { daysBeforePrevMaintNotification: days })).status;
+    expect(await set(365)).toBe(200);
+    expect(await set(366)).toBe(400);
+    expect(await set(-1)).toBe(400);
+    // So far ahead that no date holds it.
+    await data.systemDb.update(data.generalPreferences).set({ daysBeforePrevMaintNotification: 2_000_000_000 }).where(eq(data.generalPreferences.id, id));
+    box.clear();
+    // Saving a schedule sends what is due at once.
+    await ok(boss.client.post("/preventive-maintenances", { title: "Pump", name: "Pump", frequency: 1, recurrenceType: "MONTHLY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + 40 * DAY) }));
+    expect(box.to(boss.email)).toHaveLength(1);
+    clean();
+  });
+
   test("queues signed webhooks for the subscribed events, delivers them and retries failures", async () => {
     const { boss } = await team("EN");
     expect((await boss.client.post("/webhook-endpoints", { url: "http://127.0.0.1:9/x", event: "NEW_WORK_ORDER" })).status).toBe(400);

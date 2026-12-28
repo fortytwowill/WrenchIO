@@ -21,6 +21,7 @@ import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { assertRefs } from "../lib/tenant.ts";
 import { fieldShow, preferencesShow, uiShow } from "../services/company.ts";
+import { MAX_REMINDER_DAYS } from "../services/recurrence.ts";
 
 export const router = Router();
 
@@ -57,6 +58,8 @@ const preferencesBody = z.object({
   daysBeforePrevMaintNotification: z
     .number()
     .int()
+    .min(0)
+    .max(MAX_REMINDER_DAYS)
     .nullish()
     .transform((v) => v ?? undefined),
   csvSeparator: zShort,
