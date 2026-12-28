@@ -140,6 +140,44 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(box.to(email)).toHaveLength(before + 1);
   });
 
+  it("gives an account the directory or provider manages no password of its own", async () => {
+    const { email } = await activated("managed");
+    const { db, ownUser, user, eq, sql } = await database();
+    const { config } = await import("../../server/config.ts");
+    const manage = (ssoProvider: string | null, createdViaSso = true) =>
+      db.update(ownUser).set({ createdViaSso, ssoProvider }).where(eq(ownUser.email, email));
+    const verified = (emailVerified: boolean) => db.update(user).set({ emailVerified }).where(eq(user.email, email));
+    /** Whether a reset is mailed, and what password sign-in answers. */
+    const ways = async () => {
+      await db.execute(sql`DELETE FROM rate_limit_bucket`);
+      const before = box.to(email).length;
+      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      return [box.to(email).length - before, (await signIn(email)).reply.status];
+    };
+    const { LDAP_URL, OAUTH2_PROVIDER, OAUTH2_CLIENT_ID, OAUTH2_CLIENT_SECRET } = config;
+    try {
+      await manage("LDAP");
+      // With the directory switched off, a password is the only way in.
+      expect(await ways()).toEqual([1, 200]);
+      config.LDAP_URL = "ldap://directory.invalid";
+      expect(await ways()).toEqual([0, 401]);
+      expect((await server.client().post("/auth/signin-ldap", { username: email, password: PASSWORD })).status).not.toBe(200);
+
+      Object.assign(config, { OAUTH2_PROVIDER: "acme", OAUTH2_CLIENT_ID: "id", OAUTH2_CLIENT_SECRET: "secret" });
+      await manage("acme");
+      // A reset is how the owner of an unproven address removes a stranger's provider link.
+      expect(await ways()).toEqual([1, 200]);
+      await verified(true);
+      expect(await ways()).toEqual([0, 401]);
+      expect((await server.client().post("/auth/signin-ldap", { username: email, password: PASSWORD })).status).toBe(403);
+      // Joined to the provider later: it keeps the password it had.
+      await manage("acme", false);
+      expect(await ways()).toEqual([1, 200]);
+    } finally {
+      Object.assign(config, { LDAP_URL, OAUTH2_PROVIDER, OAUTH2_CLIENT_ID, OAUTH2_CLIENT_SECRET });
+    }
+  });
+
   it("switches to a linked account on a write only", async () => {
     const parent = await activated("parent");
     const child = await activated("child");

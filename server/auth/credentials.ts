@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { addressProvingProviders } from "../config.ts";
+import { addressProvingProviders, config, ssoProviderId, trustedSsoProviders } from "../config.ts";
 import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verificationToken } from "../db/index.ts";
 
 /** The `account` row that keeps the id of a person's directory entry. Nobody signs in through it. */
@@ -22,6 +22,23 @@ async function providerVouches(authUserId: string, tx: Tx | typeof db): Promise<
     .where(and(eq(account.userId, authUserId), inArray(account.providerId, addressProvingProviders())))
     .limit(1);
   return !!link;
+}
+
+/**
+ * Whether the directory or provider that created this account decides if its person may sign in, so a
+ * password of its own would outlast being locked out there. Not once that way in is switched off, nor
+ * while a provider that owns no addresses is all that vouches for an unproven one: a reset undoes that link.
+ */
+export async function managedElsewhere(authUserId: string): Promise<boolean> {
+  const [person] = await db
+    .select({ provider: ownUser.ssoProvider, verified: user.emailVerified })
+    .from(ownUser)
+    .innerJoin(user, eq(user.id, ownUser.authUserId))
+    .where(and(eq(ownUser.authUserId, authUserId), eq(ownUser.createdViaSso, true)));
+  if (!person?.provider) return false;
+  if (person.provider === "LDAP") return !!config.LDAP_URL;
+  const provider = person.provider.toLowerCase();
+  return provider === ssoProviderId() && (person.verified || trustedSsoProviders().includes(provider));
 }
 
 /** Whether a disabled account is one whose sign-up was never confirmed, rather than one someone disabled. */

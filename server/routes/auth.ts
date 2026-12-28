@@ -7,7 +7,7 @@ import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
-import { credentialHash, deleteSignIns, endSessions, revokeKeys, setPassword, switchedFrom } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endSessions, managedElsewhere, revokeKeys, setPassword, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSession, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -86,7 +86,7 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res
   if (local && local.ssoProvider !== "LDAP") {
     // A local account typed into the LDAP form signs in with its own password.
     const held = local.authUserId ? await credentialHash(local.authUserId) : undefined;
-    if (!held || !(await verifyPassword(input.password, held))) throw new HttpError(403, "accounts.invalidCredentials");
+    if (!held || !(await verifyPassword(input.password, held)) || (await managedElsewhere(local.authUserId!))) throw new HttpError(403, "accounts.invalidCredentials");
     await startSession(req, res, local.authUserId);
     // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
     if (held !== (await credentialHash(local.authUserId!))) {
