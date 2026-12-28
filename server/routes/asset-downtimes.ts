@@ -41,10 +41,11 @@ router.post("/asset-downtimes", requireClient, async (req, res) => {
   if (input.asset == null) throw badRequest("errors.invalidReference", { field: "asset" });
   if (!input.startsOn) throw badRequest("errors.invalidField", { field: "startsOn" });
   const owner = await findOwned(asset, input.asset);
+  // First: the date check below would tell when an asset one may not see went into service.
+  if (!(await canEditAsset(owner))) throw forbidden();
   if ((owner.inServiceDate ?? owner.createdAt) > input.startsOn) {
     throw new HttpError(406, "assets.downtimeBeforeService");
   }
-  if (!(await canEditAsset(owner))) throw forbidden();
   await assertNoOverlap(db, owner.id, input.startsOn, input.duration);
   const [row] = await db
     .insert(assetDowntime)
