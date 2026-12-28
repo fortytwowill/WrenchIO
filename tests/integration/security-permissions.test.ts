@@ -74,14 +74,16 @@ describeIfDb("permissions the role matrix does not cover", () => {
   });
 
   describe("floor plans", () => {
-    it("refuses creation to roles without create on locations, and allows a technician", async () => {
+    it("are added by roles with create on locations, to locations they may edit", async () => {
       const body = { name: "plan", location: ref(o.location), image: ref(o.file) };
       for (const who of [o.viewOnly, o.requester, o.limited]) {
         expect((await send(who.client, "POST", "/floor-plans", body)).status).toBe(403);
       }
       // A file one cannot see is refused as an attachment, so the technician uploads its own image.
-      const own = await upload(o.tech.client);
-      expect((await send(o.tech.client, "POST", "/floor-plans", { ...body, image: ref(own) })).status).toBe(200);
+      const image = ref(await upload(o.tech.client));
+      expect((await send(o.tech.client, "POST", "/floor-plans", { ...body, image })).status).toBe(403);
+      const own = (await made(o.tech.client, "POST", "/locations", { name: "tech location" })).id;
+      expect((await send(o.tech.client, "POST", "/floor-plans", { ...body, image, location: ref(own) })).status).toBe(200);
     });
   });
 
