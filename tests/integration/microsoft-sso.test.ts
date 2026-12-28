@@ -106,6 +106,31 @@ describe.skipIf(!TEST_DATABASE_URL)("Microsoft single sign-on", () => {
     expect(await signIn({ sub: "owner", email })).toBe(id);
   });
 
+  it("leaves the stranger no key that was being made in a linked account at that moment", async () => {
+    const email = `owner@ms-race-${run}.test`;
+    const id = (await signIn({ sub: "race-squatter", email }))!;
+    const linked = await passwordAccount(`linked@ms-race-${run}.test`);
+    const { systemDb, apiKey, ownUser, superAccountRelation } = await import("../../server/db/index.ts");
+    const { eq } = await import("drizzle-orm");
+    const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+    const [top] = await systemDb.select().from(ownUser).where(eq(ownUser.authUserId, id));
+    const [child] = await systemDb.select().from(ownUser).where(eq(ownUser.authUserId, linked));
+    await systemDb.insert(superAccountRelation).values({ superUserId: top!.id, childUserId: child!.id });
+
+    // Makes a key as the server does, but holds the commit until the owner's sign-in waits for it or is done.
+    const code = randomUUID();
+    let owner: Promise<string | undefined> | undefined;
+    await systemDb.transaction(async (tx) => {
+      await tx.select().from(ownUser).where(eq(ownUser.id, child!.id)).for("update");
+      await tx.insert(apiKey).values({ label: "planted", code: hashApiKey(code), userId: child!.id, companyId: child!.companyId!, switchedFrom: id });
+      let done = false;
+      owner = signIn({ sub: "race-owner", email, xms_edov: true }).finally(() => (done = true));
+      while (!done && !(await server.lockWaits())) continue;
+    });
+    expect(await owner).toBe(id);
+    expect((await server.client({ "x-api-key": code }).get("/auth/me")).status).toBe(401);
+  });
+
   it("keeps the account and its keys when the same person's address becomes verified", async () => {
     const email = `same@ms-same-${run}.test`;
     const client = server.client();
