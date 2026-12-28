@@ -65,10 +65,10 @@ const commaList = (text: string) => text.split(",").map((part) => part.trim()).j
  * the record go first, then the oldest.
  */
 async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName: PgColumn, names: string[], link: Link, ownerId: number): Promise<number[]> {
-  let rest = `,${commaList(names.join(","))},`;
+  const text = commaList(names.join(","));
   const held = new Set((await linked(link, [ownerId], tx)).get(ownerId));
   const mine = pickScope(table.createdBy);
-  const mentioned = [table.name, otherName].map((c) => sql`strpos(${rest}, ',' || regexp_replace(lower(trim(${c})), '\\s*,\\s*', ',', 'g') || ',') > 0`);
+  const mentioned = [table.name, otherName].map((c) => sql`strpos(${`,${text},`}, ',' || regexp_replace(lower(trim(${c})), '\\s*,\\s*', ',', 'g') || ',') > 0`);
   const rows = await tx
     .select({ id: table.id, name: table.name, other: sql<string>`${otherName}` })
     .from(table)
@@ -79,16 +79,30 @@ async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName
   const known = new Map<string, number[]>();
   for (const row of rows) {
     for (const name of new Set([commaList(row.name), commaList(row.other)])) {
-      if (name) known.set(name, [...(known.get(name) ?? []), row.id]);
+      if (!name) continue;
+      const same = known.get(name);
+      if (same) same.push(row.id);
+      else known.set(name, [row.id]);
     }
+  }
+  // The text cut at its commas; a piece is blanked once a name has used it. Looking a name up by its first
+  // piece keeps this one pass over the text, however often a name is repeated.
+  const pieces: (string | null)[] = text.split(",");
+  const places = new Map<string, number[]>();
+  for (const [at, piece] of text.split(",").entries()) {
+    const same = places.get(piece);
+    if (same) same.push(at);
+    else places.set(piece, [at]);
   }
   const ids = new Set<number>();
   for (const [name, matches] of [...known].sort(([a], [b]) => b.length - a.length)) {
-    const mention = `,${name},`;
-    while (rest.includes(mention)) {
-      rest = rest.replace(mention, ",");
-      const id = matches.find((match) => !ids.has(match));
-      if (id !== undefined) ids.add(id);
+    const parts = name.split(",");
+    let next = 0;
+    for (const at of places.get(parts[0]!) ?? []) {
+      if (!parts.every((part, i) => pieces[at + i] === part)) continue;
+      pieces.fill(null, at, at + parts.length);
+      while (next < matches.length && ids.has(matches[next]!)) next++;
+      if (next < matches.length) ids.add(matches[next]!);
     }
   }
   return [...ids];
