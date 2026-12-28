@@ -105,6 +105,14 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     box.clear();
     for (let i = 0; i < 12; i++) await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: i % 2 ? "ON_HOLD" : "IN_PROGRESS" }));
     expect(box.to(contact)).toHaveLength(10);
+
+    // Written another way it is still that address.
+    const other = `${contact},again`;
+    await ok(server.client().post(`/requests/portal/${portal.uuid}`, { title: "Door", contact: other }));
+    const [again] = await data.systemDb.select().from(data.request).where(eq(data.request.contact, other));
+    const next = await ok(boss.client.patch(`/requests/${again!.id}/approve`, {}));
+    await ok(boss.client.patch(`/work-orders/${next.id}/change-status`, { status: "IN_PROGRESS" }));
+    expect(box.to(contact)).toHaveLength(10);
   }, 60_000);
 
   for (const spec of LANGUAGES) {
