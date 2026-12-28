@@ -15,14 +15,16 @@ import {
   workOrderAud,
   workOrderCategory,
   type Tx,
+  workOrder,
 } from "../db/index.ts";
 import { actorOrNull } from "../lib/context.ts";
-import { byIds, type UserMini } from "../lib/dto.ts";
-import { enumName, Language, Priority, StatusStatus } from "../lib/enums.ts";
+import { byIds, type UserMini, userMinis } from "../lib/dto.ts";
+import { enumName, Priority, StatusStatus } from "../lib/enums.ts";
 import { t } from "../i18n/index.ts";
-import { localeFromTag, type Locale } from "../../src/i18n/locales.ts";
+import type { Locale } from "../i18n/locales.ts";
+import { localeOfLanguage } from "../lib/recipients.ts";
 import type { WorkOrderRow } from "./work-order-access.ts";
-import { userMinisById } from "./work-order-dto.ts";
+import { updatedByActor } from "../lib/audit.ts";
 
 /** Audited column → its "modified" flag column. */
 const AUDITED = {
@@ -85,8 +87,25 @@ export async function recordWorkOrderRevision(
   } as typeof workOrderAud.$inferInsert);
 }
 
+/** Changes a work order and records the revision its history is read from. The caller holds the row lock. */
+export async function updateWorkOrder(tx: Tx, before: WorkOrderRow, patch: Partial<typeof workOrder.$inferInsert>): Promise<WorkOrderRow> {
+  const [after] = await tx
+    .update(workOrder)
+    .set({ ...updatedByActor(), ...patch })
+    .where(eq(workOrder.id, before.id))
+    .returning();
+  await recordWorkOrderRevision(before, after!, tx);
+  return after!;
+}
+
+/** Stamps the first time someone worked on a work order. */
+export async function markReacted(tx: Tx, row: WorkOrderRow): Promise<void> {
+  if (!row.firstTimeToReact) await tx.update(workOrder).set({ firstTimeToReact: new Date() }).where(eq(workOrder.id, row.id));
+}
+
 export interface HistoryEntry {
   id: null;
+  revision: number;
   createdBy: null;
   updatedBy: null;
   createdAt: Date;
@@ -106,7 +125,7 @@ export async function workOrderHistoryEntries(workOrderId: number, companyLocale
   if (!rows.length) return [];
   const audits = rows.map((r) => r.aud);
   const timeZone = actorOrNull()?.preferences.timeZone || "UTC";
-  const minis = await userMinisById(rows.map((r) => r.userId));
+  const minis = await userMinis(rows.map((r) => r.userId));
   const [users, categories, locations, teams, assets, requests, maintenances] = await Promise.all([
     byIds(ownUser, [...rows.map((r) => r.userId), ...audits.flatMap((a) => [a.primaryUserId, a.completedById])]),
     byIds(workOrderCategory, audits.map((a) => a.categoryId)),
@@ -122,8 +141,7 @@ export async function workOrderHistoryEntries(workOrderId: number, companyLocale
   };
   return rows.map(({ aud, at, userId }) => {
     const author = userId ? users.get(userId) : undefined;
-    const language = author ? enumName(Language, author.language) : null;
-    const locale = language ? localeFromTag(language) : companyLocale;
+    const locale = author?.language == null ? companyLocale : localeOfLanguage(author.language);
     const label = (key: string) => t(locale, `workOrders.${key}`);
     const when = (date: Date) =>
       new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone }).format(date);
@@ -166,6 +184,7 @@ export async function workOrderHistoryEntries(workOrderId: number, companyLocale
     add(aud.assetMod, "history_asset", (aud.assetId && assets.get(aud.assetId)?.name) || label("value_none"));
     return {
       id: null,
+      revision: aud.rev,
       createdBy: null,
       updatedBy: null,
       createdAt: new Date(at),

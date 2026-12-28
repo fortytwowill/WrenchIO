@@ -1,12 +1,11 @@
 /** In-app notifications, written in each recipient's language. */
 import { inArray } from "drizzle-orm";
-import { localeFromTag } from "../../src/i18n/locales.ts";
-import { companySettings, company, db, generalPreferences, notification, ownUser } from "../db/index.ts";
-import { eq } from "drizzle-orm";
+import { db, notification, ownUser } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actorOrNull } from "./context.ts";
-import { Language, NotificationType } from "./enums.ts";
-import { reportError, withoutQueryValues } from "./sentry.ts";
+import { NotificationType } from "./enums.ts";
+import { localeOfLanguage, recipients, statusLabel } from "./recipients.ts";
+import { logFailure } from "./sentry.ts";
 
 export interface Notice {
   userIds: number[];
@@ -27,23 +26,13 @@ export async function notify(notice: Notice): Promise<void> {
   if (!ids.length) return;
   const key = `notifications.${notice.messageKey.replace(/^notifications\./, "")}`;
   try {
-    const users = await db
-      .select({ id: ownUser.id, language: ownUser.language, companyLanguage: generalPreferences.language })
-      .from(ownUser)
-      .leftJoin(company, eq(company.id, ownUser.companyId))
-      .leftJoin(companySettings, eq(companySettings.id, company.companySettingsId))
-      .leftJoin(generalPreferences, eq(generalPreferences.id, companySettings.generalPreferencesId))
-      .where(inArray(ownUser.id, ids));
+    const users = await recipients(inArray(ownUser.id, ids));
     if (!users.length) return;
     await db.insert(notification).values(
       users.map((user) => {
-        const language = user.language ?? user.companyLanguage;
-        const locale = localeFromTag(language == null ? null : Language[language]);
+        const locale = localeOfLanguage(user.language);
         const params = { ...notice.params };
-        if (typeof params.status === "string") {
-          const status = t(locale, `notifications.status_${params.status}`);
-          if (!status.startsWith("notifications.")) params.status = status;
-        }
+        if (typeof params.status === "string") params.status = statusLabel(locale, params.status);
         return {
           userId: user.id,
           message: t(locale, key, params).slice(0, 255),
@@ -56,7 +45,6 @@ export async function notify(notice: Notice): Promise<void> {
       }),
     );
   } catch (error) {
-    console.error(`[notify] ${key} failed`, withoutQueryValues(error));
-    reportError(error);
+    logFailure(error, `[notify] ${key} failed`);
   }
 }

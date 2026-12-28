@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { currency, db, ownUser } from "../db/index.ts";
+import { db, ownUser } from "../db/index.ts";
 import { createCompany } from "./company.ts";
 import { defaultRole } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
@@ -21,11 +21,9 @@ export async function provisionSsoPerson(identity: { id: string; email: string; 
   const email = identity.email.toLowerCase();
   const [first = "", ...rest] = identity.name.trim().split(/\s+/);
   await db.transaction(async (tx) => {
-    const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
     const { companyId } = await createCompany(tx, {
       name: cleanText(`Organization ${email.slice(email.lastIndexOf("@") + 1)}`),
       employeesCount: 10,
-      currencyId: dollar?.id,
     });
     const role = await defaultRole("ADMIN", tx);
     await insertPerson(tx, {

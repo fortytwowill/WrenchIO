@@ -23,7 +23,6 @@ import {
   averageAge,
   buckets,
   COMPLETE,
-  groupBy,
   inRange,
   javaDate,
   rangeAndCompany,
@@ -32,6 +31,7 @@ import {
   workOrders,
   type Range,
 } from "../../services/analytics.ts";
+import { groupBy } from "../../lib/dto.ts";
 
 export const router = Router();
 

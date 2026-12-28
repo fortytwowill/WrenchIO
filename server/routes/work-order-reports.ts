@@ -1,8 +1,8 @@
+import { zRequiredRef } from "../lib/inputs.ts";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { requireClient } from "../auth/require-actor.ts";
 import { body, intParam, ok } from "../lib/http.ts";
-import { idRef } from "../services/work-order-input.ts";
 import { sendReport, storedReport, workOrderPdf, type ReportConfig } from "../services/work-order-report.ts";
 
 export const router = Router();
@@ -41,11 +41,11 @@ router.post("/work-orders/report/:id/stream", requireClient, async (req, res) =>
 router.post("/work-orders/:id/report/send", requireClient, async (req, res) => {
   const input = body(
     req,
-    z.object({ customers: z.array(idRef), config: reportConfig.nullish(), message: z.string().nullish() }),
+    z.object({ customers: z.array(zRequiredRef), config: reportConfig.nullish(), message: z.string().nullish() }),
   );
   await sendReport(
     intParam(req),
-    input.customers.map((c) => c.id),
+    input.customers,
     input.config ?? reportConfig.parse({}),
     input.message ?? null,
   );

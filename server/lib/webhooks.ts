@@ -16,7 +16,7 @@ import {
 import { enqueue } from "../jobs/queue.ts";
 import type { WebhookEvent } from "./enums.ts";
 import { badRequest } from "./errors.ts";
-import { reportError, withoutQueryValues } from "./sentry.ts";
+import { logFailure } from "./sentry.ts";
 
 const blocked = new BlockList();
 for (const [address, prefix] of [
@@ -156,6 +156,9 @@ const SERIALIZED_FIELD: Partial<Record<WebhookEvent, string>> = {
   WORK_REQUEST_STATUS_CHANGE: "changedRequest",
 };
 
+/** Events an endpoint may take only when something was approved, or only when it was not. */
+const DECISIONS: WebhookEvent[] = ["WORK_REQUEST_STATUS_CHANGE", "PURCHASE_ORDER_STATUS_CHANGE"];
+
 /** An endpoint without a filter takes everything; an event without a value passes every filter. */
 const passes = (allowed: unknown[], values: unknown[]) =>
   !allowed.length || !values.length || values.some((v) => allowed.includes(v));
@@ -174,7 +177,7 @@ export async function emitWebhook(
 ): Promise<boolean> {
   try {
     const endpoints = await db
-      .select({ id: webhookEndpoint.id, serialize: webhookEndpoint.serialize })
+      .select({ id: webhookEndpoint.id, serialize: webhookEndpoint.serialize, approved: webhookEndpoint.approved })
       .from(webhookEndpoint)
       .where(and(eq(webhookEndpoint.companyId, companyId), eq(webhookEndpoint.enabled, true), eq(webhookEndpoint.event, event)));
     if (!endpoints.length) return true;
@@ -190,6 +193,7 @@ export async function emitWebhook(
         passes(event.startsWith("PART_") ? f.partFields : f.woFields, changed) &&
         (event !== "ASSET_STATUS_CHANGE" || passes(f.assetStatuses, status)) &&
         (event !== "WORK_ORDER_STATUS_CHANGE" || passes(f.workOrderStatuses, status)) &&
+        (!DECISIONS.includes(event) || endpoint.approved === null || endpoint.approved === (payload.newStatus === "APPROVED")) &&
         (event !== "NEW_CATEGORY_ON_WORK_ORDER" || passes(f.categoryIds, category));
       if (!wanted) continue;
       const body = JSON.stringify({
@@ -203,8 +207,7 @@ export async function emitWebhook(
     }
     return true;
   } catch (error) {
-    console.error(`[webhook] ${event} for company ${companyId} was not queued`, withoutQueryValues(error));
-    reportError(error);
+    logFailure(error, `[webhook] ${event} for company ${companyId} was not queued`);
     return false;
   }
 }
