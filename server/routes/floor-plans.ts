@@ -6,21 +6,21 @@ import { db, file, floorPlan, location } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { byIds, fileThumbnail } from "../lib/dto.ts";
 import { badRequest, forbidden, notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan } from "../lib/permissions.ts";
 import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
-import { zRef } from "../services/asset-schemas.ts";
 import { locationEditable, locationViewable } from "../services/locations.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { zRef, zName } from "../lib/inputs.ts";
 
 export const router = Router();
 
-const patchBody = z.object({
-  name: z.string().min(1).max(255),
+const planBody = z.object({
+  name: zName,
   image: zRef,
   area: z.number().int().nullish().transform((v) => v ?? 0),
 });
-const createBody = patchBody.extend({ location: zRef });
+const createBody = planBody.extend({ location: zRef });
 
 async function shows(rows: (typeof floorPlan.$inferSelect)[]) {
   const files = await byIds(file, rows.map((r) => r.imageId));
@@ -72,12 +72,12 @@ router.post("/floor-plans", requireClient, async (req, res) => {
 
 router.patch("/floor-plans/:id", requireClient, async (req, res) => {
   const current = await load(intParam(req), "edit");
-  const input = body(req, patchBody);
+  const input = patchBody(req, planBody);
   await assertRefs(file, "image", input.image);
   await assertAttachable([input.image], [current.imageId]);
   const [row] = await db
     .update(floorPlan)
-    .set({ name: cleanText(input.name), imageId: input.image, area: input.area })
+    .set({ name: cleanText(input.name ?? current.name), imageId: input.image, area: input.area })
     .where(eq(floorPlan.id, current.id))
     .returning();
   res.json((await shows([row!]))[0]);

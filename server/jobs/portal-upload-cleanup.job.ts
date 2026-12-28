@@ -1,15 +1,11 @@
 /** Hourly: removes request portal uploads that nothing points at a day after they arrived. */
-import { and, eq, inArray, is, isNull, like, lt, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, is, isNull, lt, notExists, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { db, file } from "../db/index.ts";
 import * as schema from "../db/schema.ts";
+import { PORTAL_KEEP_MS, uploadedThroughAnyPortal } from "../lib/portal-uploads.ts";
 import { deleteObject } from "../lib/storage.ts";
 import type { Job } from "./queue.ts";
-
-const HOUR = 60 * 60_000;
-const KEEP_MS = 24 * HOUR;
-/** A request may claim an upload only this long, so none is claimed while it is being removed. */
-export const CLAIM_MS = 23 * HOUR;
 
 /** Every column that points at a file, read from the schema so a new one is covered by itself. */
 const references = (Object.values(schema) as unknown[])
@@ -22,9 +18,8 @@ async function cleanUp(): Promise<void> {
   const unclaimed = and(
     isNull(file.createdBy),
     eq(file.hidden, true),
-    // The upload folder `company N/request-portal/<uuid>` as storage keys flatten it.
-    like(file.path, "company_%_request-portal_%/%"),
-    lt(file.createdAt, new Date(Date.now() - KEEP_MS)),
+    uploadedThroughAnyPortal(),
+    lt(file.createdAt, new Date(Date.now() - PORTAL_KEEP_MS)),
     ...references.map((column) => notExists(db.select({ x: sql`1` }).from(column.table).where(eq(column, file.id)))),
   );
   for (;;) {

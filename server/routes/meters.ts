@@ -1,13 +1,13 @@
-import { and, asc, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, or, type SQL } from "drizzle-orm";
 import { Router } from "express";
 import { requireClient } from "../auth/require-actor.ts";
 import { db, meter } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { named } from "../lib/dto.ts";
 import { forbidden } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
-import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
+import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { inCompany } from "../lib/tenant.ts";
 import { viewableAsset } from "../services/assets.ts";
 import { joined } from "../services/links.ts";
@@ -51,11 +51,7 @@ function visibleMeters(): SQL | undefined {
 }
 
 router.post("/meters/search", async (req, res) => {
-  const criteria = body(req, searchCriteria);
-  const found = await searchPage(meter, fields, criteria, and(inCompany(meter), visibleMeters())!);
-  const rows = found.content.length ? await db.select().from(meter).where(inArray(meter.id, found.content)) : [];
-  const byId = new Map(rows.map((r) => [r.id, r]));
-  res.json({ ...found, content: await meterShows(found.content.map((id) => byId.get(id)!)) });
+  res.json(await searchRows(meter, fields, body(req, searchCriteria), and(inCompany(meter), visibleMeters()), meterShows));
 });
 
 router.get("/meters/mini", requireClient, async (_req, res) => {
@@ -83,7 +79,7 @@ router.post("/meters", requireClient, async (req, res) => {
 });
 
 router.patch("/meters/:id", requireClient, async (req, res) => {
-  res.json(await patchMeter(intParam(req), body(req, meterPatch)));
+  res.json(await patchMeter(intParam(req), patchBody(req, meterPatch)));
 });
 
 router.delete("/meters/:id", requireClient, async (req, res) => {

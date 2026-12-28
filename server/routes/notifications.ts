@@ -1,4 +1,5 @@
 /** A person only ever sees their own notifications. */
+import { zBool } from "../lib/inputs.ts";
 import { and, asc, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
@@ -6,11 +7,11 @@ import { requireClient } from "../auth/require-actor.ts";
 import { db, notification } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
-import { auditFields, byIds } from "../lib/dto.ts";
+import { auditFields } from "../lib/dto.ts";
 import { enumName, NotificationType } from "../lib/enums.ts";
 import { forbidden, notFound } from "../lib/errors.ts";
-import { body, intParam, ok } from "../lib/http.ts";
-import { searchCriteria, searchPage, type SearchFields } from "../lib/search.ts";
+import { body, intParam, ok, patchBody } from "../lib/http.ts";
+import { searchCriteria, searchRows, type SearchFields } from "../lib/search.ts";
 
 export const router = Router();
 
@@ -48,9 +49,7 @@ const fields: SearchFields = {
 };
 
 router.post("/notifications/search", async (req, res) => {
-  const found = await searchPage(notification, fields, body(req, searchCriteria), own());
-  const rows = await byIds(notification, found.content);
-  res.json({ ...found, content: found.content.map((id) => show(rows.get(id)!)) });
+  res.json(await searchRows(notification, fields, body(req, searchCriteria), own(), (rows) => rows.map(show)));
 });
 
 router.get("/notifications/read-all", requireClient, async (_req, res) => {
@@ -64,11 +63,10 @@ router.get("/notifications/:id", async (req, res) => {
 
 router.patch("/notifications/:id", requireClient, async (req, res) => {
   const row = await findOwn(intParam(req));
-  // Java's field is a primitive: left out means false.
-  const { seen } = body(req, z.object({ seen: z.boolean().nullish() }));
+  const { seen } = patchBody(req, z.object({ seen: zBool }));
   const [saved] = await db
     .update(notification)
-    .set({ seen: seen ?? false, updatedBy: actor().id })
+    .set({ seen, updatedBy: actor().id })
     .where(eq(notification.id, row.id))
     .returning();
   res.json(show(saved!));
