@@ -79,7 +79,7 @@ export function TriggerFormModal({
       <TextInput label={t("triggers.name")} required maxLength={255} value={form.name} onChange={(e) => set("name", e.currentTarget.value)} />
       <Select
         label={t("triggers.condition")}
-        allowDeselect={false}
+
         data={CONDITIONS.map((c) => ({ value: c, label: t(`triggers.conditions.${c}`) }))}
         value={form.triggerCondition}
         onChange={(v) => v && set("triggerCondition", v as Form["triggerCondition"])}
@@ -103,7 +103,7 @@ export function TriggerFormModal({
       />
       <Select
         label={t("triggers.priority")}
-        allowDeselect={false}
+
         data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
         value={form.priority}
         onChange={(v) => v && set("priority", v as Form["priority"])}

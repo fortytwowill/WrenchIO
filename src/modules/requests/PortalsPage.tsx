@@ -171,7 +171,7 @@ function PortalForm({
                 <Stack gap="xs">
                   <Select
                     label={t("portal.choice")}
-                    allowDeselect={false}
+
                     data={[
                       { value: "any", label: t("portal.anyone") },
                       { value: "one", label: t("portal.restrict") },

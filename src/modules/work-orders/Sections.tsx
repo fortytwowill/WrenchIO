@@ -93,7 +93,7 @@ function TaskRow({ task, canEdit }: { task: Task; canEdit: boolean }) {
         data={choices}
         value={task.value || null}
         disabled={!canEdit}
-        allowDeselect={false}
+
         onChange={(v) => v && commit(v)}
       />
     );

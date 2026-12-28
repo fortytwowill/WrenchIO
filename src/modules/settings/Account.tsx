@@ -107,7 +107,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
             <Select
               label={t("profile.language")}
               required
-              allowDeselect={false}
+
               data={languageOptions()}
               value={language}
               onChange={setLanguage}

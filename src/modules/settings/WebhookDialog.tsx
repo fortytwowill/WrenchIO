@@ -67,7 +67,7 @@ export function WebhookDialog({
       <TextInput type="url" label={t("webhooks.url")} required maxLength={255} value={url} onChange={(e) => setUrl(e.currentTarget.value)} />
       <Select
         label={t("webhooks.event")}
-        allowDeselect={false}
+
         searchable
         data={WebhookEvent.map((value) => ({ value, label: t(`webhooks.events.${value}`) })).sort((a, b) => a.label.localeCompare(b.label, i18n.language))}
         value={event}
@@ -85,7 +85,7 @@ export function WebhookDialog({
       {event === "WORK_REQUEST_STATUS_CHANGE" && (
         <Select
           label={t("webhooks.approval")}
-          allowDeselect={false}
+
           data={["any", "yes", "no"].map((value) => ({ value, label: t(`webhooks.approvals.${value}`) }))}
           value={approved}
           onChange={(v) => setApproved(v ?? "any")}

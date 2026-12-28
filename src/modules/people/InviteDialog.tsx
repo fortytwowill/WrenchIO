@@ -41,7 +41,7 @@ export function InviteDialog({ opened, onClose, roles }: { opened: boolean; onCl
         <Select
           label={t("role")}
           required
-          allowDeselect={false}
+
           data={roles.map((r) => ({ value: String(r.id), label: r.name }))}
           value={roleId}
           onChange={setRoleId}

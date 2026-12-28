@@ -5,19 +5,30 @@ import { useTranslation } from "react-i18next";
 import { useAuth, type Me } from "../../app/auth";
 import { api } from "../../api/client";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { useConfirmDialog } from "../../components/ConfirmDialog";
 import { notifyError } from "../../lib/notify";
 
 /** Devices, linked accounts and account removal. */
 export function Sessions({ me }: { me: Me }) {
   const { t } = useTranslation("settings");
   const { signOutEverywhere, switchAccount } = useAuth();
+  const confirm = useConfirmDialog();
   // Changes waiting to sync belong to this account and are lost when it is left.
   const pending = useMutationState({ filters: { status: "pending" } }).length;
   const linked = me.superAccountRelations ?? [];
 
   const change = (userId: number) => {
-    if (pending && !window.confirm(t("common:nav.signOutPending"))) return;
-    switchAccount(userId).catch(notifyError);
+    if (pending === 0) {
+      void switchAccount(userId).catch(notifyError);
+      return;
+    }
+    confirm.ask({
+      title: t("common:actions.confirm"),
+      message: t("common:nav.signOutPending"),
+      confirmLabel: t("common:actions.confirm"),
+      cancelLabel: t("common:actions.cancel"),
+      onConfirm: () => void switchAccount(userId).catch(notifyError),
+    });
   };
 
   return (
@@ -72,6 +83,7 @@ export function Sessions({ me }: { me: Me }) {
           </ConfirmButton>
         </Stack>
       </Card>
+      {confirm.dialog}
     </Stack>
   );
 }

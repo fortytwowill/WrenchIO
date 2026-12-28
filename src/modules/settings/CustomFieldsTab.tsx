@@ -47,7 +47,7 @@ export default function CustomFieldsTab() {
       <Group justify="space-between" align="flex-end">
         <Select
           label={t("customFields.entity")}
-          allowDeselect={false}
+
           data={ENTITIES.map((value) => ({ value, label: t(`customFields.entities.${value}`) }))}
           value={entity}
           onChange={(v) => setEntity(v as Entity)}
@@ -140,7 +140,7 @@ function FieldDialog({ entity, field, onClose }: { entity: Entity; field: Custom
       <TextInput label={t("customFields.label")} required value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
       <Select
         label={t("customFields.type")}
-        allowDeselect={false}
+
         data={CustomFieldType.map((value) => ({ value, label: t(`customFields.types.${value}`) }))}
         value={fieldType}
         onChange={(v) => setFieldType(v as CustomFieldType)}

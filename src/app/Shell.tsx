@@ -12,6 +12,7 @@ import { setCurrency } from "../lib/format";
 import { SOURCE_URL } from "../lib/links";
 import { BugReportFooter } from "../modules/bug-report/BugReportFooter";
 import { NotificationBell } from "../modules/notifications/NotificationBell";
+import { useConfirmDialog } from "../components/ConfirmDialog";
 import { useAuth } from "./auth";
 import { navItems } from "./modules";
 
@@ -33,35 +34,54 @@ function SyncStatus() {
 function AccountMenu() {
   const { t } = useTranslation();
   const { user, signOut } = useAuth();
+  const confirm = useConfirmDialog();
   const pending = useMutationState({ filters: { status: "pending" } }).length;
   return (
-    <Menu closeOnItemClick={false} width={260}>
-      <Menu.Target>
-        <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("nav.menu")}>
-          <CircleUserRound aria-hidden />
-        </ActionIcon>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Label>{user?.email}</Menu.Label>
-        {/* Wide screens have these in the header. */}
-        <Box hiddenFrom="md">
-          <Stack gap="xs" p="xs" align="center">
-            <ThemeToggle />
-            <LanguageSelect />
-          </Stack>
-          <Menu.Divider />
-        </Box>
-        <Menu.Item component={Link} to="/settings/account" leftSection={<UserCog aria-hidden size={16} />}>
-          {t("nav.account")}
-        </Menu.Item>
-        <Menu.Item component="a" href={SOURCE_URL} target="_blank" rel="noreferrer">
-          {t("source")}
-        </Menu.Item>
-        <Menu.Item leftSection={<LogOut aria-hidden size={16} />} onClick={() => (pending === 0 || window.confirm(t("nav.signOutPending"))) && signOut()}>
-          {t("nav.signOut")}
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+    <>
+      <Menu closeOnItemClick={false} width={260}>
+        <Menu.Target>
+          <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("nav.menu")}>
+            <CircleUserRound aria-hidden />
+          </ActionIcon>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Label>{user?.email}</Menu.Label>
+          {/* Wide screens have these in the header. */}
+          <Box hiddenFrom="md">
+            <Stack gap="xs" p="xs" align="center">
+              <ThemeToggle />
+              <LanguageSelect />
+            </Stack>
+            <Menu.Divider />
+          </Box>
+          <Menu.Item component={Link} to="/settings/account" leftSection={<UserCog aria-hidden size={16} />}>
+            {t("nav.account")}
+          </Menu.Item>
+          <Menu.Item component="a" href={SOURCE_URL} target="_blank" rel="noreferrer">
+            {t("source")}
+          </Menu.Item>
+          <Menu.Item
+            leftSection={<LogOut aria-hidden size={16} />}
+            onClick={() => {
+              if (pending === 0) {
+                void signOut();
+                return;
+              }
+              confirm.ask({
+                title: t("actions.confirm"),
+                message: t("nav.signOutPending"),
+                confirmLabel: t("nav.signOut"),
+                cancelLabel: t("actions.cancel"),
+                onConfirm: () => void signOut(),
+              });
+            }}
+          >
+            {t("nav.signOut")}
+          </Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
+      {confirm.dialog}
+    </>
   );
 }
 

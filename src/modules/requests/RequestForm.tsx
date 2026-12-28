@@ -65,7 +65,7 @@ export default function RequestForm({ request, onClose }: { request?: Request; o
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <Select
           label={t("fields.priority")}
-          allowDeselect={false}
+
           data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
           value={v.priority}
           onChange={(p) => set("priority", (p ?? "NONE") as Priority)}
