@@ -1320,7 +1320,7 @@ export const request = pgTable("request", {
 			columns: [table.audioDescriptionId],
 			foreignColumns: [file.id],
 			name: "fk_request_audio_description"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],
@@ -2363,6 +2363,7 @@ export const ownUser = pgTable("own_user", {
 	unique("own_user_app_stats_id_key").on(table.appStatsId),
 ]);
 
+/** A condition outlives the record it names and then matches nothing: a rule that lost one would match more. */
 export const workflowCondition = pgTable("workflow_condition", {
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('workflow_condition_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),
@@ -2399,42 +2400,42 @@ export const workflowCondition = pgTable("workflow_condition", {
 			columns: [table.teamId],
 			foreignColumns: [team.id],
 			name: "fk7mrdl03tbxy73louegqmtff5y"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.partId],
 			foreignColumns: [part.id],
 			name: "fkbn902y2gyu5mrf43spdiw8duo"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.vendorId],
 			foreignColumns: [vendor.id],
 			name: "fkexm8hsr4hficvbx66p66asyhs"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.assetId],
 			foreignColumns: [asset.id],
 			name: "fkhsrmx7f4fbfh4g1jdo5vray90"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.locationId],
 			foreignColumns: [location.id],
 			name: "fkoueqwngifye55uqf2pj5u0257"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.purchaseOrderCategoryId],
 			foreignColumns: [purchaseOrderCategory.id],
 			name: "fkr0f6t6jua29he3jhq40ty7wkc"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.userId],
 			foreignColumns: [ownUser.id],
 			name: "fks9hh8bjsvrt9f5od4uyyw0j6c"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.workOrderCategoryId],
 			foreignColumns: [workOrderCategory.id],
 			name: "fktqo77yorjst58d6j6rovs4yi7"
-		}).onDelete("cascade"),
+		}).onDelete("set null"),
 	foreignKey({
 			columns: [table.companyId],
 			foreignColumns: [company.id],
