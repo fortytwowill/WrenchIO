@@ -3,7 +3,7 @@
 import i18next from "i18next";
 import { initReactI18next } from "react-i18next";
 import common from "./common";
-import { LOCALES, type Locale, localeFromTag } from "./locales";
+import { LOCALES, type Locale, localeFromTag } from "../../server/i18n/locales";
 
 export type Strings = Record<Locale, Record<string, unknown>>;
 const modules = import.meta.glob<Strings>("../modules/*/locales.ts", { eager: true, import: "default" });

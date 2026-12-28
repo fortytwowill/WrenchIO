@@ -1,6 +1,5 @@
 // Status board: one column per status. Cards move with a menu, so it works with touch and keyboard.
 import { ActionIcon, Anchor, Badge, Card, Group, Menu, Paper, ScrollArea, Stack, Text, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { ArrowRightLeft } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,10 +7,12 @@ import { Link } from "react-router";
 import { useAuth } from "../../app/auth";
 import { useSearch } from "../../api/hooks";
 import type { ListParams } from "../../components/DataList";
-import { Failed, Loading } from "../../components/States";
-import { formatDate, formatNumber } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
-import { explain, labelOf, STATUSES, type Status, type WorkOrder } from "./api";
+import { QueryState } from "../../components/States";
+import { formatDate, formatNumber, nameOf } from "../../lib/format";
+import { PermissionEntity } from "../../app/permissions";
+import { StatusStatus } from "../../../server/lib/enums";
+import { notifyError } from "../../lib/notify";
+import type { WorkOrder } from "./api";
 import { workOrderFilters } from "./filters";
 import { CompleteForm, useStatusChange } from "./status";
 
@@ -22,7 +23,7 @@ export default function Board({ params }: { params: ListParams }) {
   return (
     <ScrollArea type="auto" offsetScrollbars>
       <Group align="flex-start" wrap="nowrap" gap="sm">
-        {STATUSES.filter((s) => !statuses || statuses.includes(s)).map((status) => (
+        {StatusStatus.filter((s) => !statuses || statuses.includes(s)).map((status) => (
           <BoardColumn key={status} status={status} params={params} />
         ))}
       </Group>
@@ -30,12 +31,12 @@ export default function Board({ params }: { params: ListParams }) {
   );
 }
 
-function BoardColumn({ status, params }: { status: Status; params: ListParams }) {
+function BoardColumn({ status, params }: { status: StatusStatus; params: ListParams }) {
   const { t } = useTranslation("work-orders");
   const query = useSearch<WorkOrder>("work-orders", {
     filterFields: [
       ...workOrderFilters(params, { status: false }),
-      { field: "status", operation: "in", values: [status], value: "", enumName: "STATUS" },
+      { field: "status", operation: "in", values: [status] },
     ],
     pageNum: 0,
     pageSize: SIZE,
@@ -45,21 +46,17 @@ function BoardColumn({ status, params }: { status: Status; params: ListParams })
   const total = query.data?.totalElements;
 
   return (
-    <Paper withBorder p="xs" w={280} style={{ flexShrink: 0 }} component="section" aria-label={t(`status.${status}`)}>
+    <Paper withBorder p="xs" w={280} style={{ flexShrink: 0 }} component="section" aria-label={t(`common:statuses.${status}`)}>
       <Stack gap="xs">
         <Group justify="space-between">
           <Title order={2} size="h5">
-            {t(`status.${status}`)}
+            {t(`common:statuses.${status}`)}
           </Title>
           {total !== undefined && <Badge variant="default">{formatNumber(total)}</Badge>}
         </Group>
-        {query.isError && !query.data ? (
-          <Failed error={query.error} onRetry={() => void query.refetch()} />
-        ) : !query.data ? (
-          <Loading rows={2} />
-        ) : (
-          query.data.content.map((w) => <BoardCard key={w.id} wo={w} />)
-        )}
+        <QueryState query={query} rows={2}>
+          {(data) => data.content.map((w) => <BoardCard key={w.id} wo={w} />)}
+        </QueryState>
         {total === 0 && (
           <Text size="sm" c="dimmed">
             {t("board.empty")}
@@ -80,12 +77,10 @@ function BoardCard({ wo }: { wo: WorkOrder }) {
   const { canEdit } = useAuth();
   const change = useStatusChange(wo);
   const [completing, setCompleting] = useState(false);
-  const move = (status: Status) =>
+  const move = (status: StatusStatus) =>
     status === "COMPLETE"
       ? setCompleting(true)
-      : void change({ status }).catch((e: unknown) =>
-          notifications.show({ color: "red", autoClose: false, message: explain(e, t) }),
-        );
+      : void change({ status }).catch(notifyError);
 
   return (
     <Card withBorder p="xs">
@@ -95,7 +90,7 @@ function BoardCard({ wo }: { wo: WorkOrder }) {
             {wo.title}
           </Anchor>
           <Text size="xs" c="dimmed">
-            {[wo.customId, t(`priorities.${wo.priority}`), labelOf(wo.primaryUser)].filter(Boolean).join(" · ")}
+            {[wo.customId, t(`common:priorities.${wo.priority}`), nameOf(wo.primaryUser)].filter(Boolean).join(" · ")}
           </Text>
           {wo.dueDate && (
             <Text size="xs" c="dimmed">
@@ -111,9 +106,9 @@ function BoardCard({ wo }: { wo: WorkOrder }) {
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-              {STATUSES.filter((s) => s !== wo.status).map((s) => (
+              {StatusStatus.filter((s) => s !== wo.status).map((s) => (
                 <Menu.Item key={s} onClick={() => move(s)}>
-                  {t(`status.${s}`)}
+                  {t(`common:statuses.${s}`)}
                 </Menu.Item>
               ))}
             </Menu.Dropdown>

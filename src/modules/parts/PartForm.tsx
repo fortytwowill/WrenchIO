@@ -10,7 +10,8 @@ import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
 import { FilePicker, useCopiedFiles } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { partBody, type PartBody, type PartDraft } from "./body";
-import { num, type PartRow } from "./types";
+import { num } from "../../lib/refs";
+import type { PartRow } from "./types";
 
 const draftOf = (p: PartRow | undefined): PartDraft => ({
   name: p?.name ?? "",

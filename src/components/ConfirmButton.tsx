@@ -1,8 +1,8 @@
 import { Button, Group, Modal, Stack, Text, type ButtonProps } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { notifications } from "@mantine/notifications";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { notifyError } from "../lib/notify";
 
 /** A destructive action that asks first. Defaults to "Delete". */
 export function ConfirmButton({
@@ -21,7 +21,7 @@ export function ConfirmButton({
       await onConfirm();
       close();
     } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("state.error") });
+      notifyError(e);
     } finally {
       setBusy(false);
     }

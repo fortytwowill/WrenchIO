@@ -20,7 +20,7 @@ export function ShiftDialog({ userId, config, onClose }: { userId: number; confi
   const save = useWrite(
     (body: ShiftConfiguration) => api.patch(`shift-configurations/user/${userId}`, body),
     "users",
-    "workload",
+    "work-orders",
   );
   const [enabled, setEnabled] = useState(config?.enabled ?? true);
   const [days, setDays] = useState<Day[]>(() =>

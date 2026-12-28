@@ -2,7 +2,7 @@
 import { Box, ColorSwatch, Group, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { Empty } from "../../components/States";
-import { formatDate } from "../../lib/format";
+import { formatDay } from "../../lib/format";
 
 export type BarItem = { key: string | number; label: string; value: number; detail: string; onClick?: () => void };
 
@@ -65,8 +65,6 @@ export function TrendChart<T extends { date: string }>({
   const value = (row: T, key: keyof T) => Number(row[key]) || 0;
   const max = Math.max(0, ...data.map((row) => (stacked ? series.reduce((n, s) => n + value(row, s.key), 0) : Math.max(...series.map((s) => value(row, s.key))))));
   if (!data.length || max <= 0) return <Empty />;
-  // The server sends UTC days; noon keeps the same calendar day in every time zone.
-  const day = (date: string) => formatDate(`${date.slice(0, 10)}T12:00:00`);
   const width = stacked ? 8 : 8 / series.length;
   return (
     <Stack gap="xs">
@@ -85,10 +83,10 @@ export function TrendChart<T extends { date: string }>({
       </svg>
       <Group justify="space-between">
         <Text size="xs" c="dimmed">
-          {day(data[0].date)}
+          {formatDay(data[0].date)}
         </Text>
         <Text size="xs" c="dimmed">
-          {day(data[data.length - 1].date)}
+          {formatDay(data[data.length - 1].date)}
         </Text>
       </Group>
       {series.length > 1 && (
@@ -124,7 +122,7 @@ export function TrendChart<T extends { date: string }>({
               {data.map((row) => (
                 <Table.Tr key={row.date}>
                   <Table.Th scope="row" fw={400}>
-                    {day(row.date)}
+                    {formatDay(row.date)}
                   </Table.Th>
                   {series.map((s) => (
                     <Table.Td key={s.key} ta="right">

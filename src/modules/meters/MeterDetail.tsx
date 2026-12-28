@@ -1,5 +1,4 @@
 import { Anchor, Button, Group, Image, NumberInput, Stack, Table, Text } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,13 +11,14 @@ import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Forbidden } from "../../components/StateScreen";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Failed, Loading, QueryState } from "../../components/States";
 import { formatDateTime, formatNumber, personName } from "../../lib/format";
-import { PermissionEntity } from "../../models/owns/role";
+import { PermissionEntity } from "../../app/permissions";
 import { MeterFormModal } from "./MeterForm";
 import { ReadingChart } from "./ReadingChart";
 import { Triggers } from "./Triggers";
 import type { MeterShowDTO, ReadingRow } from "./types";
+import { notifyError } from "../../lib/notify";
 
 const P = PermissionEntity.METERS;
 
@@ -122,7 +122,7 @@ function ReadingsSection({
       await add.mutateAsync(Number(value));
       setValue("");
     } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("common:state.error") });
+      notifyError(e);
     }
   };
 
@@ -143,43 +143,39 @@ function ReadingsSection({
           </Button>
         </Group>
       )}
-      {readings.isError && !readings.data ? (
-        <Failed error={readings.error} onRetry={() => void readings.refetch()} />
-      ) : !readings.data ? (
-        <Loading rows={2} />
-      ) : readings.data.length === 0 ? (
-        <Empty message={t("readings.empty")} />
-      ) : (
-        <>
-        <ReadingChart readings={readings.data} unit={unit} />
-        <Table.ScrollContainer minWidth={320}>
-          <Table verticalSpacing="sm">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t("fields.createdAt")}</Table.Th>
-                <Table.Th>{t("fields.value")}</Table.Th>
-                <Table.Th aria-label={t("common:actions.delete")} />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {[...readings.data]
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-                .map((r) => (
-                  <Table.Tr key={r.id}>
-                    <Table.Td>{formatDateTime(r.createdAt)}</Table.Td>
-                    <Table.Td>{formatNumber(r.value, 6)}</Table.Td>
-                    <Table.Td>
-                      {editable && (
-                        <ConfirmButton size="compact-sm" message={t("readings.delete")} onConfirm={() => removeReading.mutateAsync(r.id)} />
-                      )}
-                    </Table.Td>
+      <QueryState query={readings} rows={2} empty={t("readings.empty")}>
+        {(data) => (
+          <>
+            <ReadingChart readings={data} unit={unit} />
+            <Table.ScrollContainer minWidth={320}>
+              <Table verticalSpacing="sm">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>{t("fields.createdAt")}</Table.Th>
+                    <Table.Th>{t("fields.value")}</Table.Th>
+                    <Table.Th aria-label={t("common:actions.delete")} />
                   </Table.Tr>
-                ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-        </>
-      )}
+                </Table.Thead>
+                <Table.Tbody>
+                  {[...data]
+                    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                    .map((r) => (
+                      <Table.Tr key={r.id}>
+                        <Table.Td>{formatDateTime(r.createdAt)}</Table.Td>
+                        <Table.Td>{formatNumber(r.value, 6)}</Table.Td>
+                        <Table.Td>
+                          {editable && (
+                            <ConfirmButton size="compact-sm" message={t("readings.delete")} onConfirm={() => removeReading.mutateAsync(r.id)} />
+                          )}
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+          </>
+        )}
+      </QueryState>
     </Stack>
   );
 }

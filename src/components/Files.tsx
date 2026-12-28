@@ -1,19 +1,19 @@
 // Attachments. Upload first, then send the returned ids with the record.
 import { Anchor, FileButton, Group, Button, Stack } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { Paperclip, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { notifyError } from "../lib/notify";
 import { api } from "../api/client";
 import { useAuth } from "../app/auth";
-import { PermissionEntity } from "../models/owns/role";
+import { PermissionEntity } from "../app/permissions";
 
 export type UploadedFile = { id: number; name: string; url: string; type?: string };
 
 export async function uploadFiles(files: File[], type: "IMAGE" | "OTHER" = "OTHER"): Promise<UploadedFile[]> {
   const body = new FormData();
   for (const file of files) body.append("files", file);
-  return api.post<UploadedFile[]>(`files/upload?hidden=false&type=${type}`, body);
+  return api.post<UploadedFile[]>(`files/upload?type=${type}`, body);
 }
 
 /** Attaching a file again needs the right to see everyone's, so a copy made without it starts empty. */
@@ -53,7 +53,7 @@ export function FilePicker({
     try {
       onChange([...value, ...(await uploadFiles(files, type))]);
     } catch (e) {
-      notifications.show({ color: "red", autoClose: false, message: (e instanceof Error && e.message) || t("state.error") });
+      notifyError(e);
     } finally {
       setBusy(false);
     }

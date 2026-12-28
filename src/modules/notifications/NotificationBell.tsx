@@ -5,7 +5,7 @@ import { Bell } from "lucide-react";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { Empty, Failed, Loading } from "../../components/States";
+import { Empty, QueryState } from "../../components/States";
 import { useNotifications, useOpenNotification, useReadAll } from "./api";
 import { NotificationRow } from "./NotificationRow";
 
@@ -18,7 +18,7 @@ export function NotificationBell() {
   const unread = useNotifications(0, 1, true);
   const latest = useNotifications(0, 8);
   const open = useOpenNotification();
-  const readAll = useReadAll();
+  const { readAll, isPending } = useReadAll();
   const poll = useInterval(() => {
     if (!document.hidden) void client.invalidateQueries({ queryKey: ["notifications"] });
   }, POLL_MS);
@@ -48,29 +48,29 @@ export function NotificationBell() {
         <Stack gap="xs">
           <Group justify="space-between" gap="xs">
             <Text fw={700}>{t("title")}</Text>
-            <Button variant="subtle" size="compact-sm" disabled={!count} loading={readAll.isPending} onClick={() => readAll.mutate(undefined)}>
+            <Button variant="subtle" size="compact-sm" disabled={!count} loading={isPending} onClick={readAll}>
               {t("markAll")}
             </Button>
           </Group>
           <ScrollArea.Autosize mah="60vh">
-            {latest.isError && !latest.data ? (
-              <Failed error={latest.error} onRetry={() => void latest.refetch()} />
-            ) : !latest.data ? (
-              <Loading rows={3} />
-            ) : latest.data.content.length === 0 ? (
-              <Empty message={t("empty")} />
-            ) : (
-              latest.data.content.map((n) => (
-                <NotificationRow
-                  key={n.id}
-                  item={n}
-                  onOpen={() => {
-                    close();
-                    open(n);
-                  }}
-                />
-              ))
-            )}
+            <QueryState query={latest} rows={3}>
+              {({ content }) =>
+                content.length === 0 ? (
+                  <Empty message={t("empty")} />
+                ) : (
+                  content.map((n) => (
+                    <NotificationRow
+                      key={n.id}
+                      item={n}
+                      onOpen={() => {
+                        close();
+                        open(n);
+                      }}
+                    />
+                  ))
+                )
+              }
+            </QueryState>
           </ScrollArea.Autosize>
           <Button component={Link} to="/notifications" variant="default" onClick={close}>
             {t("viewAll")}

@@ -2,12 +2,13 @@ import { Alert, Anchor, Button, PasswordInput, SimpleGrid, Stack, Text, TextInpu
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useSearchParams } from "react-router";
-import { api, ApiError } from "../../api/client";
+import { api, ApiError, failureText } from "../../api/client";
 import { useAuth } from "../../app/auth";
 import { AuthCard } from "./AuthCard";
 import { usePasswordMin } from "./password-rule";
 import { useProviders } from "./providers";
 import { SsoButton } from "./SsoButton";
+import { languageCode } from "../../i18n/language";
 
 const EMPTY = { firstName: "", lastName: "", email: "", phone: "", companyName: "", password: "" };
 
@@ -44,19 +45,19 @@ export default function SignUp() {
     setBusy(true);
     setError(null);
     try {
-      await api.post("auth/signup", {
+      const { user } = await api.post<{ user: object | null }>("auth/signup", {
         ...values,
         ...(role ? { role: { id: role }, invitationToken } : {}),
-        employeesCount: 0,
-        language: i18n.language.slice(0, 2).toUpperCase(),
+        language: languageCode(i18n.language),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       // With email turned on, a new account waits for the link in the message; an address that had one got a notice.
-      await signIn(values.email.trim(), values.password).catch(() => setActivate(true));
+      if (user) await signIn(values.email.trim(), values.password);
+      else setActivate(true);
       setBusy(false);
     } catch (e) {
       const badLink = role && e instanceof ApiError && e.status === 406;
-      setError(badLink ? t("inviteInvalid") : (e instanceof Error && e.message) || t("signUpFailed"));
+      setError(badLink ? t("inviteInvalid") : failureText(e));
       setBusy(false);
     }
   };

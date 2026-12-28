@@ -1,4 +1,5 @@
 import type { CustomFieldValueInput } from "../../components/CustomFields";
+import { ref, refs } from "../../lib/refs";
 import type { FileRef } from "./types";
 
 export type PartDraft = {
@@ -51,17 +52,11 @@ export type PartBody = {
 export type SetBody = { name: string; parts: Ref[] };
 export type RestockBody = { quantity: number; description: string };
 
-const refs = (ids: number[]): Ref[] => ids.map((id) => ({ id }));
-
-/**
- * Full body for POST and PATCH. The API's PATCH mapper nulls every omitted
- * field and stores primitives as 0, so the edit form always sends everything
- * but the stock: that goes along only when it was changed from `loaded`.
- */
+/** Body for POST and PATCH. An edit sends the stock only when it was changed from `loaded`. */
 export const partBody = (d: PartDraft, loaded?: number): PartBody => ({
   name: d.name,
   description: d.description,
-  category: d.category === null ? null : { id: d.category },
+  category: ref(d.category),
   cost: d.cost,
   ...(loaded === undefined ? { quantity: d.quantity } : d.quantity === loaded ? {} : { quantity: d.quantity, expectedQuantity: loaded }),
   minQuantity: d.minQuantity,
@@ -75,7 +70,7 @@ export const partBody = (d: PartDraft, loaded?: number): PartBody => ({
   teams: refs(d.teams),
   vendors: refs(d.vendors),
   customers: refs(d.customers),
-  image: d.image ? { id: d.image.id } : null,
+  image: ref(d.image?.id),
   files: refs(d.files.map((f) => f.id)),
   customFields: d.customFields,
 });

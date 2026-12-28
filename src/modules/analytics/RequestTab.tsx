@@ -2,17 +2,11 @@ import { Stack } from "@mantine/core";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../../lib/format";
 import { BarList, TrendChart } from "./charts";
-import { Section, Stats, useAnalytics, useStat } from "./shared";
+import { PRIORITIES, Section, Stats, useAnalytics, useStat } from "./shared";
+import type { Priority } from "../../../server/lib/enums";
 
 type Overview = { approved: number; pending: number; cancelled: number; cycleTime: number };
-type ByPriority = Record<"none" | "low" | "medium" | "high", { count: number }>;
-
-const PRIORITIES = [
-  ["high", "HIGH"],
-  ["medium", "MEDIUM"],
-  ["low", "LOW"],
-  ["none", "NONE"],
-] as const;
+type ByPriority = Record<Lowercase<Priority>, { count: number }>;
 
 export function RequestTab() {
   const { t } = useTranslation("analytics");
@@ -40,7 +34,12 @@ export function RequestTab() {
       </Section>
       <Section title={t("sections.requestsByPriority")} query={priority}>
         {(d) => (
-          <BarList items={PRIORITIES.map(([key, p]) => ({ key, label: t(`priority.${p}`), value: d[key].count, detail: formatNumber(d[key].count) }))} />
+          <BarList
+            items={PRIORITIES.map((p) => {
+              const { count } = d[p.toLowerCase() as Lowercase<Priority>];
+              return { key: p, label: t(`common:priorities.${p}`), value: count, detail: formatNumber(count) };
+            })}
+          />
         )}
       </Section>
       <Section title={t("sections.requestsByCategory")} query={categories}>

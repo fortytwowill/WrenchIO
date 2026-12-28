@@ -1,5 +1,4 @@
 import { Alert, Avatar, Button, Drawer, Group, NumberInput, Select, Stack, Table, Text, TextInput, Title } from "@mantine/core";
-import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/auth";
@@ -7,10 +6,11 @@ import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Failed, Loading } from "../../components/States";
-import { formatDate, formatDateTime, formatMoney, formatNumber } from "../../lib/format";
-import { PermissionEntity, type Role } from "../../models/owns/role";
-import { SaveForm } from "../settings/SaveForm";
+import { formatDate, formatDateTime, formatDay, formatMoney, formatNumber, personName } from "../../lib/format";
+import { PermissionEntity, type Role } from "../../app/permissions";
+import { SaveForm } from "../../components/SaveForm";
 import { ShiftDialog, type ShiftConfiguration } from "./ShiftDialog";
+import { notifyError } from "../../lib/notify";
 
 type Details = {
   id: number;
@@ -20,7 +20,6 @@ type Details = {
   phone?: string | null;
   jobTitle?: string | null;
   rate: number;
-  language?: string | null;
   enabled: boolean;
   lastLogin?: string | null;
   createdAt?: string | null;
@@ -39,7 +38,7 @@ export function UserDrawer({ id, roles, onClose }: { id: number; roles: Role[]; 
       onClose={onClose}
       position="right"
       size="lg"
-      title={query.data ? `${query.data.firstName} ${query.data.lastName}`.trim() : t("details")}
+      title={query.data ? personName(query.data) : t("details")}
       closeButtonProps={{ "aria-label": t("common:actions.close") }}
     >
       {query.data ? (
@@ -62,7 +61,6 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
   const locked = isSelf || !canManage;
   const [shift, setShift] = useState(false);
   const save = useWrite(async (body: Record<string, unknown>) => api.patch(`users/${user.id}`, body), "users");
-  const changeRole = useWrite((role: number) => api.patch(`users/${user.id}/role?role=${role}`), "users");
   const setEnabled = useWrite((enable: boolean) => api.patch(`users/${user.id}/${enable ? "enable" : "disable"}`), "users");
   const remove = useWrite(() => api.patch(`users/soft-delete/${user.id}`), "users");
   const [firstName, setFirstName] = useState(user.firstName);
@@ -98,19 +96,16 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
       </Table>
       {!locked && (
         <SaveForm
-          onSave={async () => {
-            // The API sets omitted fields to null, so every field is sent.
-            await save.mutateAsync({
+          onSave={() =>
+            save.mutateAsync({
               firstName: firstName.trim(),
               lastName: lastName.trim(),
               phone: phone.trim() || null,
               jobTitle: jobTitle.trim() || null,
-              rate: Number(rate) || 0,
-              language: user.language,
-              image: user.image ? { id: user.image.id } : null,
-            });
-            if (Number(roleId) !== user.role.id) await changeRole.mutateAsync(Number(roleId));
-          }}
+              ...(canSetRate ? { rate: Number(rate) || 0 } : {}),
+              ...(Number(roleId) === user.role.id ? {} : { role: { id: Number(roleId) } }),
+            })
+          }
         >
           <Group grow>
             <TextInput label={t("firstName")} required value={firstName} onChange={(e) => setFirstName(e.currentTarget.value)} />
@@ -144,9 +139,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
                 variant="light"
                 loading={setEnabled.isPending}
                 onClick={() =>
-                  setEnabled.mutate(true, {
-                    onError: (e) => notifications.show({ color: "red", message: e.message || t("errorTryAgain") }),
-                  })
+                  setEnabled.mutate(true, { onError: notifyError })
                 }
               >
                 {t("enable")}
@@ -192,7 +185,7 @@ function Activity({ id }: { id: number }) {
           <Table.Tbody>
             {days.map((day) => (
               <Table.Tr key={day.date}>
-                <Table.Td>{formatDate(day.date)}</Table.Td>
+                <Table.Td>{formatDay(day.date)}</Table.Td>
                 <Table.Td>{formatNumber(day.created)}</Table.Td>
                 <Table.Td>{formatNumber(day.completed)}</Table.Td>
               </Table.Tr>

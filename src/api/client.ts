@@ -8,6 +8,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    /** The whole reply, for callers that show more than the message. */
+    readonly data?: unknown,
   ) {
     super(message);
   }
@@ -21,10 +23,12 @@ export const setSignedOutHandler = (fn: () => void) => {
 const unreachableText = () => i18next.t("state.unreachable");
 /** fetch could not reach the server. Still a TypeError: the offline queue retries on that. */
 export const unreachable = () => new TypeError(unreachableText());
-/** What to tell the person about a failed request: the server's own words, else that it cannot be reached. */
-export const failureText = (error: unknown): string => (error instanceof ApiError && error.message) || unreachableText();
+/** What to tell the person about a failure: its own words, else that the server cannot be reached. */
+export const failureText = (error: unknown): string =>
+  (error instanceof Error && !(error instanceof TypeError) && error.message) || unreachableText();
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Sends a request and gives the raw reply. Anything but a success throws. */
+export async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   // The server words errors and e-mails in the language the app is showing.
   if (i18next.language) headers["x-locale"] = i18next.language;
@@ -45,9 +49,13 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     // A wrong password is also 401: only a lost session signs the app out.
     if (res.status === 401 && !path.startsWith("auth/sign")) onSignedOut();
     const message = typeof data?.message === "string" ? data.message : "";
-    throw new ApiError(res.status, message, typeof data?.code === "string" ? data.code : undefined);
+    throw new ApiError(res.status, message, typeof data?.code === "string" ? data.code : undefined, data);
   }
-  const text = await res.text();
+  return res;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const text = await (await send(method, path, body)).text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
 

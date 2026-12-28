@@ -6,7 +6,7 @@ import { useAuth } from "../../app/auth";
 import { useGet, useRemove } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { Empty, Failed, Loading } from "../../components/States";
-import { PermissionEntity, type Role } from "../../models/owns/role";
+import { PermissionEntity, type Role } from "../../app/permissions";
 import { RoleDialog } from "./RoleDialog";
 
 export function Roles() {

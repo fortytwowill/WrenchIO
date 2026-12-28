@@ -3,7 +3,8 @@ import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs, type CustomFieldValueInput } from "../../components/CustomFields";
-import { EntityMultiSelect, EntitySelect, ref, refs } from "../../components/EntitySelect";
+import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import { FilePicker, type UploadedFile } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import { Loading } from "../../components/States";
@@ -28,7 +29,7 @@ type Form = {
   longitude: number | string;
 };
 
-const toForm = (l?: LocationShowDTO): Form => ({
+export const toLocationForm = (l?: LocationShowDTO): Form => ({
   name: l?.name ?? "",
   address: l?.address ?? "",
   parentLocation: l?.parentLocation?.id ?? null,
@@ -53,15 +54,13 @@ function locationBody(form: Form): LocationBody {
     teams: refs(form.teams),
     vendors: refs(form.vendors),
     customers: refs(form.customers),
-    image: form.image[0] ? { id: form.image[0].id } : null,
+    image: ref(form.image[0]?.id),
     files: refs(form.files.map((f) => f.id)),
     customFields: form.customFields,
     latitude: num(form.latitude),
     longitude: num(form.longitude),
   };
 }
-
-export const toLocationForm = toForm;
 
 export function LocationFormModal({
   record,
@@ -79,7 +78,7 @@ export function LocationFormModal({
 }) {
   const { t } = useTranslation(["locations", "common"]);
   const save = useSave<LocationBody, LocationShowDTO>("locations");
-  const [form, setForm] = useState<Form>(() => ({ ...toForm(record), ...defaults }));
+  const [form, setForm] = useState<Form>(() => ({ ...toLocationForm(record), ...defaults }));
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((p) => ({ ...p, [key]: value }));
 
   return (

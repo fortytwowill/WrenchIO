@@ -1,8 +1,8 @@
 import { Alert, Button, Group, Modal, Stack } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
-import { notifications } from "@mantine/notifications";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { usePhone } from "../lib/use-phone";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useSubmit } from "./use-submit";
 
 /**
  * A dialog that saves. `onSubmit` rejects to keep the dialog open with the
@@ -27,29 +27,12 @@ export function FormModal({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const phone = useMediaQuery("(max-width: 48em)");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit();
-      if (!silent) notifications.show({ message: t("saved"), color: "green" });
-      onClose();
-    } catch (e) {
-      setError((e instanceof Error && e.message) || t("state.error"));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const phone = usePhone();
+  const { busy, error, onSubmit: submit } = useSubmit(onSubmit, { silent, onDone: onClose });
 
   return (
     <Modal opened={opened} onClose={onClose} title={title} size="lg" fullScreen={phone}>
-      <form onSubmit={(e) => void submit(e)}>
+      <form onSubmit={submit}>
         <Stack>
           {error && (
             <Alert color="red" role="alert">

@@ -2,7 +2,7 @@ import { Alert, Anchor, Button, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { api, failureText } from "../../api/client";
 import { AuthCard } from "./AuthCard";
 
 /**
@@ -32,7 +32,7 @@ export default function ConfirmAccount() {
         void navigate(`/sign-in?email=${encodeURIComponent(email)}`, { replace: true });
       }
     } catch (e) {
-      setError((e instanceof Error && e.message) || t("common:state.error"));
+      setError(failureText(e));
       setBusy(false);
     }
   };

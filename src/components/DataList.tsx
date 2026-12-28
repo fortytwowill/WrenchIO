@@ -1,11 +1,12 @@
 // A table on wide screens, stacked cards on phones. Server paging and sorting.
 import { Card, Group, Pagination, SimpleGrid, Stack, Table, Text, TextInput, UnstyledButton } from "@mantine/core";
-import { useDebouncedCallback, useMediaQuery } from "@mantine/hooks";
+import { useDebouncedCallback } from "@mantine/hooks";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import type { Page } from "../api/hooks";
+import { useSearch, type FilterField, type Page } from "../api/hooks";
+import { usePhone } from "../lib/use-phone";
 import { Empty, Failed, Loading } from "./States";
 
 export type Column<T> = {
@@ -44,6 +45,16 @@ export function useListParams(defaults: { sort?: string; dir?: "ASC" | "DESC" } 
 
 export type ListParams = ReturnType<typeof useListParams>;
 
+/** The page of `resource` that a list's address asks for. */
+export function useListSearch<T>(
+  resource: string,
+  { page, sort, dir }: ListParams,
+  filterFields: FilterField[],
+  { enabled, query }: { enabled?: boolean; query?: string } = {},
+) {
+  return useSearch<T>(resource, { filterFields, pageNum: page, pageSize: 20, sortField: sort, direction: dir }, enabled, query);
+}
+
 export function SearchBox({ params }: { params: ListParams }) {
   const { t } = useTranslation();
   const [value, setValue] = useState(params.q);
@@ -81,7 +92,7 @@ export function DataList<T extends { id: number }>({
   cards?: boolean;
 }) {
   const { t } = useTranslation();
-  const phone = useMediaQuery("(max-width: 48em)", undefined, { getInitialValueInEffect: false });
+  const phone = usePhone();
 
   // Saved rows stay visible when a refetch fails, for example offline.
   if (query.isError && !query.data) return <Failed error={query.error} onRetry={() => void query.refetch()} />;

@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSave } from "../../api/hooks";
 import { CustomFieldInputs, toCustomFieldInputs, type CustomFieldValueInput } from "../../components/CustomFields";
-import { EntityMultiSelect, EntitySelect, ref, refs } from "../../components/EntitySelect";
+import { EntityMultiSelect, EntitySelect } from "../../components/EntitySelect";
+import { ref, refs } from "../../lib/refs";
 import { FilePicker, type UploadedFile } from "../../components/Files";
 import { FormModal } from "../../components/FormModal";
 import type { MeterShowDTO } from "./types";
@@ -43,7 +44,7 @@ function meterBody(form: Form, record?: MeterShowDTO): MeterBody {
     meterCategory: ref(form.meterCategory),
     location: ref(form.location),
     users: refs(form.users),
-    image: form.image[0] ? { id: form.image[0].id } : null,
+    image: ref(form.image[0]?.id),
     customFields: form.customFields,
   };
   return record ? common : { ...common, asset: ref(form.asset) };
