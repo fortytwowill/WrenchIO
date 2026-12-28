@@ -175,8 +175,8 @@ export async function pmShows(rows: PmRow[]): Promise<Record<string, unknown>[]>
 }
 
 const DAY = 86_400_000;
-/** Runs one calendar request returns, over all its schedules. */
-const MAX_EVENTS = 20_000;
+/** Runs one calendar request returns, over all its schedules, and work orders it returns next to them. */
+export const MAX_EVENTS = 20_000;
 
 /**
  * Upcoming runs of the schedules that match, for the days the calendar shows. Java returned at most 1001 each.

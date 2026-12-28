@@ -1,5 +1,5 @@
 /** Preventive maintenance, requests, the request portal, workflows and meter triggers. */
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 import { asSystem } from "../../server/db/scope.ts";
@@ -72,6 +72,23 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     expect(whole.body.length).toBeGreaterThanOrEqual(25 * 5);
     expect(whole.headers.has("x-events-truncated")).toBe(false);
   });
+
+  test("one calendar request returns a bounded number of work orders, and says when it left some out", async () => {
+    const planner = await company("calendar-orders");
+    const { id } = await ok(planner.post("/work-orders", { title: "Rounds", dueDate: new Date(Date.now() + 2 * DAY) }));
+    const shown = () => planner.post<Row[]>("/work-orders/events", { start: new Date(), end: new Date(Date.now() + 7 * DAY) });
+    const copies = (count: number) =>
+      data.systemDb.execute(sql`INSERT INTO work_order (created_at, updated_at, due_date, estimated_duration, required_signature, title, archived, status, priority, company_id, is_demo)
+        SELECT created_at, updated_at, due_date, estimated_duration, required_signature, title, archived, status, priority, company_id, is_demo FROM work_order, generate_series(1, ${count}::int) WHERE id = ${id}`);
+    await copies(19_999);
+    const whole = await shown();
+    expect(whole.body).toHaveLength(20_000);
+    expect(whole.headers.has("x-events-truncated")).toBe(false);
+    await copies(1);
+    const cut = await shown();
+    expect(cut.body).toHaveLength(20_000);
+    expect(cut.headers.get("x-events-truncated")).toBe("true");
+  }, 60_000);
 
   test("a maintenance creates its work order with the planned content, numbers itself and can be run by hand", async () => {
     const body = { title: "Grease bearings", name: "Greasing", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", priority: "MEDIUM", estimatedDuration: 2, dueDateDelay: 3, assignedTo: [{ id: me.id }] };
