@@ -239,6 +239,19 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("exports", () => {
+    it("need the right to view the records, not only those of others", async () => {
+      const entities = ["work-orders", "assets", "locations", "parts", "meters", "preventive-maintenances", "part-transactions", "costs-times"];
+      const all = ["WORK_ORDERS", "ASSETS", "LOCATIONS", "PARTS_AND_MULTIPARTS", "METERS", "PREVENTIVE_MAINTENANCES", "PEOPLE_AND_TEAMS"];
+      const half = await custom("half", { viewPermissions: ["PEOPLE_AND_TEAMS"], viewOtherPermissions: all });
+      const full = await custom("full", { viewPermissions: all, viewOtherPermissions: all });
+      for (const entity of entities) {
+        expect(await status(half.client, "GET", `/export/${entity}`), entity).toBe(403);
+        expect(await status(full.client, "GET", `/export/${entity}`), entity).toBe(200);
+      }
+    });
+  });
+
   describe("working hours of others", () => {
     it("are set only for people whose role one holds everything of", async () => {
       const planner = await custom("planner", { viewPermissions: ["PEOPLE_AND_TEAMS"], editOtherPermissions: ["PEOPLE_AND_TEAMS"] });
