@@ -78,6 +78,13 @@
       "when": 1798265534501,
       "tag": "0010_true_blade",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798429968311,
+      "tag": "0011_lock_parent_changes",
+      "breakpoints": true
     }
   ]
 }

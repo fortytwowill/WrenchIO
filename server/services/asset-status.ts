@@ -53,8 +53,11 @@ async function triggerDownTimeIn(tx: Tx, id: number, status: AssetStatus, effect
   const now = new Date();
   const row = await findOwned(asset, id, tx);
   await openDowntime(tx, row, now, keepExisting);
+  // Stops at an asset seen before: a parent loop stored before the database refused them.
+  const seen = new Set([id]);
   let parentId = row.parentAssetId;
-  while (parentId != null) {
+  while (parentId != null && !seen.has(parentId)) {
+    seen.add(parentId);
     const parent = await findOwned(asset, parentId, tx);
     await openDowntime(tx, parent, now, keepExisting);
     const current = statusOf(parent.status);
@@ -85,9 +88,11 @@ async function stopOne(tx: Tx, row: AssetRow, effects: AfterCommit[]): Promise<A
 /** Closes the running downtime of an asset and all its descendants and marks them operational. */
 export async function stopDownTimeIn(tx: Tx, id: number, effects: AfterCommit[]): Promise<void> {
   const row = await stopOne(tx, await findOwned(asset, id, tx), effects);
+  const seen = new Set([id]);
   let level = [id];
   while (level.length) {
-    const children = await tx.select().from(asset).where(inArray(asset.parentAssetId, level));
+    const children = (await tx.select().from(asset).where(inArray(asset.parentAssetId, level))).filter((child) => !seen.has(child.id));
+    for (const child of children) seen.add(child.id);
     for (const child of children) await stopOne(tx, child, effects);
     level = children.map((c) => c.id);
   }
