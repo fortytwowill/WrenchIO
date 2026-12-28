@@ -248,6 +248,7 @@ router.post("/auth/switch-account", requireClient, requireSession, async (req, r
 router.post("/auth/delete-account-request", async (_req, res) => {
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const me = actor();
+  await orTooManyRequests(tryConsume("deleteAccount", `${me.id}`));
   const token = crypto.randomUUID();
   await saveMailToken(token, me.id, "delete");
   await sendMail({
