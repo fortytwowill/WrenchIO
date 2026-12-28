@@ -248,6 +248,27 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     });
   });
 
+  it("lets an API key open nothing that outlives it", async () => {
+    const parent = await activated("key-parent");
+    const child = await activated("key-child");
+    const { db, superAccountRelation } = await database();
+    const [superUserId, childUserId] = [(await person(parent.email))!.id, (await person(child.email))!.id];
+    await db.insert(superAccountRelation).values({ superUserId, childUserId });
+    const make = async (expiresAt?: Date) => (await parent.client.post<{ id: number; code: string }>("/api-keys", { label: "integration", expiresAt })).body;
+    const [short, lasting] = [await make(new Date(Date.now() + 3_600_000)), await make()];
+    const holder = server.client({ "x-api-key": short.code });
+
+    expect((await holder.post("/api-keys", { label: "successor" })).status).toBe(403);
+    expect((await holder.post(`/api-keys/${lasting.id}/rotate`)).status).toBe(403);
+    const switching = await holder.post(`/auth/switch-account?id=${childUserId}`);
+    expect(switching.status).toBe(403);
+    expect(switching.headers.getSetCookie()).toEqual([]);
+
+    const replaced = await holder.post<{ expiresAt: string }>(`/api-keys/${short.id}/rotate`);
+    expect(replaced.status).toBe(200);
+    expect(new Date(replaced.body.expiresAt).getTime()).toBeLessThanOrEqual(Date.now() + 3_600_000);
+  });
+
   describe("signing up with an address that has an account", () => {
     it("answers as for a new address, changes nothing and tells the owner by mail", async () => {
       const { email } = await activated("taken");

@@ -9,7 +9,7 @@ import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
 import { credentialHash, deleteSignIns, endSessions, setPassword, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
-import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
+import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSession, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
 import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
@@ -200,7 +200,7 @@ router.post("/auth/logout-all", async (_req, res) => {
   res.json(ok("Logged out from all devices successfully"));
 });
 
-router.post("/auth/switch-account", requireClient, async (req, res) => {
+router.post("/auth/switch-account", requireClient, requireSession, async (req, res) => {
   // The other account is in another company.
   await asSystem(async () => {
     const targetId = intParam(req);
@@ -220,8 +220,8 @@ router.post("/auth/switch-account", requireClient, async (req, res) => {
     const down = relations.some((r) => r.superUserId === me);
     const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
     if (!target?.enabled) throw forbidden();
-    // Whoever holds the child's own sign-in, or an API key, is not the super account's owner.
-    if (!down && (!("sessionId" in req.credential!) || !from || from !== target.authUserId)) throw forbidden();
+    // Whoever holds the child's own sign-in is not the super account's owner.
+    if (!down && (!from || from !== target.authUserId)) throw forbidden();
     // The first in a chain of switches is the person behind it.
     await startSession(req, res, target.authUserId, down ? (from ?? actor().user.authUserId ?? undefined) : undefined);
     res.json(ok());
