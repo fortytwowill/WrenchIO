@@ -401,21 +401,21 @@ describe.skipIf(!TEST_DATABASE_URL)("super admin password", () => {
   });
 });
 
-describe.skipIf(!TEST_DATABASE_URL)("single sign-on", () => {
-  async function ssoSignIn(email: string, name = "Sso Person", sub = email) {
-    identity = { sub, email, name };
-    const client = server.client();
-    const start = await client.post<{ url: string }>("/auth/sign-in/social", { provider: "mock", callbackURL: `${ORIGIN}/app`, errorCallbackURL: `${ORIGIN}/login` });
-    expect(start.status).toBe(200);
-    const asked = new URL(start.body.url).searchParams;
-    const state = asked.get("state")!;
-    nonce = asked.get("nonce") ?? "";
-    const back = await client.get(`/auth/callback/mock?code=ok&state=${encodeURIComponent(state)}`);
-    expect(back.status).toBe(302);
-    const me = await client.get<{ id: number; companyId: number; email: string; role: { code: string } }>("/auth/me");
-    return { client, me, location: back.headers.get("location")! };
-  }
+async function ssoSignIn(email: string, name = "Sso Person", sub = email) {
+  identity = { sub, email, name };
+  const client = server.client();
+  const start = await client.post<{ url: string }>("/auth/sign-in/social", { provider: "mock", callbackURL: `${ORIGIN}/app`, errorCallbackURL: `${ORIGIN}/login` });
+  expect(start.status).toBe(200);
+  const asked = new URL(start.body.url).searchParams;
+  const state = asked.get("state")!;
+  nonce = asked.get("nonce") ?? "";
+  const back = await client.get(`/auth/callback/mock?code=ok&state=${encodeURIComponent(state)}`);
+  expect(back.status).toBe(302);
+  const me = await client.get<{ id: number; companyId: number; email: string; role: { code: string } }>("/auth/me");
+  return { client, me, location: back.headers.get("location")! };
+}
 
+describe.skipIf(!TEST_DATABASE_URL)("single sign-on", () => {
   it("creates a company on first sign-in, finds the same account later, and then requires invitations on that domain", async () => {
     const email = `first@sso-${run}.test`;
     const first = await ssoSignIn(email);
@@ -497,7 +497,7 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("LDAP", () => {
   });
   afterAll(async () => {
     await directory(async (ldap) => {
-      for (const name of [dn("alice"), dn("bob"), dn("victor", "viewers"), dn("mallory"), `ou=viewers,${root}`, root]) await ldap.del(name).catch(() => {});
+      for (const name of [dn("alice"), dn("bob"), dn("carol"), dn("victor", "viewers"), dn("mallory"), `ou=viewers,${root}`, root]) await ldap.del(name).catch(() => {});
     });
   });
 
@@ -526,6 +526,21 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("LDAP", () => {
     // By address the local password is checked, not the directory's.
     expect((await ldapSignIn(localEmail, "mallory-directory-pw")).status).toBe(403);
     expect((await ldapSignIn(localEmail, PASSWORD)).me.body.email).toBe(localEmail);
+  });
+
+  it("still disables someone who left the directory after also using single sign-on", async () => {
+    const mail = `carol-${run}@example.test`;
+    await directory((ldap) => ldap.add(dn("carol"), entry("carol", mail)));
+    const carol = await ldapSignIn("carol");
+    const joined = await ssoSignIn(mail);
+    expect(joined.me.body.id).toBe(carol.me.body.id);
+    expect((await ldapSignIn("carol")).me.body.id).toBe(carol.me.body.id);
+
+    await directory((ldap) => ldap.del(dn("carol")));
+    const { syncLdapUsers } = await import("../../server/services/ldap.ts");
+    await asSystem(() => syncLdapUsers());
+    expect((await joined.client.get("/auth/me")).status).toBe(401);
+    expect((await ssoSignIn(mail)).me.status).toBe(401);
   });
 
   it("adds new directory users and disables removed ones when synchronising", async () => {
