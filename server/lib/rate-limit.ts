@@ -33,6 +33,10 @@ const LIMITS = {
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
   /** Mail to the owner of an account whose address someone signs up with. */
   signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
+  /** Invitation mail one company sends (a request names up to 100 people), to one address, and to one address from all companies. */
+  invitation: [band(100, HOUR), band(500, 24 * HOUR)],
+  invitationRecipient: [band(3, HOUR), band(6, 24 * HOUR)],
+  invitationRecipientTotal: [band(10, HOUR), band(20, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
@@ -83,6 +87,16 @@ export async function tryLogin(account: string, address: string): Promise<boolea
 /** A request for reset mail, counted like a sign-in so a stranger cannot use up the owner's. */
 export async function tryReset(account: string, address: string): Promise<boolean> {
   return (await tryConsume("resetPassword", `${account}|${address}`)) && (await tryConsume("resetPasswordAccount", account));
+}
+
+/** Invitation mail from one company, counted for each address too. Per company first, so one cannot use up another's. */
+export async function tryInvite(companyId: number, emails: string[]): Promise<boolean> {
+  if (!(await tryConsume("invitation", `${companyId}`, emails.length))) return false;
+  for (const email of emails) {
+    const to = email.toLowerCase();
+    if (!(await tryConsume("invitationRecipient", `${companyId}|${to}`)) || !(await tryConsume("invitationRecipientTotal", to))) return false;
+  }
+  return true;
 }
 
 /** Forgets the attempts after a successful sign-in. */

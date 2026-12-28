@@ -17,6 +17,7 @@ import { Language, ordinal } from "../lib/enums.ts";
 import { forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, patchBody } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
+import { orTooManyRequests, tryInvite } from "../lib/rate-limit.ts";
 import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { assertAttachable, assertRefs, inCompany } from "../lib/tenant.ts";
 import { revokeApiKeys } from "../services/accounts.ts";
@@ -75,11 +76,15 @@ router.post("/users/invite", async (req, res) => {
   if (!joined || (joined.companySettingsId !== null && joined.companySettingsId !== me.companySettings.id)) throw notFound();
   await assertRoleWithinReach(joined.id);
   const mailed = config.INVITATION_VIA_EMAIL && config.EMAIL_NOTIFICATIONS && !input.disableSendingEmail;
+  const emails = [...new Map(input.emails.map((email) => [email.toLowerCase(), email])).values()];
+  for (const email of emails) {
+    if (!z.email().safeParse(email).success || (await emailTaken(email))) throw new HttpError(406, "accounts.emailInUse");
+  }
+  if (mailed) await orTooManyRequests(tryInvite(me.companyId, emails));
 
   const invited = await db.transaction(async (tx) => {
     const made: { email: string; url: string }[] = [];
-    for (const email of input.emails) {
-      if (!z.email().safeParse(email).success || (await emailTaken(email))) throw new HttpError(406, "accounts.emailInUse");
+    for (const email of emails) {
       await revokeInvitations(email, me.companyId, tx);
       const token = await issueInvitation(email, joined.id, tx, mailed);
       made.push({ email, url: appLinks.signUp({ email, role: joined.id, token }) });
