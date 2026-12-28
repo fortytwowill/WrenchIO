@@ -190,6 +190,11 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
 router.delete("/purchase-orders/:id", requireClient, async (req, res) => {
   const row = await findOwned(purchaseOrder, intParam(req));
   assertCanDelete(ENTITY, row.createdBy);
-  await db.delete(purchaseOrder).where(eq(purchaseOrder.id, row.id));
+  await db.transaction(async (tx) => {
+    // After approval, having created it is not enough: it is the record of the stock it added.
+    const order = await lockPurchaseOrder(tx, row.id);
+    if (isApproved(order) && !can("editOther", ENTITY) && !can("deleteOther", ENTITY)) throw new HttpError(406, "inventory.approvedOrderLocked");
+    await tx.delete(purchaseOrder).where(eq(purchaseOrder.id, row.id));
+  });
   res.json(ok("Deleted successfully"));
 });
