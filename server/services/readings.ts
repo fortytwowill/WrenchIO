@@ -47,7 +47,8 @@ async function fire(tx: Tx, meter: MeterRow, value: number, effects: AfterCommit
   for (const trigger of triggers) {
     const lessThan = WorkOrderMeterTriggerCondition[trigger.triggerCondition] === "LESS_THAN";
     if (lessThan ? value >= trigger.value : value <= trigger.value) continue;
-    const workOrderId = await createWorkOrder(tx, await workOrderInput(trigger, tx), effects);
+    // Like a scheduled one, it has no author: whoever sent the reading gets no rights over it.
+    const workOrderId = await createWorkOrder(tx, { ...(await workOrderInput(trigger, tx)), createdBy: null }, effects);
     effects.push(announce(meter, trigger, value, workOrderId));
   }
 }

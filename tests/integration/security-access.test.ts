@@ -324,6 +324,23 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("a work order raised by a meter reading", () => {
+    it("gives whoever sent the reading no rights over it", async () => {
+      const reader = await custom("reader", { viewPermissions: ["METERS", "WORK_ORDERS"] });
+      const asset = (await made(admin, "POST", "/assets", { name: "gauge" })).id;
+      const meter = (await made(admin, "POST", "/meters", { name: "gauge", updateFrequency: 1, asset: ref(asset), users: [ref(reader.id)] })).id;
+      const title = `gauge ${meter}`;
+      await made(admin, "POST", "/work-order-meter-triggers", { name: "t", title, triggerCondition: "MORE_THAN", value: 1, meter: ref(meter) });
+      await made(reader.client, "POST", "/readings", { meter: ref(meter), value: 5 });
+      const { content } = await made(admin, "POST", "/work-orders/search", { filterFields: [{ field: "title", operation: "eq", value: title }] });
+      expect(content).toMatchObject([{ createdBy: null }]);
+      const path = `/work-orders/${content[0].id}`;
+      expect(await status(reader.client, "PATCH", path, { title: "changed" })).toBe(403);
+      expect(await status(reader.client, "DELETE", path)).toBe(403);
+      expect(await status(admin, "PATCH", path, { title: "changed" })).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
