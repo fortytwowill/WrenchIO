@@ -154,6 +154,8 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     expect((await admin.get(`/requests/${id}`)).status).toBe(404);
   });
 
+  const claimOf = ({ id, claim }: Row) => ({ id, claim });
+
   test("the public portal takes a request with uploaded files, and nothing else", async () => {
     const asset = await ok(admin.post("/assets", { name: "Lift" }));
     const portal = await ok(admin.post("/request-portals", { title: "Tenants", fields: [{ type: "ASSET", asset: { id: asset.id }, required: true }, { type: "FILES" }] }));
@@ -164,7 +166,7 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
       return (await ok<Row[]>(anyone.request("POST", `/files/upload/request-portal/${portal.uuid}?type=IMAGE`, form)))[0]!;
     };
     const photo = await upload();
-    const sent = await ok(anyone.post(`/requests/portal/${portal.uuid}`, { title: "Stuck", contact: "tenant@example.test", files: [{ id: photo.id }] }));
+    const sent = await ok(anyone.post(`/requests/portal/${portal.uuid}`, { title: "Stuck", contact: "tenant@example.test", files: [claimOf(photo)] }));
     // The anonymous sender gets the id and nothing else.
     expect(Object.keys(sent)).toEqual(["id"]);
     const saved = await ok(admin.get(`/requests/${sent.id}`));
@@ -173,12 +175,21 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     expect(saved.files.map((f: Row) => f.id)).toEqual([photo.id]);
     expect(saved.requestPortal.id).toBe(portal.id);
 
+    // Its number can be guessed, so only the reply to the upload lets anyone attach it.
+    const theirs = await upload();
+    const guess = (file: object) => anyone.post(`/requests/portal/${portal.uuid}`, { title: "Guess", files: [file] });
+    expect((await guess({ id: theirs.id })).status).toBe(400);
+    expect((await guess({ id: theirs.id, claim: photo.claim })).status).toBe(400);
+    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Guess", image: { id: theirs.id } })).status).toBe(400);
+    expect((await guess(claimOf(theirs))).status).toBe(200);
+
     // A file already attached, or one of the company's own, cannot be claimed.
-    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Again", files: [{ id: photo.id }] })).status).toBe(400);
+    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Again", files: [claimOf(photo)] })).status).toBe(400);
     const form = new FormData();
     form.append("files", new File([PNG], "private.png", { type: "image/png" }));
     const [own] = await ok<Row[]>(admin.request("POST", "/files/upload?hidden=true&type=IMAGE", form));
-    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Steal", files: [{ id: own!.id }] })).status).toBe(400);
+    const { portalClaim } = await import("../../server/lib/portal-uploads.ts");
+    expect((await anyone.post(`/requests/portal/${portal.uuid}`, { title: "Steal", files: [{ id: own!.id, claim: portalClaim(own!.id) }] })).status).toBe(400);
     expect((await anyone.post("/requests/portal/nope", { title: "x" })).status).toBe(404);
 
     const order = await ok(admin.patch(`/requests/${sent.id}/approve`, {}));
@@ -237,12 +248,13 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     const { readObject } = await import("../../server/lib/storage.ts");
     const portal = await ok(admin.post("/request-portals", { title: "Clean", fields: [{ type: "FILES" }] }));
     await freshAllowances();
-    const upload = async () => (await ok<Row[]>(portalUpload(portal.uuid)))[0]!.id as number;
-    const [claimed, onAsset, abandoned, recent] = [await upload(), await upload(), await upload(), await upload()];
+    const upload = async () => (await ok<Row[]>(portalUpload(portal.uuid)))[0]!;
+    const uploads = [await upload(), await upload(), await upload(), await upload()];
+    const [claimed, onAsset, abandoned, recent] = uploads.map((f) => f.id as number) as [number, number, number, number];
     const form = new FormData();
     form.append("files", new File([PNG], "own.png", { type: "image/png" }));
     const [own] = await ok<Row[]>(admin.request("POST", "/files/upload?hidden=true&type=IMAGE", form));
-    await ok(server.client().post(`/requests/portal/${portal.uuid}`, { title: "Kept", files: [{ id: claimed }] }));
+    await ok(server.client().post(`/requests/portal/${portal.uuid}`, { title: "Kept", files: [claimOf(uploads[0]!)] }));
     await ok(admin.post("/assets", { name: "Pictured", image: { id: onAsset } }));
 
     const age = (ids: number[], hours: number) =>
@@ -250,7 +262,7 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     await age([claimed, onAsset, abandoned, own!.id], 25);
     await age([recent], 23.5);
     // Too old to claim, not yet old enough to remove.
-    expect((await server.client().post(`/requests/portal/${portal.uuid}`, { title: "Late", files: [{ id: recent }] })).status).toBe(400);
+    expect((await server.client().post(`/requests/portal/${portal.uuid}`, { title: "Late", files: [claimOf(uploads[3]!)] })).status).toBe(400);
 
     const all = [claimed, onAsset, abandoned, recent, own!.id as number];
     const rows = () => asSystem(() => data.db.select({ id: data.file.id, path: data.file.path }).from(data.file).where(inArray(data.file.id, all)));

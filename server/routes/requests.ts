@@ -12,7 +12,7 @@ import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { publicJson } from "../lib/nul-byte-guard.ts";
 import { assertCan, assertCanDelete, can } from "../lib/permissions.ts";
-import { PORTAL_CLAIM_MS, uploadedThrough } from "../lib/portal-uploads.ts";
+import { PORTAL_CLAIM_MS, uploadedThrough, zPortalUpload } from "../lib/portal-uploads.ts";
 import { searchCriteria, searchRows } from "../lib/search.ts";
 import { assertAttachable, assertRefs, findOwned } from "../lib/tenant.ts";
 import { localeOfLanguage } from "../lib/recipients.ts";
@@ -24,7 +24,7 @@ import { cleanText } from "../services/sanitize.ts";
 import { workOrderShow } from "../services/work-order-dto.ts";
 import { expandLocations } from "../services/work-order-search.ts";
 import { asCompanies } from "../db/scope.ts";
-import { zShort, zRef, zRequiredRef, complete } from "../lib/inputs.ts";
+import { zShort, zRef, complete } from "../lib/inputs.ts";
 
 export const router = Router();
 export const publicRouter = Router();
@@ -127,6 +127,7 @@ router.delete("/requests/:id", requireClient, async (req, res) => {
   res.json(ok("Deleted successfully"));
 });
 
+const zPortalFile = zPortalUpload.nullish().transform((id) => id ?? null);
 /** What an anonymous submitter may set: never the company's users, teams or private files. */
 const portalInput = z.object({
   title: baseShape.title,
@@ -136,9 +137,9 @@ const portalInput = z.object({
   dueDate: baseShape.dueDate,
   asset: zRef,
   location: zRef,
-  image: zRef,
-  files: z.array(zRequiredRef).max(20).nullish(),
-  audioDescription: zRef,
+  image: zPortalFile,
+  files: z.array(zPortalUpload).max(20).nullish(),
+  audioDescription: zPortalFile,
 });
 
 /** Only files uploaded through this portal lately, not yet part of a request. */
