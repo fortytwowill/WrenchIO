@@ -89,12 +89,27 @@ export async function tryReset(account: string, address: string): Promise<boolea
   return (await tryConsume("resetPassword", `${account}|${address}`)) && (await tryConsume("resetPasswordAccount", account));
 }
 
-/** Invitation mail from one company, counted for each address too. Per company first, so one cannot use up another's. */
+/** Gives back what `tryConsume` took. Reading a bucket never counts more than its capacity. */
+async function giveBack(limit: Limit, key: string, cost: number): Promise<void> {
+  const { tokens } = rateLimitBucket;
+  const restored = LIMITS[limit].map((_, i) => sql`${tokens}[${sql.raw(String(i + 1))}] + ${cost}::float8`);
+  await systemDb
+    .update(rateLimitBucket)
+    .set({ tokens: sql`array[${sql.join(restored, sql`, `)}]` })
+    .where(eq(rateLimitBucket.key, bucketKey(limit, key)));
+}
+
+/** Invitation mail from one company, counted for each address too. A refusal costs neither the company nor any address. */
 export async function tryInvite(companyId: number, emails: string[]): Promise<boolean> {
-  if (!(await tryConsume("invitation", `${companyId}`, emails.length))) return false;
-  for (const email of emails) {
+  const wanted: [Limit, string, number][] = emails.flatMap((email): [Limit, string, number][] => {
     const to = email.toLowerCase();
-    if (!(await tryConsume("invitationRecipient", `${companyId}|${to}`)) || !(await tryConsume("invitationRecipientTotal", to))) return false;
+    return [["invitationRecipient", `${companyId}|${to}`, 1], ["invitationRecipientTotal", to, 1]];
+  });
+  wanted.push(["invitation", `${companyId}`, emails.length]);
+  for (const [at, take] of wanted.entries()) {
+    if (await tryConsume(...take)) continue;
+    for (const taken of wanted.slice(0, at)) await giveBack(...taken);
+    return false;
   }
   return true;
 }

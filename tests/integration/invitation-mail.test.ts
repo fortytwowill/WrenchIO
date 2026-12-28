@@ -42,6 +42,20 @@ describe.skipIf(!TEST_DATABASE_URL)("invitation mail", () => {
     expect((await (await company())([guest])).status).toBe(200);
   });
 
+  it("takes nothing for a request it refuses", async () => {
+    const invite = await company();
+    const [limited, other] = [address(), address()];
+    for (let i = 0; i < 3; i++) expect((await invite([limited])).status).toBe(200);
+    // One address over its limit refuses the list, which must cost neither the company nor the others.
+    const list = Array.from({ length: 95 }, address);
+    for (let i = 0; i < 4; i++) expect((await invite([other, ...list, limited])).status).toBe(429);
+    expect((await invite([other, ...list])).status).toBe(200);
+    // The company's 100 are used up now: being refused for that costs the address nothing either.
+    for (let i = 0; i < 10; i++) expect((await invite([address(), other])).status).toBe(429);
+    expect((await (await company())([other])).status).toBe(200);
+    expect(box.to(other)).toHaveLength(2);
+  }, 60_000);
+
   it("stops one mailbox being filled from many companies", async () => {
     const guest = address();
     for (let i = 0; i < 5; i++) {
