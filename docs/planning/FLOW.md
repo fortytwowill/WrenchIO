@@ -121,7 +121,8 @@ What completing can require (`server/services/work-order-status.ts`):
 - **Meter trigger.** A reading past the threshold creates a work order.
 - **Purchase order.** A new one starts as pending. Approving adds the quantities to stock; it cannot be
   approved twice. After that its part lines are fixed, and only someone who may approve orders edits its details. A
-  workflow that approves or rejects follows the same rules, and leaves an order without parts pending.
+  workflow that approves or rejects follows the same rules, and leaves an order without parts pending. It
+  decides only on pending orders: one that was rejected waits for a person.
 - **Edit a part.** The quantity is saved only when it was changed in the form. If the stock moved since the
   form was opened, a changed quantity is refused and the form says to open it again.
 - **Import.** Choose a CSV file, match columns, review, import; row errors are listed. Negative part numbers and

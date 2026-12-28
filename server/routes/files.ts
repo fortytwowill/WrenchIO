@@ -1,5 +1,5 @@
 import { zName } from "../lib/inputs.ts";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { type Request, type Response, Router } from "express";
 import multer, { MulterError } from "multer";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import {
   db, systemDb,
   file,
   requestPortal,
+  requestPortalField,
   tAssetFileAssociations,
   tLocationFileAssociations,
   tPartFileAssociations,
@@ -25,7 +26,7 @@ import { body, intParam, ok } from "../lib/http.ts";
 import { assertCan, can } from "../lib/permissions.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { portalFolder } from "../lib/portal-uploads.ts";
-import { orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
+import { giveBack, orTooManyRequests, tryConsume } from "../lib/rate-limit.ts";
 import { searchCriteria, searchRows, type SearchFields } from "../lib/search.ts";
 import { logFailure } from "../lib/sentry.ts";
 import { deleteObject, objectKey, putObject, safeContentType } from "../lib/storage.ts";
@@ -157,15 +158,21 @@ router.post("/files/upload", async (req, res) => {
 publicRouter.post("/files/upload/request-portal/:uuid", async (req, res) => {
   await orTooManyRequests(tryConsume("portalUpload", addressKey(req.ip)));
   const [portal] = await systemDb
-    .select({ uuid: requestPortal.uuid, companyId: requestPortal.companyId })
+    .select({ id: requestPortal.id, uuid: requestPortal.uuid, companyId: requestPortal.companyId })
     .from(requestPortal)
     .where(eq(requestPortal.uuid, req.params.uuid));
   if (!portal) throw notFound("files.portalNotFound");
+  const asked = and(eq(requestPortalField.requestPortalId, portal.id), inArray(requestPortalField.type, ["IMAGE", "FILES"]));
+  if (!(await systemDb.$count(requestPortalField, asked))) throw forbidden();
   const megabytes = Math.max(PORTAL_MIN_MB, Math.ceil(declaredSize(req) / MB));
   await orTooManyRequests(tryConsume("portalUploadTotal", portal.uuid, megabytes));
   // Anonymous: from here on, the portal company's rows only.
   await asCompanies([portal.companyId], async () => {
-    const files = await receiveFiles(req, res);
+    const files = await receiveFiles(req, res).catch(async (error: unknown) => {
+      // Nothing arrived whole. Announcing large files and leaving must not use up everyone's allowance.
+      await giveBack("portalUploadTotal", portal.uuid, megabytes);
+      throw error;
+    });
     const { type } = uploadParams.pick({ type: true }).parse({ ...req.query, ...req.body });
     res.json(
       await storeFiles(files, {
@@ -197,9 +204,11 @@ router.post("/files/search", async (req, res) => {
   res.json(await searchRows(file, fields, criteria, scope, (rows) => rows.map(fileShow)));
 });
 
+const mayOpen = (row: typeof file.$inferSelect) => can("view", "FILES") && (can("viewOther", "FILES") || row.createdBy === actor().id);
+
 router.get("/files/:id", async (req, res) => {
   const row = await findOwned(file, intParam(req));
-  if (!can("view", "FILES") || (!can("viewOther", "FILES") && row.createdBy !== actor().id)) throw forbidden();
+  if (!mayOpen(row)) throw forbidden();
   res.json(fileShow(row));
 });
 
@@ -208,7 +217,8 @@ router.patch("/files/:id", requireClient, async (req, res) => {
   if (!can("editOther", "FILES") && row.createdBy !== actor().id) throw forbidden();
   const { name } = body(req, z.object({ name: zName }));
   const [saved] = await db.update(file).set({ name, updatedBy: actor().id }).where(eq(file.id, row.id)).returning();
-  res.json(fileShow(saved!));
+  // The right to rename a file is not the right to download it.
+  res.json({ ...fileShow(saved!), ...(!mayOpen(saved!) && { url: null }) });
 });
 
 router.delete("/files/:id", requireClient, async (req, res) => {

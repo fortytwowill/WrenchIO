@@ -11,6 +11,7 @@ import {
   averageAge,
   buckets,
   COMPLETE,
+  countedWhere,
   createdBetween,
   days,
   diff,
@@ -88,6 +89,7 @@ router.get(`${base}/mobile/overview`, requireClient, async (req, res) => {
   const who = actor();
   const all = await workOrders(
     eq(workOrder.companyId, who.companyId),
+    countedWhere(),
     req.query.assignedToMe === "true" ? assignedToUser(who.id) : undefined,
   );
   const active = all.filter((w) => !w.archived && w.status !== COMPLETE);
@@ -106,7 +108,7 @@ router.get(`${base}/mobile/overview`, requireClient, async (req, res) => {
 
 router.get(`${base}/mobile/complete-compliant`, requireClient, async (_req, res) => {
   const weekStart = addDays(startOfDay(new Date()), -7);
-  const all = await workOrders(eq(workOrder.companyId, actor().companyId));
+  const all = await workOrders(eq(workOrder.companyId, actor().companyId), countedWhere());
   const done = completed(all);
   const compliant = done.filter(isCompliant);
   const now = new Date();

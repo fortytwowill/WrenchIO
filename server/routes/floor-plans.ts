@@ -61,6 +61,7 @@ router.post("/floor-plans", requireClient, async (req, res) => {
   const input = body(req, createBody);
   if (input.location == null) throw badRequest("errors.invalidReference", { field: "location" });
   await assertRefs(location, "location", input.location);
+  await checkLocation(input.location, "edit");
   await assertRefs(file, "image", input.image);
   await assertAttachable([input.image]);
   const [row] = await db

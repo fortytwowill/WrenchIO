@@ -9,6 +9,7 @@ import { can } from "../../lib/permissions.ts";
 import { findOwned } from "../../lib/tenant.ts";
 import {
   buckets,
+  countedWhere,
   COMPLETE,
   createdBetween,
   days,
@@ -275,8 +276,8 @@ router.post(`${base}/downtimes/costs`, requireClient, async (req, res) => {
   );
 });
 
-async function allCost(rows: WorkOrderRow[]): Promise<number> {
-  const costs = await workOrderCosts(rows);
+async function allCost(rows: WorkOrderRow[], options?: { visibleRates: boolean }): Promise<number> {
+  const costs = await workOrderCosts(rows, options);
   return costs.partCost + costs.additionalCost + (includeLabor() ? costs.laborCost : 0);
 }
 
@@ -320,7 +321,7 @@ router.post(`${base}/:id/overview`, requireClient, async (req, res) => {
   const found = await findOwned(asset, intParam(req));
   if (!can("view", "ASSETS") || !(can("viewOther", "ASSETS") || found.createdBy === actor().id)) throw forbidden();
   const id = found.id;
-  const rows = await workOrders(eq(workOrder.assetId, id), inRange(workOrder.createdAt, range));
+  const rows = await workOrders(eq(workOrder.assetId, id), inRange(workOrder.createdAt, range), countedWhere());
   const events = await downtimes(eq(assetDowntime.assetId, id), inRange(assetDowntime.startsOn, range));
   const since = found.inServiceDate ?? found.createdAt;
   const from = range.start > since ? range.start : since;
@@ -339,6 +340,6 @@ router.post(`${base}/:id/overview`, requireClient, async (req, res) => {
     mttr: intDiv(Math.trunc(workedSeconds(await laborsOf(rows)) / 60), rows.length),
     downtime: sum(events, (d) => d.duration),
     uptime,
-    totalCost: await allCost(rows),
+    totalCost: await allCost(rows, { visibleRates: !can("view", "ANALYTICS") }),
   });
 });

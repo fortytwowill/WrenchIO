@@ -74,7 +74,7 @@ const fieldBody = z.object({
 
 router.patch("/custom-fields/reorder", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
-  const ids = body(req, z.array(z.number().int()));
+  const ids = body(req, z.array(z.number().int()).max(1000).refine((all) => new Set(all).size === all.length));
   const settingsId = actor().companySettings.id;
   const rows = ids.length ? await db.select().from(customField).where(inArray(customField.id, ids)) : [];
   for (const id of ids) {

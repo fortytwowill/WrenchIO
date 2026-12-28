@@ -26,6 +26,7 @@ export function securityHeaders(req: Request, res: Response, next: NextFunction)
     "permissions-policy": "camera=(self), microphone=(), geolocation=(self)",
     ...(https ? { "strict-transport-security": "max-age=31536000; includeSubDomains" } : {}),
   });
-  if (req.path.startsWith("/api/")) res.set("cache-control", "no-store");
+  // Routes match in any case, so this must too.
+  if (req.path.toLowerCase().startsWith("/api/")) res.set("cache-control", "no-store");
   next();
 }

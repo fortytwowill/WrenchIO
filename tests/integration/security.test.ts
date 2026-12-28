@@ -833,7 +833,8 @@ describe.skipIf(!TEST_DATABASE_URL)("review findings", () => {
     for (const [i, barcode] of barcodes.entries()) await made(a.client, "POST", "/parts", { name: `Formula ${i}`, barcode });
     const link = new URL((await made(a.client, "GET", "/export/parts")).message);
     const csv = await (await fetch(`${server.url}${link.pathname}${link.search}`)).text();
-    for (const barcode of barcodes.slice(0, 4)) expect(csv).toContain(`"'${barcode}`);
+    // The second sign follows a line break, where a spreadsheet may start a new cell: it gets a quote of its own.
+    for (const barcode of barcodes.slice(0, 4)) expect(csv).toContain(`"'${barcode.replace("\n", "\n'")}`);
     for (const barcode of barcodes.slice(4)) {
       expect(csv).toContain(barcode);
       expect(csv).not.toContain(`'${barcode}`);

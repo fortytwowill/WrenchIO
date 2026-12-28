@@ -1,4 +1,5 @@
 /** Preventive maintenance, requests, the request portal, workflows and meter triggers. */
+import { connect } from "node:net";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
@@ -195,7 +196,7 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
   test("each portal takes only so many megabytes, whoever sends them", async () => {
     // Server modules are imported late: they read the environment startServer() sets.
     const { tryConsume } = await import("../../server/lib/rate-limit.ts");
-    const [full, open] = [await ok(admin.post("/request-portals", { title: "Full", fields: [] })), await ok(admin.post("/request-portals", { title: "Open", fields: [] }))];
+    const [full, open] = [await ok(admin.post("/request-portals", { title: "Full", fields: [{ type: "FILES" }] })), await ok(admin.post("/request-portals", { title: "Open", fields: [{ type: "FILES" }] }))];
     await freshAllowances();
     expect(await tryConsume("portalUploadTotal", full.uuid, 495)).toBe(true);
     // 5 MB are left: 11 MB do not fit and take nothing, then one small upload counts as all 5.
@@ -205,10 +206,36 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
     expect((await portalUpload(open.uuid)).status).toBe(200);
   });
 
+  test("a portal that asks for no files takes none", async () => {
+    const [silent, photos] = [await ok(admin.post("/request-portals", { title: "Silent", fields: [{ type: "CONTACT" }] })), await ok(admin.post("/request-portals", { title: "Photos", fields: [{ type: "IMAGE" }] }))];
+    await freshAllowances();
+    expect((await portalUpload(silent.uuid)).status).toBe(403);
+    expect((await portalUpload(photos.uuid)).status).toBe(200);
+  });
+
+  test("an upload that is announced but never sent leaves a portal's allowance alone", async () => {
+    const { tryConsume } = await import("../../server/lib/rate-limit.ts");
+    const portal = await ok(admin.post("/request-portals", { title: "Announced", fields: [{ type: "FILES" }] }));
+    await freshAllowances();
+    const held = async () => (await asSystem(() => data.db.select({ tokens: data.rateLimitBucket.tokens }).from(data.rateLimitBucket))).map((b) => Math.min(...b.tokens));
+    expect(await tryConsume("portalUploadTotal", portal.uuid, 5)).toBe(true);
+    expect(await held()).toEqual([495]);
+    const { hostname, port } = new URL(server.url);
+    const socket = connect(Number(port), hostname);
+    socket.on("error", () => {});
+    socket.write(
+      `POST /api/files/upload/request-portal/${portal.uuid}?type=IMAGE HTTP/1.1\r\nHost: x\r\nContent-Type: multipart/form-data; boundary=b\r\nContent-Length: ${90 * 1024 * 1024}\r\n\r\n--b\r\n`,
+    );
+    // Taken while it lasts, so many at once cannot pass the limit either.
+    await expect.poll(async () => Math.max(...(await held()))).toBeLessThan(410);
+    socket.destroy();
+    await expect.poll(async () => Math.max(...(await held()))).toBeGreaterThanOrEqual(495);
+  });
+
   test("portal uploads nothing points at are removed after a day", async () => {
     const { default: cleanUp } = await import("../../server/jobs/portal-upload-cleanup.job.ts");
     const { readObject } = await import("../../server/lib/storage.ts");
-    const portal = await ok(admin.post("/request-portals", { title: "Clean", fields: [] }));
+    const portal = await ok(admin.post("/request-portals", { title: "Clean", fields: [{ type: "FILES" }] }));
     await freshAllowances();
     const upload = async () => (await ok<Row[]>(portalUpload(portal.uuid)))[0]!.id as number;
     const [claimed, onAsset, abandoned, recent] = [await upload(), await upload(), await upload(), await upload()];

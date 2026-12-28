@@ -96,7 +96,7 @@ export async function tryReset(account: string, address: string): Promise<boolea
 }
 
 /** Gives back what `tryConsume` took. Reading a bucket never counts more than its capacity. */
-async function giveBack(limit: Limit, key: string, cost: number): Promise<void> {
+export async function giveBack(limit: Limit, key: string, cost: number): Promise<void> {
   const { tokens } = rateLimitBucket;
   const restored = LIMITS[limit].map((_, i) => sql`${tokens}[${sql.raw(String(i + 1))}] + ${cost}::float8`);
   await systemDb

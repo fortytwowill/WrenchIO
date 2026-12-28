@@ -33,6 +33,15 @@ describe.skipIf(!TEST_DATABASE_URL)("custom field limits", () => {
     expect((await admin.patch(`/custom-fields/${full.body.id}`, { options: numbered(501) })).status).toBe(400);
   });
 
+  test("puts each field in its new place once", async () => {
+    const [first, second] = [(await field(["a"])).body.id, (await field(["b"])).body.id];
+    expect((await admin.patch("/custom-fields/reorder", Array.from({ length: 5000 }, () => first))).status).toBe(400);
+    expect((await admin.patch("/custom-fields/reorder", [first, first])).status).toBe(400);
+    expect((await admin.patch("/custom-fields/reorder", [second, first])).status).toBe(200);
+    const order = (await admin.get<Row[]>("/custom-fields")).body.map((f) => f.id).filter((id) => id === first || id === second);
+    expect(order).toEqual([second, first]);
+  });
+
   test("lists values without repeating the options of their field", async () => {
     const { body } = await field(["a", "b"]);
     await vendor([{ id: body.id, value: "a" }]);

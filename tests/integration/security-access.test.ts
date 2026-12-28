@@ -168,6 +168,17 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("renaming a file", () => {
+    it("gives no download link to someone who may not open it", async () => {
+      const id = await upload(admin);
+      const renamer = await custom("renamer", { viewPermissions: ["FILES"], editOtherPermissions: ["FILES"], createPermissions: ["FILES"] });
+      expect(await status(renamer.client, "GET", `/files/${id}`)).toBe(403);
+      expect(await made(renamer.client, "PATCH", `/files/${id}`, { name: "new.txt" })).toMatchObject({ name: "new.txt", url: null });
+      for (const [client, file] of [[admin, id], [renamer.client, await upload(renamer.client)]] as const)
+        expect((await made(client, "PATCH", `/files/${file}`, { name: "own.txt" })).url).toContain("/storage/");
+    });
+  });
+
   describe("API keys", () => {
     it("are listed, read and deleted only by the person they act for, and never show what is stored", async () => {
       const colleague = await custom("settings", { viewPermissions: ["SETTINGS"] });
@@ -421,6 +432,51 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("figures outside the analytics pages", () => {
+    it("count only work orders and rates the person may see", async () => {
+      const range = { start: "2020-01-01T00:00:00.000Z", end: "2100-01-01T00:00:00.000Z" };
+      const viewer = await custom("figures", { viewPermissions: ["ASSETS", "WORK_ORDERS"], viewOtherPermissions: ["ASSETS"] });
+      const analyst = await custom("analyst", { viewPermissions: ["ASSETS", "ANALYTICS"], viewOtherPermissions: ["ASSETS"] });
+      const asset = (await made(admin, "POST", "/assets", { name: "measured" })).id;
+      const order = async (cost: number, more: object = {}) => {
+        const { id } = await made(admin, "POST", "/work-orders", { title: "measured", asset: ref(asset), ...more });
+        await made(admin, "POST", "/additional-costs", { description: "part", cost, workOrder: ref(id), includeToTotalCost: true });
+        return id as number;
+      };
+      await order(1000);
+      const shown = await order(5, { primaryUser: ref(viewer.id) });
+      await data.systemDb.insert(data.labor).values(
+        [adminId, viewer.id].map((assignedToId, i) => ({
+          workOrderId: shown, companyId, assignedToId, hourlyRate: i ? 10 : 700, duration: 3600, includeToTotalTime: true, logged: true, isDemo: false,
+        })),
+      );
+      const total = async (client: Client) => (await made(client, "POST", `/analytics/assets/${asset}/overview`, range)).totalCost;
+      expect(await total(viewer.client)).toBe(15);
+      expect(await total(analyst.client)).toBe(1715);
+
+      const open = async (client: Client) => (await made(client, "GET", "/analytics/work-orders/mobile/overview")).open;
+      expect(await open(viewer.client)).toBe(1);
+      expect(await open(analyst.client)).toBeGreaterThan(1);
+      const outsider = await custom("nothing", { viewPermissions: ["ASSETS"] });
+      expect(await open(outsider.client)).toBe(0);
+      const done = await made(admin, "POST", "/work-orders", { title: "done" });
+      await data.systemDb.update(data.workOrder).set({ status: 3, completedOn: new Date() }).where(eq(data.workOrder.id, done.id));
+      const complete = async (client: Client) => (await made(client, "GET", "/analytics/work-orders/mobile/complete-compliant")).complete;
+      expect(await complete(viewer.client)).toBe(0);
+      expect(await complete(analyst.client)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("downtime", () => {
+    it("does not tell when an asset the person may not see went into service", async () => {
+      const id = (await made(admin, "POST", "/assets", { name: "hidden", inServiceDate: "2020-05-01T00:00:00.000Z" })).id;
+      const report = (client: Client, startsOn: string) => status(client, "POST", "/asset-downtimes", { asset: ref(id), startsOn, duration: 60 });
+      for (const day of ["2019-01-01T00:00:00.000Z", "2021-01-01T00:00:00.000Z"]) expect(await report(requester.client, day), day).toBe(403);
+      expect(await report(admin, "2019-01-01T00:00:00.000Z")).toBe(406);
+      expect(await report(admin, "2021-01-01T00:00:00.000Z")).toBe(200);
+    });
+  });
+
   describe("purchase orders", () => {
     let buyer: { client: Client; id: number };
     let part: number;
@@ -482,6 +538,22 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(requester.client, "GET", path)).toBe(403);
       expect(await status(requester.client, "PATCH", path, { quantity: 2 })).toBe(403);
       expect(await status(requester.client, "DELETE", path)).toBe(403);
+    });
+
+    it("each show their own lines in a list, and none when they have none", async () => {
+      const second = await newPart();
+      for (const partQuantities of [[line(1), line(2, second)], [], [line(3, second)]]) await made(buyer.client, "POST", "/purchase-orders", { name: "listed", partQuantities });
+      const { content } = await made(admin, "POST", "/purchase-orders/search", { filterFields: [{ field: "name", operation: "eq", value: "listed" }], sortField: "id", direction: "ASC" });
+      expect(content.map((o: any) => o.partQuantities.map((l: any) => [l.part.id, l.quantity]))).toEqual([[[part, 1], [second, 2]], [], [[second, 3]]]);
+      for (const o of content) expect(o.revision).toBe((await made(admin, "GET", `/purchase-orders/${o.id}`)).revision);
+    });
+
+    it("share no line with a work order", async () => {
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "apart" })).id;
+      const work = (await made(admin, "POST", "/work-orders", { title: "apart" })).id;
+      expect(await status(admin, "POST", "/part-quantities", { ...line(1), purchaseOrder: ref(id), workOrder: ref(work) })).toBe(400);
+      for (const holder of [{ purchaseOrder: ref(id) }, { workOrder: ref(work) }])
+        expect(await status(admin, "POST", "/part-quantities", { ...line(0), ...holder })).toBe(200);
     });
 
     it("take only parts of the company, all or nothing", async () => {
@@ -584,6 +656,94 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       const pending = await made(own, "POST", "/purchase-orders", { name: "pending", partQuantities: [line(9, item)] });
       expect((await made(own, "PATCH", `/purchase-orders/${pending.id}`, { name: "pending", vendor: ref(bad) })).status).toBe("REJECTED");
       expect(await count()).toBe(7);
+    });
+  });
+
+  describe("a workflow rule that approves", () => {
+    /** A company with one rule: it approves what names `good`, not what names `bad`. */
+    async function ruled(kind: "order" | "request") {
+      const own = (await server.signUp("ruled")).client;
+      const isOrder = kind === "order";
+      const make = async (path: string, body: object) => (await made(own, "POST", path, body)).id as number;
+      const target = (name: string) =>
+        isOrder ? make("/vendors", { name, companyName: name, rate: 1, customFields: [] }) : make("/assets", { name });
+      const [good, bad] = [await target("good"), await target("bad")];
+      const part = isOrder ? await make("/parts", { name: "item", cost: 1, quantity: 0 }) : 0;
+      const field = isOrder ? "vendor" : "asset";
+      const rule = await make("/workflows", {
+        title: "auto",
+        mainCondition: isOrder ? "PURCHASE_ORDER_CREATED" : "REQUEST_CREATED",
+        action: isOrder ? { purchaseOrderAction: "APPROVE" } : { requestAction: "APPROVE", assetStatus: "OPERATIONAL" },
+        secondaryConditions: [{ [isOrder ? "purchaseOrderCondition" : "requestCondition"]: isOrder ? "VENDOR_IS" : "ASSET_IS", [field]: ref(good) }],
+      });
+      const path = isOrder ? "/purchase-orders" : "/requests";
+      const create = async (to: number) =>
+        (await made(own, "POST", path, { ...(isOrder ? { name: "r", partQuantities: [{ quantity: 1, part: ref(part) }] } : { title: "r" }), [field]: ref(to) })).id as number;
+      const approved = async (id: number) => {
+        const record = await made(own, "GET", `${path}/${id}`);
+        return isOrder ? record.status === "APPROVED" : record.workOrder !== null;
+      };
+      return { own, good, bad, part, rule, create, approved, table: isOrder ? data.purchaseOrder : data.request, set: isOrder ? { vendorId: bad } : { assetId: bad } };
+    }
+    const waiting = async (count: number) => {
+      while ((await server.lockWaits()) < count) continue;
+    };
+
+    it.each(["order", "request"] as const)("tests the %s again once it is locked", async (kind) => {
+      const { good, bad, create, approved, table, set } = await ruled(kind);
+      expect(await approved(await create(good))).toBe(true);
+      expect(await approved(await create(bad))).toBe(false);
+
+      const { sql, desc } = await import("drizzle-orm");
+      const [rulesHeld, rowHeld] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      let created: Promise<number> | undefined;
+      let changing: Promise<unknown> | undefined;
+      // The rules wait while the new record is locked; then they match it, and wait again to decide.
+      await data.systemDb.transaction(async (tx) => {
+        await tx.execute(sql`lock table workflow in access exclusive mode`);
+        created = create(good);
+        await waiting(1);
+        changing = data.systemDb.transaction(async (other) => {
+          const [row] = await other.select({ id: table.id }).from(table).orderBy(desc(table.id)).limit(1).for("update");
+          rowHeld.resolve();
+          await rulesHeld.promise;
+          await waiting(1);
+          await other.update(table).set(set as object).where(eq(table.id, row!.id));
+        });
+        await rowHeld.promise;
+      });
+      rulesHeld.resolve();
+      await changing;
+      expect(await approved(await created!)).toBe(false);
+    });
+
+    it("never runs without its conditions because it is being deleted", async () => {
+      const { bad, rule, create, approved } = await ruled("order");
+      const { sql } = await import("drizzle-orm");
+      let created: Promise<number> | undefined;
+      await data.systemDb.transaction(async (tx) => {
+        await tx.execute(sql`lock table workflow_secondary_conditions in access exclusive mode`);
+        created = create(bad);
+        await waiting(1);
+        await tx.delete(data.workflowSecondaryConditions).where(eq(data.workflowSecondaryConditions.workflowId, rule));
+        await tx.delete(data.workflow).where(eq(data.workflow.id, rule));
+      });
+      expect(await approved(await created!)).toBe(false);
+    });
+
+    it("leaves an order a person rejected to people", async () => {
+      const { own, good, bad, create, approved } = await ruled("order");
+      await made(own, "POST", "/workflows", {
+        title: "again",
+        mainCondition: "PURCHASE_ORDER_UPDATED",
+        action: { purchaseOrderAction: "APPROVE" },
+        secondaryConditions: [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(good) }],
+      });
+      const [rejected, open] = [await create(bad), await create(bad)];
+      await made(own, "PATCH", `/purchase-orders/${rejected}/respond?approved=false`);
+      for (const id of [rejected, open]) await made(own, "PATCH", `/purchase-orders/${id}`, { vendor: ref(good) });
+      expect([await approved(rejected), await approved(open)]).toEqual([false, true]);
+      await made(own, "PATCH", `/purchase-orders/${rejected}/respond?approved=true`);
     });
   });
 

@@ -112,7 +112,7 @@ router.patch("/requests/:id/approve", requireClient, async (req, res) => {
   // Approval makes a work order.
   assertCan("create", "WORK_ORDERS");
   const { assetStatus } = body(req, z.object({ assetStatus: z.enum(AssetStatus).nullish() }));
-  res.json(await workOrderShow(await approveRequest(intParam(req), assetStatus ?? null, false)));
+  res.json(await workOrderShow((await approveRequest(intParam(req), assetStatus ?? null))!));
 });
 
 router.patch("/requests/:id/cancel", requireClient, async (req, res) => {
