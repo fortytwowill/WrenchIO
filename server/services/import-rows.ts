@@ -11,6 +11,11 @@ import { badRequest, HttpError } from "../lib/errors.ts";
 import { IMPORT_COLUMNS, matchHeader, normalizeHeader, type ImportColumn } from "./import-columns.ts";
 
 const MAX_ROWS = 10_000;
+const MAX_COLUMNS = 500;
+/** What a spreadsheet cell holds. */
+const MAX_LIST_LENGTH = 32_767;
+/** Rows times required fields has no useful end; the page shows the first few. */
+const MAX_ISSUES = 1_000;
 
 export interface ImportIssue {
   row: number | null;
@@ -40,6 +45,11 @@ export function issue(
 
 export const rowFailure = (row: number, field: string | null, key: string, params?: Record<string, unknown>): ImportFailure =>
   new ImportFailure([issue(row, field, key, params)]);
+
+/** Collects a problem, and gives up on the file once there are enough of them. */
+function collect(issues: ImportIssue[], found: ImportIssue): void {
+  if (issues.push(found) === MAX_ISSUES) throw new ImportFailure(issues);
+}
 
 export interface RawRow {
   spreadsheetRow: number;
@@ -81,7 +91,11 @@ export function csvRows(
     delimitersToGuess: [actor().preferences.csvSeparator ?? ",", ",", ";", "\t", "|"],
   });
   const [headers, ...lines] = parsed.data;
-  if (!headers) return [];
+  if (!headers) throw badRequest("data.noRows");
+  // Before anything is done per column and per line.
+  if (headers.length > MAX_COLUMNS) throw new HttpError(400, "data.tooManyColumns", { max: MAX_COLUMNS });
+  assertRowCount(lines);
+  const labels = fields.map((f) => normalizeHeader(f.label));
   const columns: ImportColumn[] = IMPORT_COLUMNS[entity];
   const targets = headers.map((header) => {
     if (mapping) return Object.hasOwn(mapping, header) ? mapping[header]! : null;
@@ -89,7 +103,8 @@ export function csvRows(
     if (numbered) return `customField_${numbered}`;
     const builtIn = matchHeader(columns, header);
     if (builtIn) return builtIn;
-    const field = fields.filter((f) => normalizeHeader(f.label) === normalizeHeader(header));
+    const wanted = normalizeHeader(header);
+    const field = fields.filter((_, i) => labels[i] === wanted);
     return field.length === 1 ? `customField_${field[0]!.id}` : null;
   });
   return lines.map((line, index) => {
@@ -120,7 +135,7 @@ export function bodyRows(body: unknown): RawRow[] {
   }));
 }
 
-export function assertRowCount(rows: RawRow[]): void {
+export function assertRowCount(rows: unknown[]): void {
   if (!rows.length) throw badRequest("data.noRows");
   if (rows.length > MAX_ROWS) throw new HttpError(400, "data.tooManyRows", { max: MAX_ROWS });
 }
@@ -173,7 +188,9 @@ export class Row {
 
   list(key: string): string[] {
     const value = this.values[key];
-    const items = Array.isArray(value) ? value.map(String) : (this.text(key)?.split(",") ?? []);
+    const text = Array.isArray(value) ? value.join(",") : (this.text(key) ?? "");
+    if (text.length > MAX_LIST_LENGTH) throw rowFailure(this.number, key, "listTooLong", { max: MAX_LIST_LENGTH });
+    const items = Array.isArray(value) ? value.map(String) : text.split(",");
     return items.map((item) => item.trim()).filter(Boolean);
   }
 
@@ -208,12 +225,12 @@ export function typedRows(entity: ImportEntity, raw: RawRow[]): Row[] {
   for (const row of rows) {
     for (const { key, required, type, min } of columns) {
       if (row.text(key) === null) {
-        if (required) issues.push(issue(row.number, key, "requiredValue"));
+        if (required) collect(issues, issue(row.number, key, "requiredValue"));
       } else if (type === "number") {
         const value = row.num(key);
-        if (value === null) issues.push(issue(row.number, key, "invalidNumber"));
-        else if (min !== undefined && value < min) issues.push(issue(row.number, key, "numberTooLow", { min }));
-      } else if (type === "date" && row.date(key) === null) issues.push(issue(row.number, key, "invalidDate"));
+        if (value === null) collect(issues, issue(row.number, key, "invalidNumber"));
+        else if (min !== undefined && value < min) collect(issues, issue(row.number, key, "numberTooLow", { min }));
+      } else if (type === "date" && row.date(key) === null) collect(issues, issue(row.number, key, "invalidDate"));
     }
   }
   if (issues.length) throw new ImportFailure(issues);
@@ -263,10 +280,11 @@ export function validateCustomFields(
   existingIds: Set<number>,
 ): Map<Row, Map<number, string>> {
   const byId = new Map(fields.map((f) => [f.id, f]));
+  const required = fields.filter((f) => f.required);
   const issues: ImportIssue[] = [];
   const result = new Map<Row, Map<number, string>>();
   const fail = (row: Row, id: number, column: string, key: string) =>
-    issues.push(issue(row.number, `customField_${id}`, key, null, { column }));
+    collect(issues, issue(row.number, `customField_${id}`, key, null, { column }));
   for (const row of rows) {
     const supplied = new Set<number>();
     const filled = new Set<number>();
@@ -285,8 +303,8 @@ export function validateCustomFields(
       }
     }
     if (row.id === null || !existingIds.has(row.id)) {
-      for (const field of fields) {
-        if (field.required && !filled.has(field.id)) fail(row, field.id, field.label, "customRequired");
+      for (const field of required) {
+        if (!filled.has(field.id)) fail(row, field.id, field.label, "customRequired");
       }
     }
     result.set(row, values);

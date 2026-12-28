@@ -97,6 +97,8 @@ export default {
     invalidData: "Some rows could not be imported. Nothing was saved.",
     noRows: "The file has no rows to import.",
     tooManyRows: "The file has too many rows (maximum {{max}}).",
+    tooManyColumns: "The file has too many columns (maximum {{max}}).",
+    listTooLong: "This list is too long (maximum {{max}} characters).",
   },
   "fr-CA": {
     ID: "ID",
@@ -195,6 +197,8 @@ export default {
     invalidData: "Certaines lignes n'ont pas pu être importées. Rien n'a été enregistré.",
     noRows: "Le fichier ne contient aucune ligne à importer.",
     tooManyRows: "Le fichier contient trop de lignes (maximum {{max}}).",
+    tooManyColumns: "Le fichier contient trop de colonnes (maximum {{max}}).",
+    listTooLong: "Cette liste est trop longue (maximum {{max}} caractères).",
   },
   "es-419": {
     ID: "ID",
@@ -293,5 +297,7 @@ export default {
     invalidData: "No se pudieron importar algunas filas. No se guardó nada.",
     noRows: "El archivo no tiene filas para importar.",
     tooManyRows: "El archivo tiene demasiadas filas (máximo {{max}}).",
+    tooManyColumns: "El archivo tiene demasiadas columnas (máximo {{max}}).",
+    listTooLong: "Esta lista es demasiado larga (máximo {{max}} caracteres).",
   },
 };

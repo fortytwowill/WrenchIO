@@ -42,7 +42,6 @@ async function runImport(req: Request, res: Response, entity: ImportEntity): Pro
       if (!req.file) throw badRequest("errors.invalidField", { field: "file" });
       const fields = await customFieldDefinitions(entity);
       const rows = csvRows(entity, req.file.buffer.toString("utf8"), parseMapping(req.body?.mapping), fields);
-      assertRowCount(rows);
       res.json(await importRows(entity, rows, fields));
     } else {
       const rows = bodyRows(req.body);
