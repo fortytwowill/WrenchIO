@@ -47,6 +47,19 @@ async function actorFromApiKey(raw: string, req: Request): Promise<Actor> {
   return who;
 }
 
+/** Stops looking keys up for an address that sent too many that did not work. */
+async function limitFailures<T>(req: Request, lookUp: () => Promise<T>): Promise<T> {
+  if (!config.RATE_LIMIT_ENABLED) return lookUp();
+  const address = addressKey(req.ip);
+  await orTooManyRequests(tryConsume("failedKey", address, 0));
+  try {
+    return await lookUp();
+  } catch (error) {
+    if (error instanceof HttpError) await tryConsume("failedKey", address);
+    throw error;
+  }
+}
+
 async function actorFromSession(req: Request): Promise<Actor | null> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) return null;
@@ -59,7 +72,7 @@ async function actorFromSession(req: Request): Promise<Actor | null> {
 
 async function resolve(req: Request): Promise<Actor | null> {
   const key = req.get("x-api-key");
-  const who = key ? await actorFromApiKey(key, req) : await actorFromSession(req);
+  const who = key ? await limitFailures(req, () => actorFromApiKey(key, req)) : await actorFromSession(req);
   const header = req.get("x-locale");
   if (who && header) who.locale = localeFromTag(header);
   return who;

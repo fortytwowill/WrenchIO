@@ -15,6 +15,8 @@ export interface Mailbox {
   /** Mails sent to this address since the last `clear`. */
   to: (address: string) => Received[];
   clear: () => void;
+  /** While set, the server does not go on with a mail until this settles. */
+  hold?: Promise<void>;
   stop: () => void;
 }
 
@@ -92,7 +94,7 @@ export async function startMailbox(): Promise<Mailbox> {
         if (command === "RCPT") to.push(/<([^>]*)>/.exec(line)![1]!);
         if (command === "DATA") {
           data = true;
-          socket.write("354 go\r\n");
+          void Promise.resolve(box.hold).then(() => socket.write("354 go\r\n"));
         } else if (command === "QUIT") socket.end("221 bye\r\n");
         // As a real server answers for an unknown address: it names it.
         else if (command === "RCPT" && to.at(-1)!.startsWith("refused")) socket.write(`550 5.1.1 <${to.pop()}> unknown user\r\n`);
@@ -105,7 +107,7 @@ export async function startMailbox(): Promise<Mailbox> {
   await listening.promise;
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("no port");
-  return {
+  const box: Mailbox = {
     url: `smtp://127.0.0.1:${address.port}`,
     mails,
     to: (who) => mails.filter((m) => m.to.includes(who)),
@@ -115,6 +117,7 @@ export async function startMailbox(): Promise<Mailbox> {
       server.close();
     },
   };
+  return box;
 }
 
 /** Untranslated keys and unfilled placeholders, as a user would see them. */

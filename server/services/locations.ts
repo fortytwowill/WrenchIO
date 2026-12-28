@@ -17,7 +17,6 @@ import {
   vendor,
   type Tx,
 } from "../db/index.ts";
-import { companyLock } from "./hierarchy.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { auditFields, byIds, fileMini, fileThumbnail, locationMini, type LocationRow, userMinis, vendorMini, customerMini } from "../lib/dto.ts";
@@ -30,7 +29,7 @@ import { emitWebhook } from "../lib/webhooks.ts";
 import { customFieldValuesByOwner, setCustomFieldValues } from "./custom-fields.ts";
 import { linked, pick, setLinks, teamMinis, teamUsers, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
-import { refuseCycle } from "./hierarchy.ts";
+import { companyLock, lockTreeToDelete, refuseCycle } from "./hierarchy.ts";
 import { zShort, zNumber, zRef, zRefs, zCustomValues, zName, complete } from "../lib/inputs.ts";
 
 export const locationLinks = {
@@ -233,9 +232,11 @@ export async function patchLocation(id: number, input: Partial<LocationInput>) {
 }
 
 export async function deleteLocation(id: number): Promise<void> {
-  const row = await findOwned(location, id);
-  if (!can("deleteOther", "LOCATIONS") && row.createdBy !== actor().id) throw forbidden();
-  await db.delete(location).where(eq(location.id, id));
+  await findOwned(location, id);
+  await db.transaction(async (tx) => {
+    await lockTreeToDelete(tx, "LOCATIONS", id);
+    await tx.delete(location).where(eq(location.id, id));
+  });
 }
 
 export const listLocations = (where: SQL) => db.select().from(location).where(where).orderBy(asc(location.id));

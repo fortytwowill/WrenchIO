@@ -282,7 +282,11 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
       await receiver.stop(true);
     }
     const sent = got[1]!;
-    expect(sent.headers.get("x-webhook-signature")).toBe(createHmac("sha256", open(endpoint!.secret)).update(sent.body).digest("hex"));
+    const signed = (text: string) => createHmac("sha256", open(endpoint!.secret)).update(text).digest("hex");
+    expect(sent.headers.get("x-webhook-signature")).toBe(signed(sent.body));
+    const covered = ["timestamp", "id", "event"].map((name) => sent.headers.get(`x-webhook-${name}`));
+    expect(covered).not.toContain(null);
+    expect(sent.headers.get("x-webhook-signature-v2")).toBe(signed([...covered, sent.body].join(".")));
     expect(sent.headers.get("x-webhook-event")).toBe("NEW_WORK_ORDER");
     expect(sent.headers.get("x-webhook-id")).toBe(first[0].deliveryId);
     expect(JSON.parse(sent.body)).toMatchObject({ workOrderId: order.id, newWorkOrder: { title: "Hooked" } });

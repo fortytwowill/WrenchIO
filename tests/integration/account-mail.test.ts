@@ -36,6 +36,12 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     const url = new URL(link);
     return url.searchParams.get("token") ?? url.pathname.split("/").at(-1)!;
   };
+  /** Asks for a reset and waits for its mail, which follows the answer. */
+  async function requestReset(email: string, path = "/auth/request-password-reset"): Promise<void> {
+    const before = box.to(email).length;
+    expect((await server.client().post(path, { email })).status).toBe(200);
+    await expect.poll(() => box.to(email).length).toBe(before + 1);
+  }
   const signIn = async (email: string, password = PASSWORD) => {
     const client = server.client();
     return { client, reply: await client.post("/auth/sign-in/email", { email, password }) };
@@ -91,7 +97,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(await stored()).toHaveLength(1);
     expect(await stored()).not.toContain(tokenFor(email));
 
-    expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+    await requestReset(email);
     const reset = tokenFor(email);
     expect(reset.length).toBeGreaterThan(10);
     expect((await db.select().from(verification)).filter((r) => r.identifier.includes(reset))).toEqual([]);
@@ -128,6 +134,14 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(await person(email)).toBeUndefined();
   });
 
+  it("mails a few account deletion links an hour, not one for every request", async () => {
+    const { email, client } = await activated("delete-flood");
+    const before = box.to(email).length;
+    for (let i = 0; i < 3; i++) expect((await client.post("/auth/delete-account-request")).status).toBe(200);
+    expect((await client.post("/auth/delete-account-request")).status).toBe(429);
+    expect(box.to(email)).toHaveLength(before + 3);
+  });
+
   it("sends no reset mail for an opened address, and none for another site", async () => {
     const { email } = await activated("reset-get");
     const before = box.to(email).length;
@@ -136,8 +150,24 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     expect(opened.headers.get("location")).toBe(`${APP}/recover-password?email=${encodeURIComponent(email)}`);
     expect((await server.client({ origin: "https://elsewhere.test" }).post("/auth/resetpwd", { email })).status).toBe(403);
     expect(box.to(email)).toHaveLength(before);
-    expect((await server.client().post("/auth/resetpwd", { email })).status).toBe(200);
+    await requestReset(email, "/auth/resetpwd");
     expect(box.to(email)).toHaveLength(before + 1);
+  });
+
+  it("answers a reset request before its mail is sent, as for an address without an account", async () => {
+    const { email } = await activated("reset-time");
+    const before = box.to(email).length;
+    const held = Promise.withResolvers<void>();
+    box.hold = held.promise;
+    try {
+      const asked = server.client().post("/auth/request-password-reset", { email }).then((r) => r.status);
+      expect(await Promise.race([asked, Bun.sleep(2000).then(() => "waiting for the mail server")])).toBe(200);
+      expect(box.to(email)).toHaveLength(before);
+    } finally {
+      box.hold = undefined;
+      held.resolve();
+    }
+    await expect.poll(() => box.to(email).length).toBe(before + 1);
   });
 
   it("gives an account the directory or provider manages no password of its own", async () => {
@@ -152,6 +182,8 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       await db.execute(sql`DELETE FROM rate_limit_bucket`);
       const before = box.to(email).length;
       expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      // The mail follows the answer, if one goes out.
+      await Bun.sleep(300);
       return [box.to(email).length - before, (await signIn(email)).reply.status];
     };
     const { LDAP_URL, OAUTH2_PROVIDER, OAUTH2_CLIENT_ID, OAUTH2_CLIENT_SECRET } = config;
@@ -279,7 +311,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
 
     it("ends when the super account's password is reset", async () => {
       const { parent, child, client } = await switched("reset");
-      expect((await server.client().post("/auth/request-password-reset", { email: parent.email })).status).toBe(200);
+      await requestReset(parent.email);
       const reset = await server.client().post("/auth/reset-password", { token: tokenFor(parent.email), newPassword: `${PASSWORD}-new` });
       expect(reset.status).toBe(200);
       expect(await status(client)).toBe(401);
@@ -320,7 +352,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       // Proven before, so this reset is not the first proof, which deletes keys anyway.
       const { db, user, eq } = await database();
       await db.update(user).set({ emailVerified: true }).where(eq(user.email, email));
-      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      await requestReset(email);
       expect(box.to(email).at(-1)!.html).toContain("deletes your API keys");
       expect(await works()).toBe(true);
       expect((await server.client().post("/auth/reset-password", { token: tokenFor(email), newPassword: `${PASSWORD}-new` })).status).toBe(200);
@@ -348,6 +380,9 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       await db.update(ownUser).set({ companyId, roleId, ownsCompany: false }).where(eq(ownUser.id, id));
       const { config } = await import("../../server/config.ts");
       const before = config.INVITATION_VIA_EMAIL;
+      expect((await server.client().post("/auth/request-password-reset", { email })).status).toBe(200);
+      await expect.poll(() => box.to(email).at(-1)!.html).toContain("/reset-password/");
+      const link = tokenFor(email);
       config.INVITATION_VIA_EMAIL = false;
       try {
         const set = await admin.client.patch(`/users/${id}`, { newPassword: `${PASSWORD}-set` });
@@ -355,6 +390,8 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       } finally {
         config.INVITATION_VIA_EMAIL = before;
       }
+      // Nor does a reset link mailed before still work.
+      expect((await server.client().post("/auth/reset-password", { token: link, newPassword: PASSWORD })).status).toBe(400);
       expect(await works()).toBe(false);
     });
 

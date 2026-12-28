@@ -2,11 +2,14 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { TEST_DATABASE_URL } from "./support.ts";
 
 const KIRI = `#!/bin/sh
 case "$*" in
-  *psql*) echo 0 ;;
+  *"select count"*) echo 0 ;;
+  *psql*) cat >> "\${RAN_SQL:-/dev/null}" ;;
   *pg_dump*|*"-cf -"*) echo data ;;
   *pg_restore*|*"-xf -"*) cat >> "\${RESTORED:-/dev/null}" ;;
 esac
@@ -81,5 +84,34 @@ describe("scripts that write a copy of the data", () => {
 
     const upgrade = run("upgrade-from-atlas.sh", ["old-db", "old-files"], key);
     expect(upgrade.exitCode, upgrade.stderr.toString()).toBe(0);
+  });
+
+  test.skipIf(!TEST_DATABASE_URL)("leaves nobody signed in after a restore, and still restores a database from Atlas CMMS", async () => {
+    const backup = join(dir, "backup");
+    mkdirSync(backup);
+    writeFileSync(join(backup, "database.dump"), "data\n");
+    const ran = join(dir, "ran.sql");
+    writeFileSync(ran, "");
+    const run = Bun.spawnSync([join(dir, "scripts/restore.sh"), backup], { env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, RAN_SQL: ran } });
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    const sql = readFileSync(ran, "utf8");
+
+    const admin = postgres(TEST_DATABASE_URL!, { max: 1 });
+    const name = `test_restore_${crypto.randomUUID().slice(0, 8)}`;
+    await admin.unsafe(`CREATE DATABASE ${name}`);
+    const url = new URL(TEST_DATABASE_URL!);
+    url.pathname = `/${name}`;
+    const restored = postgres(url.href, { max: 1 });
+    try {
+      await restored.unsafe(sql);
+      await restored`create table session as select 1 as id`;
+      await restored`create table verification as select 1 as id`;
+      await restored.unsafe(sql);
+      expect(await restored`select id from session union all select id from verification`).toHaveLength(0);
+    } finally {
+      await restored.end();
+      await admin.unsafe(`DROP DATABASE ${name}`);
+      await admin.end();
+    }
   });
 });

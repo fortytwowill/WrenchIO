@@ -7,7 +7,7 @@ import { z } from "zod";
 import { config, ssoProviderId } from "../config.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { auth } from "../auth/auth.ts";
-import { credentialHash, deleteSignIns, endSessions, managedElsewhere, revokeKeys, setPassword, switchedFrom } from "../auth/credentials.ts";
+import { credentialHash, deleteSignIns, endResetLinks, endSessions, managedElsewhere, revokeKeys, setPassword, type SignInOwner, switchedFrom } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSession, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
@@ -18,7 +18,8 @@ import { Language } from "../lib/enums.ts";
 import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok } from "../lib/http.ts";
 import { addressKey } from "../lib/client-ip.ts";
-import { orTooManyRequests, resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
+import { publicJson } from "../lib/nul-byte-guard.ts";
+import { orTooManyRequests, resetLimit, resetLogin, tryConsume, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { localeOf, t } from "../i18n/index.ts";
 import { deleteAccount, findByEmail, type MailLinkKind, mailTokenOwner } from "../services/accounts.ts";
 import { ldapAuthenticate } from "../services/ldap.ts";
@@ -34,13 +35,15 @@ publicRouter.get("/auth/providers", limitPublicRead, inSystem, (_req, res) => {
   res.json({ sso: ssoProviderId() ?? null, ldap: Boolean(config.LDAP_URL) });
 });
 
-const optionalText = z.string().nullish();
+/** As long as the columns take. */
+const text = z.string().max(255);
+const optionalText = text.nullish();
 const signupBody = z.object({
-  email: z.string().trim().pipe(z.email()),
+  email: text.trim().pipe(z.email()),
   password: z.string().min(1),
-  firstName: z.string().trim().min(1),
-  lastName: z.string().trim().min(1),
-  phone: z.string().default(""),
+  firstName: text.trim().min(1),
+  lastName: text.trim().min(1),
+  phone: text.default(""),
   role: z.object({ id: z.coerce.number().int() }).nullish(),
   invitationToken: optionalText,
   companyName: optionalText,
@@ -60,12 +63,12 @@ const signupBody = z.object({
       utm_content: optionalText,
       gclid: optionalText,
       fbclid: optionalText,
-      referrer: optionalText,
+      referrer: z.string().max(2000).nullish(),
     })
     .nullish(),
 });
 
-publicRouter.post("/auth/signup", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/signup", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const made = await signUp(body(req, signupBody), localeOf(req));
   if (!made.enabled) {
     res.json({ success: true, message: t(localeOf(req), "accounts.checkMailbox"), user: null, refreshToken: null });
@@ -75,7 +78,17 @@ publicRouter.post("/auth/signup", limitAnonymous, inSystem, async (req, res) => 
   res.json({ success: true, message: "OK", user: await userDtoById(made.userId), refreshToken: null });
 });
 
-publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res) => {
+/**
+ * After starting a session for someone who knew the password `held` is the hash of. Replaced meanwhile, also by a
+ * change still being saved: nothing may stay signed in on the old one.
+ */
+async function endIfReplaced(person: SignInOwner, held: string): Promise<boolean> {
+  if (held === (await credentialHash(person.authUserId!, db, true))) return false;
+  await endSessions(person);
+  return true;
+}
+
+publicRouter.post("/auth/signin-ldap", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const input = body(req, z.object({ username: z.string().trim().min(1), password: z.string().min(1) }));
   // Before any account is looked up, so the answer is the same for all of them.
   if (!config.LDAP_URL) throw new HttpError(403, "accounts.ldapDisabled");
@@ -88,11 +101,7 @@ publicRouter.post("/auth/signin-ldap", limitAnonymous, inSystem, async (req, res
     const held = local.authUserId ? await credentialHash(local.authUserId) : undefined;
     if (!held || !(await verifyPassword(input.password, held)) || (await managedElsewhere(local.authUserId!))) throw new HttpError(403, "accounts.invalidCredentials");
     await startSession(req, res, local.authUserId);
-    // Replaced while it was being checked: a reset finished, so nothing may stay signed in on the old one.
-    if (held !== (await credentialHash(local.authUserId!))) {
-      await endSessions(local);
-      throw new HttpError(403, "accounts.invalidCredentials");
-    }
+    if (await endIfReplaced(local, held)) throw new HttpError(403, "accounts.invalidCredentials");
   } else {
     await startSession(req, res, await ldapAuthenticate(input.username, input.password, address));
   }
@@ -113,7 +122,7 @@ async function linkOwner(req: Request, kind: MailLinkKind) {
 }
 
 publicRouter.get("/auth/activate-account", limitAnonymous, inSystem, askFirst("activate"));
-publicRouter.post("/auth/activate-account", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/activate-account", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const person = await linkOwner(req, "activate");
   await db.transaction(async (tx) => {
     // Using the link does not prove the address: its owner may confirm a sign-up they never made, while
@@ -125,7 +134,7 @@ publicRouter.post("/auth/activate-account", limitAnonymous, inSystem, async (req
 });
 
 publicRouter.get("/auth/delete-account-confirm", limitAnonymous, inSystem, askFirst("delete"));
-publicRouter.post("/auth/delete-account-confirm", limitAnonymous, inSystem, async (req, res) => {
+publicRouter.post("/auth/delete-account-confirm", limitAnonymous, publicJson, inSystem, async (req, res) => {
   const person = await linkOwner(req, "delete");
   await db.delete(verificationToken).where(eq(verificationToken.userId, person.id));
   await deleteAccount(person);
@@ -162,7 +171,7 @@ async function requestReset(req: Request, res: Response): Promise<void> {
 publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
   res.redirect(302, appLinks.recoverPassword(typeof req.query.email === "string" ? req.query.email : undefined));
 });
-publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
+publicRouter.post("/auth/resetpwd", limitAnonymous, publicJson, inSystem, requestReset);
 
 router.get("/auth/me", async (req, res) => {
   const me = await userDtoById(actor().id);
@@ -184,15 +193,23 @@ router.post("/auth/updatepwd", async (req, res) => {
   const input = body(req, z.object({ oldPassword: z.string().min(1), newPassword: z.string().min(1), revokeApiKeys: z.boolean().default(false) }));
   assertValidPassword(input.newPassword);
   const person = actor().user;
-  await db.transaction(async (tx) => {
+  await orTooManyRequests(tryConsume("oldPassword", `${person.id}`));
+  const hash = await db.transaction(async (tx) => {
     // Checked against what sign-in reads now, and locked: a password reset finishing meanwhile is not overwritten.
     const current = person.authUserId ? await credentialHash(person.authUserId, tx, true) : undefined;
     if (!current || !(await verifyPassword(input.oldPassword, current))) throw new HttpError(406, "accounts.invalidCredentials");
-    await setPassword(person, await hashPassword(input.newPassword), tx);
+    const next = await hashPassword(input.newPassword);
+    await setPassword(person, next, tx);
+    return next;
   });
+  if (person.authUserId) await endResetLinks(person.authUserId);
+  await resetLimit("oldPassword", `${person.id}`);
   if (input.revokeApiKeys) await revokeKeys(person);
   // Every session ended above; this browser gets a new one.
-  if (!req.get("x-api-key")) await startSession(req, res, person.authUserId);
+  if (!req.get("x-api-key")) {
+    await startSession(req, res, person.authUserId);
+    if (await endIfReplaced(person, hash)) throw new HttpError(406, "accounts.invalidCredentials");
+  }
   res.json(ok());
 });
 
@@ -233,6 +250,7 @@ router.post("/auth/switch-account", requireClient, requireSession, async (req, r
 router.post("/auth/delete-account-request", async (_req, res) => {
   if (!config.EMAIL_NOTIFICATIONS) throw new HttpError(406, "accounts.mailDisabled");
   const me = actor();
+  await orTooManyRequests(tryConsume("deleteAccount", `${me.id}`));
   const token = crypto.randomUUID();
   await saveMailToken(token, me.id, "delete");
   await sendMail({

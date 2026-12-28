@@ -25,12 +25,18 @@ const LIMITS = {
   unauthenticated: [band(20, MINUTE), band(80, HOUR)],
   /** Pages read before sign-in and images; generous, since a whole office can share one address. */
   publicRead: [band(300, MINUTE), band(6000, HOUR)],
+  /** Requests with an API key that did not work, per address. Generous: integrations can share one too. */
+  failedKey: [band(300, MINUTE), band(6000, HOUR)],
   /** Sign-in attempts for one account from one address, and for one account from anywhere. */
   login: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   loginAccount: [band(50, 15 * MINUTE), band(200, 24 * HOUR)],
+  /** Tries at the current password by someone already signed in, or with a key, as that person. */
+  oldPassword: [band(5, 15 * MINUTE), band(20, 24 * HOUR)],
   /** Reset mail for one account asked from one address, and from anywhere. */
   resetPassword: [band(3, 10 * MINUTE), band(10, 24 * HOUR)],
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
+  /** Mail to confirm deleting one's own account. */
+  deleteAccount: [band(3, HOUR), band(10, 24 * HOUR)],
   /** Mail to the owner of an account whose address someone signs up with. */
   signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
   /** Invitation mail one company sends (a request names up to 100 people), to one address, and to one address from all companies. */
@@ -49,7 +55,7 @@ const bucketKey = (limit: Limit, key: string) => createHash("sha256").update(`${
  * fewer (nothing is taken then).
  */
 export async function tryConsume(limit: Limit, key: string, cost = 1): Promise<boolean> {
-  if (limit === "publicRead") return local.take(`${limit}:${key}`, LIMITS[limit]);
+  if (limit === "publicRead" || limit === "failedKey") return local.take(`${limit}:${key}`, LIMITS[limit], undefined, cost);
   const bands = LIMITS[limit];
   const { tokens, at } = rateLimitBucket;
   const elapsed = sql`greatest(0, extract(epoch from clock_timestamp() - ${at}) * 1000)::float8`;
@@ -127,6 +133,6 @@ export async function resetLimit(limit: Limit, key: string): Promise<void> {
 
 /**
  * Health, images and sign-in configuration count in this process: they must answer while the database
- * is down, and a page asks for many at once.
+ * is down, and a page asks for many at once. Keys that fail count here to spare the database.
  */
 const local = new LocalBuckets(50_000);

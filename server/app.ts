@@ -46,7 +46,6 @@ export async function createApp(): Promise<Express> {
   app.use("/api", createOriginGuard(trustedOrigins));
 
   const modules = await routeModules();
-  const json = express.json({ limit: "2mb" });
   // Better Auth reads the raw body, so it comes before any JSON parser.
   app.use("/api/auth", limitAuthBody, clientIp);
   const authHandler = toNodeHandler(auth);
@@ -59,9 +58,9 @@ export async function createApp(): Promise<Express> {
       return withScope(systemScope, () => authHandler(req, res));
     },
   );
-  for (const m of modules) if (m.publicRouter) app.use("/api", json, rejectNulBytes, m.publicRouter);
+  for (const m of modules) if (m.publicRouter) app.use("/api", rejectNulBytes, m.publicRouter);
 
-  app.use("/api", requireActor, rateLimitActor, json, rejectNulBytes);
+  app.use("/api", requireActor, rateLimitActor, express.json({ limit: "2mb" }), rejectNulBytes);
   for (const m of modules) if (m.router) app.use("/api", m.router);
   app.use("/api", () => {
     throw notFound();

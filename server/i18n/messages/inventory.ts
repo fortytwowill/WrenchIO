@@ -8,7 +8,6 @@ export default {
     orderChanged: "This purchase order changed after you opened it. Check it again before you decide",
     stockChanged: "The stock of this part changed while you were editing. Close the form, open it again and check the quantity.",
     partHasHistory: "This part has stock movements, or is on a work order or purchase order, so it cannot be deleted.",
-    categoryHasHistory: "This category holds parts with stock movements, or parts on work orders or purchase orders. Deleting it would delete them too. Move them to another category first.",
   },
   "fr-CA": {
     negativeQuantity: "La quantité ne doit pas être négative",
@@ -19,7 +18,6 @@ export default {
     orderChanged: "Ce bon de commande a changé depuis que vous l'avez ouvert. Vérifiez-le de nouveau avant de décider",
     stockChanged: "Le stock de cette pièce a changé pendant la modification. Fermez le formulaire, ouvrez-le de nouveau et vérifiez la quantité.",
     partHasHistory: "Cette pièce a des mouvements de stock ou figure sur un bon de travail ou de commande; elle ne peut pas être supprimée.",
-    categoryHasHistory: "Cette catégorie contient des pièces qui ont des mouvements de stock ou qui figurent sur des bons de travail ou de commande. La supprimer les supprimerait aussi. Déplacez-les d'abord dans une autre catégorie.",
   },
   "es-419": {
     negativeQuantity: "La cantidad no debe ser negativa",
@@ -30,6 +28,5 @@ export default {
     orderChanged: "Esta orden de compra cambió después de que la abriste. Revísala de nuevo antes de decidir",
     stockChanged: "La existencia de esta refacción cambió mientras la editabas. Cierra el formulario, ábrelo de nuevo y revisa la cantidad.",
     partHasHistory: "Esta refacción tiene movimientos de existencias o está en una orden de trabajo o de compra, por lo que no se puede eliminar.",
-    categoryHasHistory: "Esta categoría contiene refacciones con movimientos de existencias o que están en órdenes de trabajo o de compra. Al eliminarla también se eliminarían. Primero pásalas a otra categoría.",
   },
 };

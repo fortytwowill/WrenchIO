@@ -11,7 +11,6 @@ import {
   partCategory,
   purchaseOrderCategory,
   timeCategory,
-  type Tx,
   workOrderCategory,
 } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
@@ -21,7 +20,6 @@ import { forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { zLong, zName } from "../lib/inputs.ts";
 import { assertCan, assertCanDelete, assertCanEdit } from "../lib/permissions.ts";
-import { lockUnusedPartCategory } from "../services/history.ts";
 import { canView, must, mustViewList } from "../services/inventory.ts";
 import { cleanText } from "../services/sanitize.ts";
 
@@ -38,7 +36,7 @@ type Table =
   | typeof timeCategory
   | typeof workOrderCategory;
 
-function register(path: string, table: Table, lockUnused?: (tx: Tx, id: number) => Promise<void>): void {
+function register(path: string, table: Table): void {
   const own = () => eq(table.companySettingsId, actor().companySettings.id);
   const load = async (id: number) => {
     const [row] = await db.select().from(table).where(eq(table.id, id));
@@ -90,17 +88,14 @@ function register(path: string, table: Table, lockUnused?: (tx: Tx, id: number) 
   router.delete(`${path}/:id`, requireClient, async (req, res) => {
     const { id, createdBy } = await load(intParam(req));
     assertCanDelete(ENTITY, createdBy);
-    await db.transaction(async (tx) => {
-      await lockUnused?.(tx, id);
-      await tx.delete(table).where(eq(table.id, id));
-    });
+    await db.delete(table).where(eq(table.id, id));
     res.json(ok("Deleted successfully"));
   });
 }
 
 register("/asset-categories", assetCategory);
 register("/meter-categories", meterCategory);
-register("/part-categories", partCategory, lockUnusedPartCategory);
+register("/part-categories", partCategory);
 register("/purchase-order-categories", purchaseOrderCategory);
 register("/work-order-categories", workOrderCategory);
 register("/time-categories", timeCategory);

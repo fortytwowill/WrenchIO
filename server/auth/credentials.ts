@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { addressProvingProviders, config, ssoProviderId, trustedSsoProviders } from "../config.ts";
-import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verificationToken } from "../db/index.ts";
+import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verification, verificationToken } from "../db/index.ts";
 
 /** The `account` row that keeps the id of a person's directory entry. Nobody signs in through it. */
 export const LDAP_ENTRY = "ldap-entry";
@@ -188,7 +188,13 @@ export async function revokeKeys(person: SignInOwner): Promise<void> {
   });
 }
 
-/** Stores the hash on the person's credential account and ends their sessions. */
+/**
+ * Ends mailed reset links not used yet. Only their rows hold a bare user id; the token itself is stored hashed.
+ * It runs as the system, which alone may touch this table: call it after a transaction, not inside.
+ */
+export const endResetLinks = (authUserId: string) => systemDb.delete(verification).where(eq(verification.value, authUserId));
+
+/** Stores the hash on the person's credential account and ends their sessions. Reset links end with `endResetLinks`. */
 export async function setPassword(person: SignInOwner, passwordHash: string, tx: Tx | typeof db = db): Promise<void> {
   if (person.authUserId) {
     const userId = person.authUserId;
@@ -204,9 +210,10 @@ export async function setPassword(person: SignInOwner, passwordHash: string, tx:
   await endSessions(person, tx);
 }
 
-/** After Better Auth changed a password: ends what it left signed in. */
+/** After Better Auth changed a password: ends what it left signed in, and the other reset links. */
 export async function invalidateSessions(authUserId: string): Promise<void> {
   await db.update(ownUser).set({ sessionInvalidatedAt: new Date() }).where(eq(ownUser.authUserId, authUserId));
+  await endResetLinks(authUserId);
   // Better Auth ends the person's own sessions itself, but knows nothing of these.
   await db.delete(session).where(eq(session.switchedFrom, authUserId));
 }

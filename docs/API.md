@@ -343,7 +343,7 @@ Deleting a meter that has readings answers 409.
 | PATCH | `/api/part-categories/{id}` | signed in (client) |  | `CategoryPatchDTO` |
 | DELETE | `/api/part-categories/{id}` | signed in (client) |  |  |
 
-Deleting a category deletes its parts, so it answers 409 when one of them [has history](planning/BACKEND-SCHEMA.md#when-things-are-deleted).
+Deleting a category keeps its parts, without the category.
 
 ## Part Quantities
 
@@ -583,6 +583,13 @@ Deleting a role that people still have answers 409. Give them another role first
 | PATCH | `/api/webhook-endpoints/{id}` | signed in (client) |  | `.swagger.v3.oas.annotations.parameters.RequestBody(                     description = "Webhook fields to update",                     content = ) WebhookEndpointPatchDTO` |
 | DELETE | `/api/webhook-endpoints/{id}` | signed in (client) |  |  |
 | PATCH | `/api/webhook-endpoints/{id}/rotate-secret` | signed in (client) |  |  |
+
+Each delivery carries `x-webhook-timestamp` (milliseconds), `x-webhook-id`, `x-webhook-event` and two
+signatures, each the hex HMAC-SHA256 with the webhook's secret:
+
+- `x-webhook-signature-v2`, of `<timestamp>.<id>.<event>.<body>`. Check this one, refuse an old timestamp and
+  ignore an id seen before: a retry keeps its id and gets a new timestamp.
+- `x-webhook-signature`, of the body alone. It does not show whether the other headers were changed.
 
 ## Work Order Analytics
 
