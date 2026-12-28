@@ -105,13 +105,21 @@ refused:
   asset. It now opens or ends the asset's downtime and sends the usual notices.
 - Approving or rejecting a request needs the right to edit other people's requests, and approving also the
   right to create work orders.
+- Only a session that a super account switched into a linked account can switch back; someone who signed in to
+  that account cannot open the super account. Such a session ends with the super account's own: when it is
+  disabled, resets its password or signs out everywhere. API keys made in it stop working while the super
+  account is disabled. The upgrade signs linked accounts out once.
 - A person lists, reads and deletes only their own API keys, and no reply contains the stored hash. Disabling
   or removing a person still ends their keys.
+- An API key can replace itself, but not make or replace other keys, or switch to a linked account. Sign in
+  for that.
+- A password reset, a password set by an administrator and "Sign out of all devices" end the person's API
+  keys. Changing one's own password does so only when asked to.
 - A webhook's signing secret is shown when it is created or replaced, and masked after that.
 - A request portal lists assets or locations only when it has that field open.
 - Single sign-on joins a password account only after its address was proven by a mailed invitation or a
   password reset. Password accounts that existed before this count as unproven until their owner resets
-  the password, and that first reset deletes their API keys. Without outgoing mail, run
+  the password. Without outgoing mail, run
   `bun run auth:prove <email>` for each account instead. Either way, a single sign-on link from a
   provider other than Google or Microsoft is removed from such an account; it comes back at the next
   sign-in if the provider says it verified the address. `auth:prove` leaves an account alone that has

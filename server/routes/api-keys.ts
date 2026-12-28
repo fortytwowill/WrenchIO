@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { and, asc, count, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { hashApiKey, requireClient } from "../auth/require-actor.ts";
+import { hashApiKey, requireClient, requireSession } from "../auth/require-actor.ts";
 import { apiKey, db, file, ownUser, session } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
@@ -50,8 +50,8 @@ async function issue(credential: NonNullable<Express.Request["credential"]>, lab
     await tx.select({ id: ownUser.id }).from(ownUser).where(eq(ownUser.id, actor().id)).for("update");
     const [live] =
       "sessionId" in credential
-        ? await tx.select({ id: session.id }).from(session).where(eq(session.id, credential.sessionId))
-        : await tx.select({ id: apiKey.id }).from(apiKey).where(and(eq(apiKey.id, credential.apiKeyId), isNull(apiKey.revokedAt)));
+        ? await tx.select({ switchedFrom: session.switchedFrom }).from(session).where(eq(session.id, credential.sessionId))
+        : await tx.select({ switchedFrom: apiKey.switchedFrom }).from(apiKey).where(and(eq(apiKey.id, credential.apiKeyId), isNull(apiKey.revokedAt)));
     if (!live) throw new HttpError(401, "errors.unauthorized");
     if (replaces !== undefined) {
       // Still live now: of two rotations of one key, only the first makes a successor.
@@ -64,7 +64,7 @@ async function issue(credential: NonNullable<Express.Request["credential"]>, lab
     }
     return tx
       .insert(apiKey)
-      .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt })
+      .values({ ...createdByActor(), label, code: hashApiKey(code), userId: actor().id, companyId: actor().companyId, expiresAt, switchedFrom: live.switchedFrom })
       .returning();
   });
   return { ...(await showDtos([made!]))[0]!, code };
@@ -103,7 +103,7 @@ router.post("/api-keys/search", requireClient, async (req, res) => {
   res.json(page(await showDtos(rows), total!.n, { pageNum, pageSize }));
 });
 
-router.post("/api-keys", requireClient, async (req, res) => {
+router.post("/api-keys", requireClient, requireSession, async (req, res) => {
   const input = body(req, z.object({ label: z.string().trim().min(1), expiresAt: z.coerce.date().nullish() }));
   if (input.expiresAt && input.expiresAt < new Date()) throw new HttpError(406, "accounts.expiryInPast");
   assertCan("view", "SETTINGS");
@@ -118,9 +118,12 @@ router.get("/api-keys/:id", requireClient, async (req, res) => {
 router.post("/api-keys/:id/rotate", requireClient, async (req, res) => {
   assertCan("view", "SETTINGS");
   const old = await ownKey(intParam(req));
+  // A key may replace itself, not take over the life of a longer one.
+  const by = req.credential!;
+  if ("apiKeyId" in by && by.apiKeyId !== old.id) throw forbidden();
   if (old.revokedAt) throw new HttpError(400, "accounts.keyRevoked");
   // The new key gets what was left of the old one's life.
-  res.json(await issue(req.credential!, old.label, old.expiresAt && new Date(Math.max(old.expiresAt.getTime(), Date.now())), old.id));
+  res.json(await issue(by, old.label, old.expiresAt && new Date(Math.max(old.expiresAt.getTime(), Date.now())), old.id));
 });
 
 router.delete("/api-keys/:id", requireClient, async (req, res) => {

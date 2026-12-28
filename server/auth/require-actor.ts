@@ -35,6 +35,10 @@ async function actorFromApiKey(raw: string, req: Request): Promise<Actor> {
   if (key.expiresAt && key.expiresAt < new Date()) throw new HttpError(401, "errors.apiKeyExpired");
   const who = await loadActor(key.userId!);
   if (!who?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  if (key.switchedFrom) {
+    const [maker] = await db.select({ enabled: ownUser.enabled }).from(ownUser).where(eq(ownUser.authUserId, key.switchedFrom));
+    if (!maker?.enabled) throw new HttpError(401, "errors.accountDisabled");
+  }
   if (Date.now() - (lastUsedWritten.get(key.id) ?? 0) > 5 * 60_000) {
     lastUsedWritten.set(key.id, Date.now());
     await db.update(apiKey).set({ lastUsed: new Date() }).where(eq(apiKey.id, key.id));
@@ -87,6 +91,12 @@ export const inSystem: RequestHandler = (_req, _res, next) => withScope(systemSc
 /** Java's `hasRole('ROLE_CLIENT')`: everyone except the platform super admin. */
 export function requireClient(req: Request, _res: Response, next: NextFunction): void {
   if (req.actor!.role.type !== "ROLE_CLIENT") throw forbidden();
+  next();
+}
+
+/** For making keys and sessions of one's own accounts: an API key must not outlive its expiry or revocation as one. */
+export function requireSession(req: Request, _res: Response, next: NextFunction): void {
+  if (!("sessionId" in req.credential!)) throw forbidden();
   next();
 }
 

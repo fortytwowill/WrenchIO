@@ -1,4 +1,4 @@
-import { Avatar, Button, Card, FileButton, Grid, Group, NumberInput, PasswordInput, Select, Stack, Text, TextInput, Title } from "@mantine/core";
+import { Avatar, Button, Card, Checkbox, FileButton, Grid, Group, NumberInput, PasswordInput, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Me } from "../../app/auth";
@@ -140,6 +140,7 @@ export function AccountPassword() {
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [revokeApiKeys, setRevokeApiKeys] = useState(false);
   const passwordMin = usePasswordMin();
 
   return (
@@ -148,10 +149,11 @@ export function AccountPassword() {
       onSave={async () => {
         if (newPassword !== confirm) throw new Error(t("password.mismatch"));
         // The server ends the other sessions and renews this one.
-        await api.post("auth/updatepwd", { oldPassword, newPassword });
+        await api.post("auth/updatepwd", { oldPassword, newPassword, revokeApiKeys });
         setOldPassword("");
         setNewPassword("");
         setConfirm("");
+        setRevokeApiKeys(false);
       }}
     >
       <PasswordInput
@@ -176,6 +178,12 @@ export function AccountPassword() {
         required
         value={confirm}
         onChange={(e) => setConfirm(e.currentTarget.value)}
+      />
+      <Checkbox
+        label={t("password.endKeys")}
+        description={t("password.endKeysHelp")}
+        checked={revokeApiKeys}
+        onChange={(e) => setRevokeApiKeys(e.currentTarget.checked)}
       />
     </SaveForm>
   );

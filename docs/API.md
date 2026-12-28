@@ -10,8 +10,8 @@ Every path below is under `/api` unless noted. Send either the session cookie se
 | POST | `/api/auth/sign-out` | |
 | POST | `/api/auth/sign-in/social` | single sign-on, only when configured; see `GET /api/auth/providers` |
 | GET | `/api/auth/me` | |
-| POST | `/api/auth/updatepwd` | |
-| POST | `/api/auth/logout-all` | |
+| POST | `/api/auth/updatepwd` | `{"oldPassword", "newPassword", "revokeApiKeys"?}`; API keys keep working unless `revokeApiKeys` is true |
+| POST | `/api/auth/logout-all` | ends every session and API key of the person |
 | POST | `/api/auth/switch-account` | `?id=`: the linked account |
 | POST | `/api/auth/delete-account-request` | |
 | GET | `/api/auth/:username` | |

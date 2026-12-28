@@ -11,6 +11,7 @@ import { AssetStatus, type ImportEntity } from "../lib/enums.ts";
 import { nextCustomId } from "../lib/sequence.ts";
 import { assetByName, category, customersByName, existingById, linkNamed, locationByName, mergeCustomFields, partsByName, teamsByName, usersByEmail, vendorsByName } from "./import-lookups.ts";
 import { importPreventiveMaintenances, importWorkOrders } from "./import-work-orders.ts";
+import { companyLock } from "./hierarchy.ts";
 import { customFieldDefinitions, forUpdate, ImportFailure, issue, rowFailure, typedRows, validateCustomFields, type CustomFieldDef, type RawRow, type Row } from "./import-rows.ts";
 import { enumFrom, isTrue } from "./import-values.ts";
 import { cleanText } from "./sanitize.ts";
@@ -67,6 +68,7 @@ function assertUniqueCells(rows: Row[], key: string): void {
 
 async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult> {
   const { companyId } = actor();
+  await companyLock(tx, companyId);
   const existing = await existingById<typeof asset.$inferSelect>(tx, asset, rows.flatMap((r) => r.id ?? []), "ASSETS");
   const imported = new Map<string, number>();
   const result = { created: 0, updated: 0 };
@@ -124,6 +126,7 @@ async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult
 
 async function importLocations({ tx, rows, custom }: Context): Promise<ImportResult> {
   const { companyId } = actor();
+  await companyLock(tx, companyId);
   const existing = await existingById<typeof location.$inferSelect>(tx, location, rows.flatMap((r) => r.id ?? []), "LOCATIONS");
   const imported = new Map<string, number>();
   const result = { created: 0, updated: 0 };

@@ -136,12 +136,12 @@ describe.skipIf(!TEST_DATABASE_URL)("second security review", () => {
     expect(await db.select().from(user).where(eq(user.email, ssoOwner))).toEqual([]);
   });
 
-  it("keeps the keys of a company opened through the provider at its first password reset", async () => {
+  it("keeps the provider sign-in of a company opened through it at its first password reset, and ends its keys", async () => {
     const owner = await throughProvider("owner", ssoOwner, true);
     expect(owner.userId).toBeDefined();
     const key = await makeKey(owner.client);
     await resetPassword(owner.userId!);
-    expect(await keyStatus(key.code)).toBe(200);
+    expect(await keyStatus(key.code)).toBe(401);
     expect(await links(owner.userId!)).toEqual(["acme", "credential"]);
   });
 

@@ -49,18 +49,20 @@ export async function lockUnreadMeter(tx: Tx, id: number): Promise<void> {
 
 /** Deleting an asset deletes every asset below it, with their meters and downtime. */
 export async function lockUnusedAsset(tx: Tx, id: number): Promise<void> {
-  const tree: number[] = [];
+  const tree = new Set<number>();
   // Parents first: once a parent is locked, nothing can be moved or added under it.
   let level = await tx.select({ id: asset.id }).from(asset).where(eq(asset.id, id)).for("update");
   if (!level.length) throw notFound();
   while (level.length) {
     const ids = level.map((a) => a.id);
-    tree.push(...ids);
-    level = await tx.select({ id: asset.id }).from(asset).where(inArray(asset.parentAssetId, ids)).orderBy(asset.id).for("update");
+    for (const seen of ids) tree.add(seen);
+    const children = await tx.select({ id: asset.id }).from(asset).where(inArray(asset.parentAssetId, ids)).orderBy(asset.id).for("update");
+    // An asset seen before is a parent loop stored before the database refused them.
+    level = children.filter((a) => !tree.has(a.id));
   }
-  const meters = await tx.select({ id: meter.id }).from(meter).where(inArray(meter.assetId, tree)).orderBy(meter.id).for("update");
+  const meters = await tx.select({ id: meter.id }).from(meter).where(inArray(meter.assetId, [...tree])).orderBy(meter.id).for("update");
   const used =
-    (await has(tx, assetDowntime, inArray(assetDowntime.assetId, tree))) ||
+    (await has(tx, assetDowntime, inArray(assetDowntime.assetId, [...tree]))) ||
     (meters.length > 0 && (await has(tx, reading, inArray(reading.meterId, meters.map((m) => m.id)))));
   if (used) throw conflict("assets.assetHasHistory");
 }

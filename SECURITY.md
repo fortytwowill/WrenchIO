@@ -31,3 +31,6 @@ public issue.
   the setting that selects the company. Jobs, sign-in and platform administrators work across companies.
 - The limit on the health check, `/storage` and the pre-sign-in configuration is kept in memory, so it
   is per process and they answer without the database. It remembers the 50,000 addresses seen last.
+- An API key can do what its owner can, also invite people and, where administrators may, set another
+  person's password. Someone who had an administrator's key may have made themselves an account that
+  outlasts it: after deleting a leaked key, review the company's people and invitations.

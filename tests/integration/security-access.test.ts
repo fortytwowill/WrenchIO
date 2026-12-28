@@ -501,6 +501,37 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("deleting a record others name", () => {
+    it("keeps the request whose recording it was", async () => {
+      const recording = await upload(admin);
+      const id = (await made(admin, "POST", "/requests", { title: "with audio", audioDescription: ref(recording) })).id;
+      expect(await status(admin, "DELETE", `/files/${recording}`)).toBe(200);
+      expect(await made(admin, "GET", `/requests/${id}`)).toMatchObject({ title: "with audio", audioDescription: null });
+    });
+
+    it("leaves an approval rule that named it matching nothing, not everything", async () => {
+      const own = (await server.signUp("lost-condition")).client;
+      const vendor = async (name: string) => (await made(own, "POST", "/vendors", { name, companyName: name, rate: 1, customFields: [] })).id as number;
+      const [trusted, stranger] = [await vendor("trusted"), await vendor("stranger")];
+      const rule = await made(own, "POST", "/workflows", {
+        title: "trusted vendor",
+        mainCondition: "PURCHASE_ORDER_CREATED",
+        action: { purchaseOrderAction: "APPROVE" },
+        secondaryConditions: [{ purchaseOrderCondition: "VENDOR_IS", vendor: ref(trusted) }],
+      });
+      const item = (await made(own, "POST", "/parts", { name: "item", cost: 1, quantity: 0 })).id as number;
+      const order = async (from: number) => {
+        const { id } = await made(own, "POST", "/purchase-orders", { name: "auto", vendor: ref(from), partQuantities: [{ quantity: 1, part: ref(item) }] });
+        return (await made(own, "GET", `/purchase-orders/${id}`)).status;
+      };
+      expect(await order(trusted)).toBe("APPROVED");
+      expect(await order(stranger)).toBe("PENDING");
+      expect(await status(own, "DELETE", `/vendors/${trusted}`)).toBe(200);
+      expect(await order(stranger)).toBe("PENDING");
+      expect((await made(own, "GET", `/workflows/${rule.id}`)).secondaryConditions).toHaveLength(1);
+    });
+  });
+
   describe("new work orders", () => {
     it("name a preventive maintenance only if the person may view it", async () => {
       const plan = { name: "plan", title: "plan", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "COMPLETED_DATE", startsOn: "2040-01-01" };
