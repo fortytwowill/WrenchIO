@@ -125,7 +125,7 @@ export async function calendarEvents(range: DateRange, companyId: number | null)
     companies = [companyId];
   }
   const filters = range.filterFields ?? [];
-  const events: unknown[] = [...(await pmCalendarEvents(filters, range.end))];
+  const events: unknown[] = [...(await pmCalendarEvents(filters, range))];
   const { criteria, scope } = await workOrderSearch({
     filterFields: filters,
     direction: "ASC",

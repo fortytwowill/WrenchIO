@@ -93,8 +93,24 @@ export function addPeriod(date: Date, type: RecurrenceType, frequency: number, t
 }
 
 /**
- * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets daily and weekly rules skip
- * ahead; some earlier dates are still produced, so callers filter.
+ * The wall clock `periods` steps of `months` later, as if stepped one at a time: a day clamped by a short
+ * month on the way stays clamped. Steps only while a later month can still clamp it.
+ */
+function skipMonths(start: Wall, months: number, periods: number): Wall {
+  let wall = start;
+  let meetsFebruary = false;
+  for (let k = 0; k < periods; k++) {
+    // The same months come round after at most 12 steps; from then on only a February can be shorter.
+    if (wall.day <= 28 || (k >= 12 && !meetsFebruary)) return addMonths(wall, months * (periods - k));
+    wall = addMonths(wall, months);
+    meetsFebruary ||= wall.month === 2;
+  }
+  return wall;
+}
+
+/**
+ * Fire dates in order, from `startsOn` to `endsOn`. `from` only lets the rule skip ahead; some earlier
+ * dates are still produced, so callers filter.
  */
 export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<Date> {
   const { startsOn, endsOn, timeZone, type } = rule;
@@ -129,7 +145,9 @@ export function* occurrences(rule: Rule, from: Date = rule.startsOn): Generator<
   }
   const months = frequency * (type === "YEARLY" ? 12 : 1);
   // Stepped one period at a time, so a clamped day (31 -> 28) stays clamped, as in Quartz.
-  for (let wall = start; wall.year < 9999; wall = addMonths(wall, months)) {
+  const near = toWall(from, timeZone);
+  const between = (near.year - start.year) * 12 + near.month - start.month;
+  for (let wall = skipMonths(start, months, Math.floor((between - 1) / months)); wall.year < 9999; wall = addMonths(wall, months)) {
     const at = fromWall(wall, timeZone, millisecond);
     if (ended(at)) return;
     yield at;

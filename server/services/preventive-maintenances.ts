@@ -174,8 +174,14 @@ export async function pmShows(rows: PmRow[]): Promise<Record<string, unknown>[]>
   });
 }
 
-/** Upcoming runs of the schedules that match, for the calendar. Java returned at most 1001 each. */
-export async function pmCalendarEvents(filterFields: FilterField[], end: Date) {
+const DAY = 86_400_000;
+/** Runs one calendar request returns, over all its schedules. */
+const MAX_EVENTS = 20_000;
+/** The last date a schedule is computed for: dates end a few hundred thousand years later. */
+const LAST_DATE = Date.UTC(9999, 0, 1);
+
+/** Upcoming runs of the schedules that match, for the days the calendar shows. Java returned at most 1001 each. */
+export async function pmCalendarEvents(filterFields: FilterField[], { start, end }: { start: Date; end: Date }) {
   if (!can("view", "PREVENTIVE_MAINTENANCES")) return [];
   const names = new Set(Object.keys(pmSearchFields));
   const criteria = searchCriteria.parse({ filterFields: filterFields.filter((f) => names.has(f.field) && f.field !== "company") });
@@ -190,19 +196,29 @@ export async function pmCalendarEvents(filterFields: FilterField[], end: Date) {
     .where(and(inArray(schedule.id, rows.map((r) => r.scheduleId!).filter(Boolean)), eq(schedule.disabled, false), eq(schedule.recurrenceBasedOn, "SCHEDULED_DATE")))
     .then(withDays);
   const zones = await timeZonesOf([...new Set(rows.map((r) => r.companyId))]);
+  const planOf = new Map(schedules.map((s) => [s.id, s]));
   const now = new Date();
+  const until = Math.min(end.getTime(), LAST_DATE);
+  let left = MAX_EVENTS;
   return rows.flatMap((row) => {
-    const plan = schedules.find((s) => s.id === row.scheduleId);
+    const plan = planOf.get(row.scheduleId!);
     if (!plan) return [];
     const timeZone = zones.get(row.companyId) ?? "UTC";
     const rule = ruleOf(inZone(plan, timeZone), timeZone);
     const duration = (row.estimatedDuration > 0 ? row.estimatedDuration : 1) * 3_600_000;
-    const events = [];
-    for (const at of occurrences(rule, now)) {
-      if (at <= now) continue;
+    // A run shows from `delay - duration` after it fires until `delay` after. Go straight to the first that
+    // can show, a day early for clock changes, instead of walking there.
+    const delay = (plan.dueDateDelay ?? 0) * DAY;
+    const first = Math.max(now.getTime(), now.getTime() + duration - delay - DAY, start.getTime() - delay - DAY);
+    if (first > LAST_DATE || first + delay - duration > until + DAY) return [];
+    const events: { type: string; event: object; date: Date; endDate: Date }[] = [];
+    for (const at of occurrences(rule, new Date(first))) {
+      if (events.length > 1000 || left <= 0) break;
+      if (at <= now || at.getTime() < first) continue;
       const endDate = plan.dueDateDelay === null ? at : addDays(at, plan.dueDateDelay, timeZone);
       const date = new Date(endDate.getTime() - duration);
-      if (date > now) {
+      if (date.getTime() > until) break;
+      if (date > now && endDate >= start) {
         const event = {
           id: row.id,
           title: row.title,
@@ -213,8 +229,8 @@ export async function pmCalendarEvents(filterFields: FilterField[], end: Date) {
           customId: row.customId,
         };
         events.push({ type: "PREVENTIVE_MAINTENANCE", event, date, endDate });
+        left--;
       }
-      if (events.length > 1000) break;
     }
     return events;
   });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { latestOccurrence, nextOccurrence, type Rule } from "./recurrence.ts";
+import { latestOccurrence, nextOccurrence, occurrences, type Rule } from "./recurrence.ts";
 
 const rule = (over: Partial<Rule>): Rule => ({
   startsOn: new Date("2026-01-31T14:00:00Z"),
@@ -27,6 +27,31 @@ describe("recurrence", () => {
     // Starts on Monday 2026-06-01; runs Mondays and Wednesdays of weeks 0, 2, 4...
     const weekly = rule({ type: "WEEKLY", frequency: 2, daysOfWeek: [0, 2], startsOn: new Date("2026-06-01T13:00:00Z") });
     expect(nextOccurrence(weekly, new Date("2026-06-03T14:00:00Z"))).toEqual(new Date("2026-06-15T13:00:00Z"));
+  });
+
+  test("a monthly or yearly rule starts near the date asked for, on the days it always had", () => {
+    const from = new Date("2126-03-15T00:00:00Z");
+    for (const type of ["MONTHLY", "YEARLY"] as const) {
+      for (const frequency of [1, 2, 3, 4, 5, 12, 48]) {
+        for (const day of ["1896-02-29", "1999-01-29", "2023-01-31", "2024-02-29", "2024-03-30", "2025-12-31", "2126-02-10", "2130-01-31"]) {
+          const plan = rule({ type, frequency, startsOn: new Date(`${day}T14:00:00Z`) });
+          const all: Date[] = [];
+          for (const at of occurrences(plan)) {
+            all.push(at);
+            if (at > from) break;
+          }
+          const near: Date[] = [];
+          for (const at of occurrences(plan, from)) {
+            near.push(at);
+            if (at > from) break;
+          }
+          const name = `${type} ${frequency} ${day}`;
+          expect(near, name).toEqual(all.slice(-near.length));
+          expect(near.length, name).toBeLessThanOrEqual(4);
+          expect(latestOccurrence(plan, from), name).toEqual(all.findLast((at) => at <= from) ?? null);
+        }
+      }
+    }
   });
 
   test("nothing runs at or after the end date", () => {

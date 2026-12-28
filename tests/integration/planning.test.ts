@@ -31,6 +31,41 @@ describe.skipIf(!TEST_DATABASE_URL)("planning", () => {
   const workOrder = (id: number, as = admin) => ok(as.get(`/work-orders/${id}`));
   const company = async (label: string) => (await server.signUp(label)).client;
 
+  test("the calendar shows the runs of the days asked for, whatever a schedule's duration and delay", async () => {
+    const planner = await company("pm-calendar");
+    const plan = { title: "Daily", name: "Daily", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() - 60_000) };
+    const make = (more: Row) => ok(planner.post("/preventive-maintenances", { ...plan, ...more }));
+    const daily = await make({ estimatedDuration: 48, dueDateDelay: 4 });
+    // A century of work, then more hours and days than a date can hold.
+    await make({ estimatedDuration: 876_000 });
+    const start = new Date(Date.now() + 100 * DAY);
+    const end = new Date(start.getTime() + 7 * DAY);
+    const shown = async () => ok<Row[]>(planner.post("/work-orders/events", { start, end }));
+    const events = await shown();
+    // Of the short job, seven that begin in the week and the two that began before it and are due in it.
+    const short = events.filter((e) => e.event.id === daily.id);
+    expect(short.length).toBeGreaterThanOrEqual(8);
+    expect(short.length).toBeLessThanOrEqual(10);
+    // The century-long one begins a run every day until the week ends.
+    expect(events.length - short.length).toBeGreaterThanOrEqual(105);
+    expect(events.length - short.length).toBeLessThanOrEqual(108);
+    for (const event of events) {
+      expect(new Date(event.date).getTime()).toBeLessThanOrEqual(end.getTime());
+      expect(new Date(event.endDate).getTime()).toBeGreaterThanOrEqual(start.getTime());
+    }
+    await make({ estimatedDuration: 1e12 });
+    await make({ dueDateDelay: 2_000_000_000, startsOn: new Date(Date.now() + DAY) });
+    expect(await shown()).toHaveLength(events.length);
+  });
+
+  test("one calendar request returns a bounded number of runs", async () => {
+    const planner = await company("pm-calendar-many");
+    const row = { name: "Daily", title: "Daily", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: new Date(Date.now() + DAY).toISOString().slice(0, 10) };
+    await ok(planner.post("/import/preventive-maintenances", Array.from({ length: 25 }, () => row)));
+    const events = await ok<Row[]>(planner.post("/work-orders/events", { start: new Date(), end: new Date("9999-01-01") }));
+    expect(events).toHaveLength(20_000);
+  });
+
   test("a maintenance creates its work order with the planned content, numbers itself and can be run by hand", async () => {
     const body = { title: "Grease bearings", name: "Greasing", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", priority: "MEDIUM", estimatedDuration: 2, dueDateDelay: 3, assignedTo: [{ id: me.id }] };
     const later = await ok(admin.post("/preventive-maintenances", { ...body, startsOn: new Date(Date.now() + 30 * DAY) }));
