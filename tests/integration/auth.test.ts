@@ -264,6 +264,23 @@ describe.skipIf(!TEST_DATABASE_URL)("passwords and sessions", () => {
     expect((await reset(PASSWORD)).status).toBe(400);
   });
 
+  it("lets the owner back in with a reset after strangers used up the account's sign-in attempts", async () => {
+    const owner = await server.signUp("locked");
+    const { db, user, verification } = await database();
+    const { resetLimit, tryConsume } = await import("../../server/lib/rate-limit.ts");
+    expect(await tryConsume("loginAccount", owner.email, 50)).toBe(true);
+    try {
+      expect((await signIn(owner.email)).status).toBe(429);
+      const [{ id }] = await db.select({ id: user.id }).from(user).where(eq(user.email, owner.email));
+      const token = randomUUID();
+      await db.insert(verification).values({ id: randomUUID(), identifier: `reset-password:${token}`, value: id, expiresAt: new Date(Date.now() + 60_000) });
+      expect((await server.client().post("/auth/reset-password", { token, newPassword: NEW_PASSWORD })).status).toBe(200);
+      expect((await signIn(owner.email, NEW_PASSWORD)).status).toBe(200);
+    } finally {
+      await resetLimit("loginAccount", owner.email);
+    }
+  });
+
   it("logs mail it cannot send without the address or the subject", async () => {
     const owner = await server.signUp("unsent");
     const logged = vi.spyOn(console, "log").mockImplementation(() => {});
