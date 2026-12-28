@@ -28,6 +28,7 @@ import { sendMail } from "../lib/emails.ts";
 import { byIds } from "../lib/dto.ts";
 import { enumName, Priority, RelationTypeInternal, StatusStatus } from "../lib/enums.ts";
 import { badRequest } from "../lib/errors.ts";
+import { orTooManyRequests, tryReport } from "../lib/rate-limit.ts";
 import { objectKey, putObject, readObject, signedUrl } from "../lib/storage.ts";
 import { withoutMentionIds } from "../lib/mentions.ts";
 import { type EmbedImage, pdfImages } from "../lib/pdf-images.ts";
@@ -405,6 +406,7 @@ export async function sendReport(
   await assertPickable(customer, customerIds, onOrder);
   const emails = [...(await byIds(customer, customerIds)).values()].map((c) => c.email?.trim()).filter((e) => !!e);
   if (!emails.length) throw badRequest("workOrders.noCustomerEmail");
+  await orTooManyRequests(tryReport(me.companyId, [...new Set(emails.map((e) => e!.toLowerCase()))]));
   const mail = async (to: string[], forCustomers: boolean) =>
     sendMail({
       to,

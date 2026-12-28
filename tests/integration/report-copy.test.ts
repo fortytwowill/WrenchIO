@@ -59,4 +59,24 @@ describe.skipIf(!TEST_DATABASE_URL)("the sender's copy of a report", () => {
     expect(box.mails).toHaveLength(1);
     expect(textFor(email)[0]).not.toContain("7311");
   });
+
+  it("goes to one address, and to customers of one company, only so often", async () => {
+    const { client: admin } = await server.signUp("reports");
+    const customer = async () => {
+      const email = `customer-${randomUUID().slice(0, 8)}@example.test`;
+      return { id: (await admin.post<{ id: number }>("/customers", { name: "Acme", email })).body.id, email };
+    };
+    const [first, second] = [await customer(), await customer()];
+    const order = (await admin.post<{ id: number }>("/work-orders", { title: "Pump" })).body.id;
+    const send = async (customers: { id: number }[], message?: string) =>
+      (await admin.post(`/work-orders/${order}/report/send`, { customers: customers.map(({ id }) => ({ id })), message })).status;
+    box.clear();
+    for (let i = 0; i < 10; i++) expect(await send([first])).toBe(200);
+    expect(await send([second, first])).toBe(429);
+    expect(box.to(first.email)).toHaveLength(10);
+    expect(box.to(second.email)).toEqual([]);
+    expect(await send([second])).toBe(200);
+    expect(await send([second], "x".repeat(5001))).toBe(400);
+    expect(await send(Array.from({ length: 51 }, () => second))).toBe(400);
+  }, 60_000);
 });
