@@ -21,6 +21,7 @@ import { FieldType, ordinal, StatusStatus } from "../lib/enums.ts";
 import { conflict, forbidden, HttpError, notFound } from "../lib/errors.ts";
 import { notify } from "../lib/notifications.ts";
 import { can } from "../lib/permissions.ts";
+import { tryConsume } from "../lib/rate-limit.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { runWorkflows } from "./workflows.ts";
 import { stopDownTime } from "./assets.ts";
@@ -201,7 +202,7 @@ async function tellRequester(wo: WorkOrderRow, requestId: number, status: Status
       params: { title: wo.title, status },
     });
   } else if (parent?.contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parent.contact)) {
-    to = [parent.contact];
+    if (await tryConsume("portalContact", `${wo.companyId}|${parent.contact.toLowerCase()}`)) to = [parent.contact];
   }
   await sendMail({
     to,

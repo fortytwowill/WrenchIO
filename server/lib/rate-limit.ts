@@ -37,6 +37,8 @@ const LIMITS = {
   invitation: [band(100, HOUR), band(500, 24 * HOUR)],
   invitationRecipient: [band(3, HOUR), band(6, 24 * HOUR)],
   invitationRecipientTotal: [band(10, HOUR), band(20, 24 * HOUR)],
+  /** Status mail of one company to one address left on its public request form, which nobody proved is theirs. */
+  portalContact: [band(10, HOUR), band(30, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;

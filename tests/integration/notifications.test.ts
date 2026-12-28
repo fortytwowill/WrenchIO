@@ -95,6 +95,18 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
   const langOf = (mail: { html: string }) => /<html lang="([^"]+)"/.exec(mail.html)![1];
   const notices = async (person: Person) => (await data.systemDb.select().from(data.notification).where(eq(data.notification.userId, person.id))).map((n) => n.message);
 
+  test("an address left on a public request form gets only so many status mails", async () => {
+    const { boss } = await team("EN");
+    const portal = await ok(boss.client.post("/request-portals", { title: "Tenants", fields: [{ type: "CONTACT" }] }));
+    const contact = `stranger-${crypto.randomUUID().slice(0, 8)}@example.test`;
+    await ok(server.client().post(`/requests/portal/${portal.uuid}`, { title: "Door", contact }));
+    const [wanted] = await data.systemDb.select().from(data.request).where(eq(data.request.contact, contact));
+    const order = await ok(boss.client.patch(`/requests/${wanted!.id}/approve`, {}));
+    box.clear();
+    for (let i = 0; i < 12; i++) await ok(boss.client.patch(`/work-orders/${order.id}/change-status`, { status: i % 2 ? "ON_HOLD" : "IN_PROGRESS" }));
+    expect(box.to(contact)).toHaveLength(10);
+  }, 60_000);
+
   for (const spec of LANGUAGES) {
     test(`${spec.locale}: every mail of a work order's and a request's life arrives translated`, async () => {
       box.clear();
