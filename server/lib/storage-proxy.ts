@@ -19,7 +19,11 @@ export async function storageProxy(req: Request, res: Response): Promise<void> {
     headers: range ? { range } : undefined,
     redirect: "manual",
     signal: gone.signal,
+  }).catch((error: unknown) => {
+    // A client that left is no failure of ours.
+    if (!gone.signal.aborted) throw error;
   });
+  if (!upstream) return;
   res.status(upstream.status);
   for (const name of ["content-type", "content-disposition", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
     const value = upstream.headers.get(name);

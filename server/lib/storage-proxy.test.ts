@@ -56,3 +56,33 @@ it("stops reading from storage when the client goes away", async () => {
   response.destroy();
   await upstreamClosed.promise;
 }, 3000);
+
+it("reports storage that cannot be reached, but not a client that left before it answered", async () => {
+  const asked = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  config.S3_ENDPOINT = await listen((_req, res) => {
+    res.on("close", () => closed.resolve());
+    asked.resolve();
+  });
+  const settled = Promise.withResolvers<void>();
+  const failures: unknown[] = [];
+  const app = await listen(
+    express().use("/storage", (req, res, next) => {
+      storageProxy(req, res)
+        .catch((error: unknown) => {
+          failures.push(error);
+          next();
+        })
+        .finally(() => settled.resolve());
+    }),
+  );
+  const request = get(`${app}/storage/bucket/key`).on("error", () => {});
+  await asked.promise;
+  request.destroy();
+  await Promise.all([closed.promise, settled.promise]);
+  expect(failures).toEqual([]);
+
+  config.S3_ENDPOINT = "http://127.0.0.1:1";
+  await once(get(`${app}/storage/bucket/key`), "response");
+  expect(failures).toHaveLength(1);
+}, 3000);
