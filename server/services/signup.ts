@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, exists, gt, inArray, isNull, ne, notExists, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { company, db, systemDb, ownUser, role, type Tx, userAppStats, userInvitation, userSettings, verificationToken } from "../db/index.ts";
 import { createSignIn } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
@@ -13,7 +14,7 @@ import { HttpError } from "../lib/errors.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { hashToken } from "../lib/tokens.ts";
 import type { Locale } from "../i18n/locales.ts";
-import { createCompany } from "./company.ts";
+import { createCompany, deleteCompany } from "./company.ts";
 import type { MailLinkKind } from "./accounts.ts";
 import { defaultRole, mayInviteInto } from "./roles.ts";
 import { cleanText } from "./sanitize.ts";
@@ -27,6 +28,34 @@ export const randomId = (): string =>
 export async function emailTaken(email: string, tx: Tx | typeof db = systemDb): Promise<boolean> {
   const [found] = await tx.select({ id: ownUser.id }).from(ownUser).where(eq(sql`lower(${ownUser.email})`, email.toLowerCase())).limit(1);
   return !!found;
+}
+
+/**
+ * Deletes the company opened by a sign-up with this address that nobody confirmed while its link worked:
+ * whoever typed the address must not keep it from its owner. Never one that was used or has other people.
+ */
+export async function dropLapsedSignUp(email: string, tx: Tx | typeof db = systemDb): Promise<void> {
+  const links = (when?: SQL) =>
+    tx
+      .select({ x: sql`1` })
+      .from(verificationToken)
+      .where(and(eq(verificationToken.userId, ownUser.id), eq(verificationToken.payload, "activate"), when));
+  const others = alias(ownUser, "others");
+  const [lapsed] = await tx
+    .select({ companyId: ownUser.companyId })
+    .from(ownUser)
+    .where(
+      and(
+        eq(sql`lower(${ownUser.email})`, email.toLowerCase()),
+        eq(ownUser.ownsCompany, true),
+        eq(ownUser.enabled, false),
+        isNull(ownUser.lastLogin),
+        exists(links()),
+        notExists(links(gt(verificationToken.expiryDate, new Date()))),
+        notExists(tx.select({ x: sql`1` }).from(others).where(and(eq(others.companyId, ownUser.companyId), ne(others.id, ownUser.id)))),
+      ),
+    );
+  if (lapsed?.companyId) await deleteCompany(lapsed.companyId, tx);
 }
 
 /** Saves an invitation and returns the secret for its link. Only the hash is kept. */
@@ -148,6 +177,7 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   const made = await db.transaction(async (tx) => {
     // Two sign-ups for one address wait for each other.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`signup:${email}`}))`);
+    await dropLapsedSignUp(email, tx);
     const taken = await emailTaken(email, tx);
     // Where a new account is signed in at once the two cannot look the same, so the person is told.
     if (taken && confirmByMail) return null;
