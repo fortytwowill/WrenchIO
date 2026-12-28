@@ -12,6 +12,7 @@ import { sendMail } from "../lib/emails.ts";
 import { Language, RoleType } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
+import { logFailure } from "../lib/sentry.ts";
 import { hashToken } from "../lib/tokens.ts";
 import type { Locale } from "../i18n/locales.ts";
 import { createCompany, deleteCompany } from "./company.ts";
@@ -245,9 +246,10 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
     return { userId, authUserId };
   });
 
-  if (!made) await noticeOfSignup(email, locale);
+  // Neither mail is awaited: how long the mail server takes would tell a new address from one with an account.
+  if (!made) noticeOfSignup(email, locale).catch(logFailure);
   else if (mailToken) {
-    await sendMail({
+    void sendMail({
       to: [email],
       subjectKey: "email.signupSubject",
       template: "signup",
