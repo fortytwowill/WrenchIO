@@ -39,9 +39,9 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
   let data: typeof import("../../server/db/index.ts");
 
   /** Invites and signs up a member of the first company. */
-  async function join(roleId: number, tag: string) {
+  async function join(roleId: number, tag: string, by = admin) {
     const email = `${tag}-${uid()}@example.test`;
-    const invited = await made(admin, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
+    const invited = await made(by, "POST", "/users/invite", { role: ref(roleId), emails: [email] });
     const client = server.client();
     const signed = await made(client, "POST", "/auth/signup", {
       email,
@@ -394,6 +394,26 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await report(tech.id)).toContain("3200 ");
     });
 
+    it("are chosen only by someone who may edit people; anyone else logs time at the assignee's", async () => {
+      const rated = (rate: number) => ({ firstName: "Rated", lastName: "Member", rate });
+      await made(admin, "PATCH", `/users/${tech.id}`, rated(3200));
+      await made(admin, "PATCH", `/users/${adminId}`, rated(7100));
+      const order = (await made(tech.client, "POST", "/work-orders", { title: "padded" })).id;
+      const entry = (assignedTo: number, hourlyRate: number) => ({ workOrder: ref(order), assignedTo: ref(assignedTo), startedAt: "2024-01-01T00:00:00Z", duration: 3600, hourlyRate });
+      const stored = async (id: number) => (await made(admin, "GET", `/labors/${id}`)).hourlyRate;
+
+      const { id } = await made(tech.client, "POST", "/labors", entry(tech.id, 99_999));
+      expect(await stored(id)).toBe(3200);
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(tech.id, 99_999));
+      expect(await stored(id)).toBe(3200);
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(adminId, 99_999));
+      expect(await stored(id)).toBe(7100);
+      // An agreed rate survives their edit of the rest.
+      await made(admin, "PATCH", `/labors/${id}`, entry(adminId, 9900));
+      await made(tech.client, "PATCH", `/labors/${id}`, entry(adminId, 1));
+      expect(await stored(id)).toBe(9900);
+    });
+
     it("leave the company in the time and cost export only with someone who may view everyone", async () => {
       expect(await status(tech.client, "GET", "/export/work-orders")).toBe(200);
       expect(await status(tech.client, "GET", "/export/costs-times")).toBe(403);
@@ -452,11 +472,41 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       }
     });
 
+    it("or a work order hold every part line, so nobody reads a part through a loose one", async () => {
+      expect(await status(requester.client, "GET", `/parts/${part}`)).toBe(403);
+      expect(await status(requester.client, "POST", "/part-quantities", line(1))).toBe(400);
+      expect(await status(admin, "POST", "/part-quantities", line(1))).toBe(400);
+      // One stored before that was refused.
+      const [loose] = await data.systemDb.insert(data.partQuantity).values({ companyId, partId: part, quantity: 1, isDemo: false }).returning();
+      const path = `/part-quantities/${loose!.id}`;
+      expect(await status(requester.client, "GET", path)).toBe(403);
+      expect(await status(requester.client, "PATCH", path, { quantity: 2 })).toBe(403);
+      expect(await status(requester.client, "DELETE", path)).toBe(403);
+    });
+
     it("take only parts of the company, all or nothing", async () => {
       const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
       expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);
       const found = await made(admin, "POST", "/purchase-orders/search", { filterFields: [{ field: "name", operation: "eq", value: "mixed up" }] });
       expect(found.content).toEqual([]);
+    });
+
+    it("hold one line for each part, and at most 1,000", async () => {
+      const held = async (id: number) => (await made(admin, "GET", `/part-quantities/purchase-order/${id}`)).map((l: any) => l.quantity);
+      const path = (id: number) => `/part-quantities/purchase-order/${id}`;
+      const many = Array.from({ length: 1001 }, () => line(1));
+      expect(await status(buyer.client, "POST", "/purchase-orders", { name: "many", partQuantities: many })).toBe(400);
+
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "repeated", partQuantities: many.slice(1) })).id;
+      expect(await held(id)).toEqual([1000]);
+      expect(await status(buyer.client, "PATCH", path(id), many)).toBe(400);
+      await made(buyer.client, "PATCH", path(id), [line(2), line(3)]);
+      expect(await held(id)).toEqual([5]);
+      // A second line of the part, added on its own, is replaced with the rest.
+      await made(buyer.client, "POST", "/part-quantities", { ...line(4), purchaseOrder: ref(id) });
+      expect(await held(id)).toEqual([5, 4]);
+      await made(buyer.client, "PATCH", path(id), [line(9)]);
+      expect(await held(id)).toEqual([9]);
     });
 
     it("add to stock exactly the lines they were approved with, even when both happen at once", async () => {
@@ -474,6 +524,29 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
         const order = await made(admin, "GET", `/purchase-orders/${id}`);
         expect(await stock(fresh)).toBe(order.partQuantities[0].quantity);
       }
+    });
+
+    it("are decided only as the approver saw them", async () => {
+      const fresh = await newPart();
+      const id = (await made(buyer.client, "POST", "/purchase-orders", { name: "seen", partQuantities: [line(1, fresh)] })).id;
+      const seen = async () => (await made(admin, "GET", `/purchase-orders/${id}`)).revision as string;
+      const answer = (revision: string, approved = true) => status(admin, "PATCH", `/purchase-orders/${id}/respond?approved=${approved}&revision=${revision}`);
+
+      let before = await seen();
+      const lineId = (await made(admin, "GET", `/purchase-orders/${id}`)).partQuantities[0].id;
+      for (const [path, body] of [
+        [`/purchase-orders/${id}`, { shippingAddress: "Elsewhere 1" }],
+        [`/part-quantities/purchase-order/${id}`, [line(500, fresh)]],
+        [`/part-quantities/${lineId}`, { quantity: 700 }],
+      ] as const) {
+        await made(buyer.client, "PATCH", path, body);
+        expect(await answer(before), path).toBe(409);
+        expect(await answer(before, false), path).toBe(409);
+        before = await seen();
+      }
+      expect(await stock(fresh)).toBe(0);
+      expect(await answer(before)).toBe(200);
+      expect(await stock(fresh)).toBe(700);
     });
 
     it("follow the same approval when a workflow decides", async () => {
@@ -542,6 +615,21 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(own, "DELETE", `/vendors/${trusted}`)).toBe(200);
       expect(await order(stranger)).toBe("PENDING");
       expect((await made(own, "GET", `/workflows/${rule.id}`)).secondaryConditions).toHaveLength(1);
+    });
+  });
+
+  describe("a linked child company", () => {
+    it("closes to the super account once it disables or removes the linked person", async () => {
+      const technician = (await made<any[]>(other, "GET", "/roles")).find((r) => r.code === "TECHNICIAN").id as number;
+      const theirs = (await made(other, "POST", "/assets", { name: "child asset" })).id as number;
+      for (const [method, path] of [["PATCH", "disable"], ["PATCH", "soft-delete"]] as const) {
+        const linked = await join(technician, "linked", other);
+        await data.systemDb.insert(data.superAccountRelation).values({ superUserId: adminId, childUserId: linked.id });
+        expect(await status(admin, "GET", `/assets/${theirs}`)).toBe(200);
+        await made(other, method, path === "disable" ? `/users/${linked.id}/disable` : `/users/soft-delete/${linked.id}`);
+        expect(await status(admin, "GET", `/assets/${theirs}`), path).toBe(404);
+      }
+      expect(await status(admin, "GET", `/users/${adminId}`)).toBe(200);
     });
   });
 

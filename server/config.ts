@@ -99,6 +99,8 @@ export const trustedSsoProviders = (): string[] => {
   const id = ssoProviderId();
   return id === "google" || id === "microsoft" ? [id] : [];
 };
+/** Those whose word alone proves an address. Microsoft's does not: it has to say so for each one (xms_edov). */
+export const addressProvingProviders = (): string[] => trustedSsoProviders().filter((id) => id !== "microsoft");
 export const isProduction = config.NODE_ENV === "production";
 export const trustedOrigins = [
   config.APP_URL,

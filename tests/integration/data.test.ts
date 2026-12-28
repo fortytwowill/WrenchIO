@@ -161,6 +161,22 @@ describe.skipIf(!TEST_DATABASE_URL)("custom fields, CSV and analytics", () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  test("refuses an import whose form holds more than a file and its mapping", async () => {
+    const { client } = await company("oversized");
+    const send = async (change: (form: FormData) => void) => {
+      const form = new FormData();
+      form.set("file", new File(["Name\nDepot\n"], "locations.csv", { type: "text/csv" }));
+      form.set("mapping", JSON.stringify({ Name: "name" }));
+      change(form);
+      return client.post("/import/locations", form);
+    };
+    expect((await send(() => {})).status).toBe(200);
+    expect((await send((form) => Array.from({ length: 10 }, (_, i) => form.set(`extra${i}`, "x")))).status).toBe(400);
+    expect((await send((form) => form.set("mapping", "x".repeat(300_000)))).status).toBe(400);
+    expect((await send((form) => form.set("extra", "x".repeat(8 * 1024 * 1024)))).status).toBe(413);
+    expect((await send((form) => form.set("file", new File([new Uint8Array(5 * 1024 * 1024 + 1)], "big.csv")))).status).toBe(413);
+  });
+
   test("changes only the columns a partial import carries, and keeps a completion date", async () => {
     const { client, make, get } = await company("partial");
     const me = (await get<Id>("/auth/me")).id;

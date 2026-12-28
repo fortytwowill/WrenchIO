@@ -170,8 +170,8 @@ export async function companyShow(companyId: number) {
 }
 
 /** Removes a company with everything in it, including its people's sign-ins. */
-export async function deleteCompany(companyId: number): Promise<void> {
-  await db.transaction(async (tx) => {
+export async function deleteCompany(companyId: number, handle: Tx | typeof db = db): Promise<void> {
+  await handle.transaction(async (tx) => {
     const people = await tx.select({ authUserId: ownUser.authUserId }).from(ownUser).where(eq(ownUser.companyId, companyId));
     const [found] = await tx.select({ settingsId: company.companySettingsId }).from(company).where(eq(company.id, companyId));
     await tx.delete(company).where(eq(company.id, companyId));

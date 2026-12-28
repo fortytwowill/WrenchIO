@@ -31,7 +31,8 @@ export default function PurchaseOrderPage() {
   const remove = useRemove("purchase-orders");
   // Approving adds the lines to stock, so the parts list refreshes too.
   const respond = useWrite(
-    (approved: boolean) => api.patch<PORow>(`purchase-orders/${poId}/respond?approved=${approved}`),
+    ({ approved, revision }: { approved: boolean; revision: string }) =>
+      api.patch<PORow>(`purchase-orders/${poId}/respond?approved=${approved}&revision=${revision}`),
     "purchase-orders",
     "parts",
   );
@@ -42,9 +43,13 @@ export default function PurchaseOrderPage() {
   const total = p.partQuantities.reduce((sum, l) => sum + l.quantity * l.part.cost, 0);
 
   const answer = (approved: boolean) =>
-    respond.mutate(approved, {
+    respond.mutate({ approved, revision: p.revision }, {
       onSuccess: () => notifications.show({ color: "green", message: t(approved ? "approved" : "rejected") }),
-      onError: notifyError,
+      onError: (error) => {
+        notifyError(error);
+        // It may have changed since it was opened.
+        void po.refetch();
+      },
     });
 
   return (
@@ -74,14 +79,14 @@ export default function PurchaseOrderPage() {
             color="red"
             variant="outline"
             leftSection={<X aria-hidden size={16} />}
-            loading={respond.isPending && respond.variables === false}
+            loading={respond.isPending && !respond.variables.approved}
             onClick={() => answer(false)}
           >
             {t("reject")}
           </Button>
           <Button
             leftSection={<Check aria-hidden size={16} />}
-            loading={respond.isPending && respond.variables === true}
+            loading={respond.isPending && respond.variables.approved}
             onClick={() => answer(true)}
           >
             {t("approve")}

@@ -1,6 +1,9 @@
 import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
-import { trustedSsoProviders } from "../config.ts";
+import { addressProvingProviders } from "../config.ts";
 import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verificationToken } from "../db/index.ts";
+
+/** The `account` row that keeps the id of a person's directory entry. Nobody signs in through it. */
+export const LDAP_ENTRY = "ldap-entry";
 
 /** A person as far as signing in is concerned. */
 export interface SignInOwner {
@@ -16,7 +19,7 @@ async function providerVouches(authUserId: string, tx: Tx | typeof db): Promise<
   const [link] = await tx
     .select({ id: account.id })
     .from(account)
-    .where(and(eq(account.userId, authUserId), inArray(account.providerId, trustedSsoProviders())))
+    .where(and(eq(account.userId, authUserId), inArray(account.providerId, addressProvingProviders())))
     .limit(1);
   return !!link;
 }
@@ -59,7 +62,7 @@ export async function claimAccount(authUserId: string, { deleteKeys }: { deleteK
     const vouched = await providerVouches(authUserId, tx);
     const unlinked = await tx
       .delete(account)
-      .where(and(eq(account.userId, authUserId), notInArray(account.providerId, ["credential", ...trustedSsoProviders()])))
+      .where(and(eq(account.userId, authUserId), notInArray(account.providerId, ["credential", LDAP_ENTRY, ...addressProvingProviders()])))
       .returning({ provider: account.providerId });
     if (unlinked.length) {
       await tx
@@ -76,6 +79,24 @@ export async function claimAccount(authUserId: string, { deleteKeys }: { deleteK
 }
 
 /**
+ * Before a sign-in whose provider verified the address: an account someone else opened with that address
+ * through the provider, which nothing proved, becomes the owner's. One with a password is left alone, and
+ * the sign-in is refused (see refuseUnprovenLink).
+ */
+export async function claimFromStranger(email: string, provider: string, subject: string): Promise<void> {
+  const links = await db
+    .select({ userId: user.id, provider: account.providerId, subject: account.accountId })
+    .from(user)
+    .innerJoin(account, eq(account.userId, user.id))
+    .where(and(eq(user.email, email.toLowerCase()), eq(user.emailVerified, false)));
+  if (!links.length || links.some((l) => l.provider === "credential" || (l.provider === provider && l.subject === subject))) return;
+  await claimAccount(links[0]!.userId, { deleteKeys: true });
+  // Also the keys being made in linked accounts at this moment, which the delete cannot see.
+  const [person] = await db.select({ id: ownUser.id, authUserId: ownUser.authUserId }).from(ownUser).where(eq(ownUser.authUserId, links[0]!.userId));
+  if (person) await revokeKeys(person);
+}
+
+/**
  * The operator vouches that the account belongs to its address, where no reset mail can prove it.
  * "provider-only" leaves an account alone whose one way in is the link that proving it would remove.
  */
@@ -83,7 +104,7 @@ export async function proveAddress(email: string): Promise<"proven" | "unknown" 
   const [found] = await db.select({ id: user.id, verified: user.emailVerified }).from(user).where(eq(user.email, email.trim().toLowerCase()));
   if (!found) return "unknown";
   const ways = await db.select({ provider: account.providerId }).from(account).where(eq(account.userId, found.id));
-  const lasting = ["credential", ...trustedSsoProviders()];
+  const lasting = ["credential", ...addressProvingProviders()];
   if (!found.verified && ways.length && !ways.some((w) => lasting.includes(w.provider))) return "provider-only";
   await claimAccount(found.id, { deleteKeys: false });
   return "proven";

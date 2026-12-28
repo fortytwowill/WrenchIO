@@ -1,5 +1,8 @@
-/** People named in a comment, written by the web app as `@[Name](user:5)`. */
-const MENTION = /@\[(.*?)\]\(user:(\d+)\)/g;
+/**
+ * People named in a comment, written by the web app as `@[Name](user:5)`. A name ends before the next
+ * `@[`, so that a long text of unfinished mentions is read once, not once per opening.
+ */
+const MENTION = /@\[((?:(?!@\[).)*?)\]\(user:(\d+)\)/g;
 
 export const mentionedIds = (text: string): number[] =>
   [...text.matchAll(MENTION)].map((m) => Number(m[2])).filter(Number.isSafeInteger);

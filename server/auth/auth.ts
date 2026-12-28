@@ -3,9 +3,9 @@ import { APIError, createAuthEndpoint, createAuthMiddleware } from "better-auth/
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { setSessionCookie } from "better-auth/cookies";
 import { genericOAuth } from "better-auth/plugins";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { config, isProduction, ssoProviderId, trustedOrigins, trustedSsoProviders } from "../config.ts";
+import { addressProvingProviders, config, isProduction, ssoProviderId, trustedOrigins, trustedSsoProviders } from "../config.ts";
 import { addressKey } from "../lib/client-ip.ts";
 import { resetLogin, tryLogin, tryReset } from "../lib/rate-limit.ts";
 import { account, db, systemDb, ownUser, rateLimit, role, session, user, verification } from "../db/index.ts";
@@ -15,7 +15,7 @@ import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys, revokeKeys } from "./credentials.ts";
+import { awaitsConfirmation, claimAccount, claimFromStranger, credentialHash, invalidateSessions, resetDeletesKeys, revokeKeys } from "./credentials.ts";
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem, verifyPassword } from "./password.ts";
 import { withHashedSessionTokens } from "./session-storage.ts";
 
@@ -116,7 +116,11 @@ export const auth = betterAuth({
       verify: ({ hash, password }) => verifyPassword(password, hash),
     },
   },
-  account: { accountLinking: { enabled: true, trustedProviders }, encryptOAuthTokens: true },
+  account: {
+    // Microsoft joins an existing account only by an address it says is verified (see mapProfileToUser).
+    accountLinking: { enabled: true, trustedProviders: addressProvingProviders() },
+    encryptOAuthTokens: true,
+  },
   plugins: [
     serverSessions,
     genericOAuth({
@@ -130,9 +134,13 @@ export const auth = betterAuth({
               scopes: ["openid", "email", "profile"],
               // Microsoft Entra ID may only send preferred_username.
               ...(oauthProvider === "microsoft" && {
-                mapProfileToUser: (profile: Record<string, unknown>) => ({
-                  email: String(profile.email ?? profile.preferred_username ?? ""),
-                }),
+                mapProfileToUser: async (profile: Record<string, unknown>) => {
+                  const email = String(profile.email ?? profile.preferred_username ?? "");
+                  // Whoever manages the tenant's users can type any address there; this optional claim says its domain's owner verified it.
+                  const emailVerified = !!profile.email && ["true", "1"].includes(String(profile.xms_edov).toLowerCase());
+                  if (emailVerified) await claimFromStranger(email, oauthProvider, String(profile.sub));
+                  return { email, emailVerified };
+                },
               }),
             },
           ]
@@ -194,8 +202,8 @@ export const auth = betterAuth({
           if (!listed && (admins.length || (await domainUsesSso(next.email)))) {
             throw new APIError("FORBIDDEN", { code: "INVITATION_REQUIRED", message: "You must be invited to your organization." });
           }
-          // Checked above, or sent by a provider that owns it.
-          return { data: { ...next, emailVerified: true } };
+          // Unverified, the account goes to whoever proves the address later (claimFromStranger).
+          return { data: { ...next, emailVerified: next.emailVerified || addressProvingProviders().length > 0 } };
         },
         after: async (made) => {
           if (oauthProvider) await provisionSsoPerson(made, oauthProvider);
@@ -209,7 +217,11 @@ export const auth = betterAuth({
         },
         after: async (made) => {
           if (made.providerId !== oauthProvider) return;
-          await db.update(ownUser).set({ ssoProvider: made.providerId, ssoProviderId: made.accountId }).where(eq(ownUser.authUserId, made.userId));
+          // The directory sync finds its people by this binding, and must go on disabling those who leave.
+          await db
+            .update(ownUser)
+            .set({ ssoProvider: made.providerId, ssoProviderId: made.accountId })
+            .where(and(eq(ownUser.authUserId, made.userId), sql`${ownUser.ssoProvider} is distinct from 'LDAP'`));
         },
       },
       update: {

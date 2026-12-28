@@ -1,4 +1,5 @@
 /** What approval means for a purchase order. Call these inside a transaction, on the locked order. */
+import { createHash } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { zRequiredRef } from "../lib/inputs.ts";
@@ -31,6 +32,16 @@ export const strings = [
 ] as const;
 export type StringField = (typeof strings)[number];
 
+type Line = Pick<typeof partQuantity.$inferSelect, "partId" | "quantity">;
+
+/** Names the terms and lines of an order, so an approval can say which ones it is for. */
+export function orderRevision(order: Row, lines: Line[]): string {
+  const terms = [order.name, order.categoryId, order.vendorId, order.shippingDueDate, order.additionalInfoDate, ...strings.map((s) => order[s])];
+  return createHash("sha256")
+    .update(JSON.stringify([terms, lines.map((l) => [l.partId, l.quantity])]))
+    .digest("base64url");
+}
+
 export async function showPurchaseOrders(rows: Row[]) {
   if (!rows.length) return [];
   const [categories, vendors, lines] = await Promise.all([
@@ -53,6 +64,7 @@ export async function showPurchaseOrders(rows: Row[]) {
     additionalInfoDate: r.additionalInfoDate,
     vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
     partQuantities: shown.filter((_, i) => lines[i]!.purchaseOrderId === r.id),
+    revision: orderRevision(r, lines.filter((l) => l.purchaseOrderId === r.id)),
   }));
 }
 
@@ -84,19 +96,26 @@ export async function lockUnapproved(tx: Tx, id: number): Promise<Row> {
   return order;
 }
 
-export const orderLines = z.array(z.object({ quantity: z.number().min(0), part: zRequiredRef }));
+export const orderLines = z.array(z.object({ quantity: z.number().min(0), part: zRequiredRef })).max(1000);
 
-/** Makes the lines of a locked order equal `wanted`. Returns whether that changed any. */
+/** Makes the lines of a locked order equal `wanted`, one line for each part. Returns whether that changed any. */
 export async function saveOrderLines(tx: Tx, order: Row, wanted: z.infer<typeof orderLines>): Promise<boolean> {
   const lines = await tx.select().from(partQuantity).where(eq(partQuantity.purchaseOrderId, order.id)).orderBy(partQuantity.id);
-  const held = new Map(lines.map((line) => [line.partId, line]));
-  const added = wanted.filter((w) => !held.has(w.part));
-  const changed = wanted.filter((w) => held.has(w.part) && held.get(w.part)!.quantity !== w.quantity);
-  const removed = lines.filter((line) => !wanted.some((w) => w.part === line.partId));
+  const quantities = new Map<number, number>();
+  for (const { part, quantity } of wanted) quantities.set(part, (quantities.get(part) ?? 0) + quantity);
+  const held = new Map<number, (typeof lines)[number]>();
+  const removed: typeof lines = [];
+  for (const line of lines) {
+    if (quantities.has(line.partId) && !held.has(line.partId)) held.set(line.partId, line);
+    else removed.push(line);
+  }
+  const lineOf = [...quantities].map(([part, quantity]) => ({ part, quantity, line: held.get(part) }));
+  const added = lineOf.filter((l) => !l.line);
+  const changed = lineOf.filter((l) => l.line && l.line.quantity !== l.quantity);
   if (!added.length && !changed.length && !removed.length) return false;
   if (isApproved(order)) throw new HttpError(406, "inventory.approvedOrderLocked");
-  for (const { part, quantity } of changed)
-    await tx.update(partQuantity).set({ quantity, ...updatedByActor() }).where(eq(partQuantity.id, held.get(part)!.id));
+  for (const { line, quantity } of changed)
+    await tx.update(partQuantity).set({ quantity, ...updatedByActor() }).where(eq(partQuantity.id, line!.id));
   if (removed.length) await tx.delete(partQuantity).where(inArray(partQuantity.id, removed.map((line) => line.id)));
   if (added.length)
     await tx.insert(partQuantity).values(

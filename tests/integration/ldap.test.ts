@@ -86,4 +86,91 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("directory accounts", () => {
     expect(await account("cleo")).toMatchObject({ lastName: "Renamed" });
     expect(await account("dora")).toMatchObject({ enabled: true });
   });
+
+  it("signs a person into the account of their own entry, not one named by the text they typed", async () => {
+    await add("victim");
+    const victim = await signIn("victim");
+    await ldap.del(dn("victim"));
+    // A display name is something people edit themselves.
+    await add("mallory", { displayName: "victim" });
+    const byName = await signIn("victim", "mallory-pw");
+    expect(byName).toHaveProperty("id");
+    expect(byName).not.toEqual(victim);
+    expect(await signIn("mallory")).toEqual(byName);
+
+    // The same through the address of someone who left.
+    await set("mallory", "displayName", "victim");
+    expect(await signIn(mailOf("victim"), "mallory-pw")).toEqual(byName);
+  });
+
+  it("gives the next holder of a user name an account of their own", async () => {
+    await add("smith");
+    const former = await signIn("smith");
+    await ldap.del(dn("smith"));
+    // Hired later: another entry with the name, and at first the address too.
+    await add("smith", { userPassword: "new-pw" });
+    expect(await signIn("smith", "new-pw")).toHaveProperty("refused");
+    await sync();
+    expect(await account("smith")).toMatchObject({ ...former, enabled: false });
+
+    await set("smith", "mail", mailOf("smith2"));
+    const next = await signIn("smith", "new-pw");
+    expect(next).toHaveProperty("id");
+    expect(next).not.toEqual(former);
+    await sync();
+    expect(await account("smith")).toMatchObject({ ...former, enabled: false });
+    expect(await account("smith2")).toMatchObject({ ...next, enabled: true });
+  });
+
+  it("keeps a person's account when their user name changes, and enables it when their entry is back", async () => {
+    await add("jones");
+    const jones = await signIn("jones");
+    await ldap.modifyDN(dn("jones"), `uid=jones-new,${root}`);
+    expect(await signIn("jones-new", "jones-pw")).toEqual(jones);
+    await ldap.modifyDN(dn("jones-new"), `uid=jones,${root}`);
+    await sync();
+    expect(await account("jones")).toMatchObject({ ...jones, ssoProviderId: "jones", enabled: true });
+
+    // Outside the part of the directory that is read, then back.
+    await ldap.modifyDN(dn("jones"), `uid=jones,${LDAP_BASE}`);
+    await sync();
+    expect(await account("jones")).toMatchObject({ enabled: false });
+    await ldap.modifyDN(`uid=jones,${LDAP_BASE}`, dn("jones"));
+    await sync();
+    expect(await account("jones")).toMatchObject({ enabled: true });
+    expect(await signIn("jones")).toEqual(jones);
+  });
+
+  it("goes on knowing a person's entry after their address is proven", async () => {
+    const { systemDb: db, account: signIns, user } = await import("../../server/db/index.ts");
+    const { eq } = await import("drizzle-orm");
+    const { proveAddress } = await import("../../server/auth/credentials.ts");
+    await add("proven");
+    await signIn("proven");
+    const id = (await account("proven"))!.authUserId!;
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    expect(await asSystem(() => proveAddress(mailOf("proven")))).toBe("proven");
+    const ways = await db.select().from(signIns).where(eq(signIns.userId, id));
+    expect(ways.map((w) => w.providerId).sort()).toEqual(["credential", "ldap-entry"]);
+  });
+
+  it("adopts an account from before entries were remembered only while it is enabled", async () => {
+    const { systemDb: db, account: signIns, ownUser } = await import("../../server/db/index.ts");
+    const { and, eq } = await import("drizzle-orm");
+    const forget = async (uid: string) => db.delete(signIns).where(and(eq(signIns.userId, (await account(uid))!.authUserId!), eq(signIns.providerId, "ldap-entry"))).returning();
+    for (const uid of ["early", "gone"]) {
+      await add(uid);
+      await signIn(uid);
+      expect(await forget(uid)).toHaveLength(1);
+    }
+    await db.update(ownUser).set({ enabled: false }).where(eq(ownUser.email, mailOf("gone")));
+
+    expect(await signIn("early")).toEqual({ id: (await account("early"))!.id });
+    expect(await signIn("gone")).toHaveProperty("refused");
+    await sync();
+    expect(await account("gone")).toMatchObject({ enabled: false });
+    expect(await forget("early")).toHaveLength(1);
+    await sync();
+    expect(await forget("early")).toHaveLength(1);
+  });
 });

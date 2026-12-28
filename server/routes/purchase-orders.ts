@@ -3,13 +3,13 @@ import { zName, zRef, zDate, zShort, complete } from "../lib/inputs.ts";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
-import { db, currency, part, purchaseOrder, purchaseOrderCategory, vendor } from "../db/index.ts";
+import { db, currency, part, partQuantity, purchaseOrder, purchaseOrderCategory, vendor } from "../db/index.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
 import { ApprovalStatus } from "../lib/enums.ts";
-import { HttpError } from "../lib/errors.ts";
+import { conflict, HttpError } from "../lib/errors.ts";
 import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { notify } from "../lib/notifications.ts";
 import { canView, must, mustViewList } from "../services/inventory.ts";
@@ -17,7 +17,7 @@ import { can, canEdit, assertCanDelete } from "../lib/permissions.ts";
 import { searchCriteria, type SearchFields, searchRows } from "../lib/search.ts";
 import { assertPickable, assertRefs, findOwned, inCompany, assertSettingsRefs } from "../lib/tenant.ts";
 import { runWorkflows } from "../services/workflows.ts";
-import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder, showPurchaseOrders, strings, type StringField, orderLines, saveOrderLines } from "../services/purchase-orders.ts";
+import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder, showPurchaseOrders, strings, type StringField, orderLines, saveOrderLines, orderRevision } from "../services/purchase-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { requireClient } from "../auth/require-actor.ts";
 import { afterCommit } from "../lib/after-commit.ts";
@@ -147,12 +147,17 @@ router.post("/purchase-orders", requireClient, async (req, res) => {
 router.patch("/purchase-orders/:id/respond", requireClient, async (req, res) => {
   const id = intParam(req);
   const approved = z.enum(["true", "false"]).parse(req.query.approved) === "true";
+  const revision = z.string().optional().parse(req.query.revision);
   await findOwned(purchaseOrder, id);
   must(can("editOther", ENTITY));
   const effects = await db.transaction(async (tx) => {
     // The lock stops two approvals from both adding the stock.
     const order = await lockPurchaseOrder(tx, id);
     if (isApproved(order)) throw new HttpError(406, "inventory.alreadyApproved");
+    if (revision !== undefined) {
+      const lines = await tx.select().from(partQuantity).where(eq(partQuantity.purchaseOrderId, id)).orderBy(partQuantity.id);
+      if (orderRevision(order, lines) !== revision) throw conflict("inventory.orderChanged");
+    }
     return decidePurchaseOrder(tx, order, approved);
   });
   await afterCommit(effects);

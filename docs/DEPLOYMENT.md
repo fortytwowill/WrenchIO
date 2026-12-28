@@ -128,6 +128,17 @@ Scheduled maintenance runs that fell while both systems were stopped are not cre
 2. Set `LDAP_URL`, the base DN, the search account and `LDAP_ORG_ADMIN` (that account's e-mail).
 3. Restart. Directory users sign in with their directory name and join that company.
 
+An account remembers the directory's permanent id of its person (`entryUUID`, `objectGUID` or the like),
+so a changed user name keeps its account and a user name given to someone else gets a new one. The new
+person cannot join while the old account still has their e-mail address: delete the old user in the app.
+Directories that give no such id are matched by user name only.
+
+- An account that has no id yet takes that of the entry with its user name, if the account is enabled.
+  To let someone who came back in, enable their account. To give the name to a new person instead, run
+  `UPDATE own_user SET sso_provider_id = NULL WHERE id = …;` on the old account.
+- After moving to another directory server, whose ids are different, run
+  `DELETE FROM account WHERE provider_id = 'ldap-entry';` before the next synchronization or sign-in.
+
 ## Platform administrator
 
 Set `SUPER_ADMIN_PASSWORD` to sign in as `superadmin@test.com`. It is the only account that can list

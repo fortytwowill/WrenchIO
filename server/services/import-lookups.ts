@@ -1,5 +1,5 @@
 /** What import rows point at, found by name or email inside the actor's company. */
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, min, or, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import {
   asset,
@@ -40,13 +40,16 @@ async function idWhere(tx: Tx, table: CompanyRows, column: PgColumn, value: stri
   return (found?.id as number | undefined) ?? null;
 }
 
+/** The oldest row for each value, all looked up in one query. */
 async function idsWhere(tx: Tx, table: CompanyRows, column: PgColumn, values: string[]): Promise<number[]> {
-  const ids = new Set<number>();
-  for (const value of values) {
-    const id = await idWhere(tx, table, column, value);
-    if (id !== null) ids.add(id);
-  }
-  return [...ids];
+  if (!values.length) return [];
+  const text = sql`lower(${column})`;
+  const rows = await tx
+    .select({ id: min(table.id) })
+    .from(table)
+    .where(and(eq(table.companyId, actor().companyId), inArray(text, [...new Set(values)].map((value) => sql`lower(${value})`))))
+    .groupBy(text);
+  return rows.map((r) => r.id as number);
 }
 
 export const assetByName = (tx: Tx, name: string | null) => idWhere(tx, asset, asset.name, name);

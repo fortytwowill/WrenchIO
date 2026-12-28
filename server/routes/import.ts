@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { type NextFunction, Router, type Request, type Response } from "express";
 import multer from "multer";
 import Papa from "papaparse";
 import { z } from "zod";
@@ -23,7 +23,18 @@ const PATHS: [string, ImportEntity, PermissionEntity][] = [
   ["preventive-maintenances", "PREVENTIVE_MAINTENANCE", "PREVENTIVE_MAINTENANCES"],
 ];
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
+const MB = 1024 * 1024;
+// The file and the column mapping. Without these, any number of 1 MB fields would be held in memory.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * MB, files: 1, fields: 5, parts: 6, fieldSize: MB / 4 } }).single("file");
+
+function receiveFile(req: Request, res: Response, next: NextFunction): void {
+  // Checked before any of it is read. A body that does not say its size is refused too.
+  if (req.is("multipart/form-data") && !(Number(req.get("content-length")) <= 7 * MB)) throw new HttpError(413, "errors.http413");
+  upload(req, res, (error: unknown) => {
+    if (!(error instanceof multer.MulterError)) return next(error);
+    next(error.code === "LIMIT_FILE_SIZE" ? new HttpError(413, "errors.http413") : badRequest("errors.http400"));
+  });
+}
 const columnMapping = z.record(z.string(), z.string());
 
 function parseMapping(raw: unknown): Record<string, string> | null {
@@ -67,7 +78,7 @@ for (const [path, entity, permission] of PATHS) {
       assertCan("create", permission);
       next();
     },
-    upload.single("file"),
+    receiveFile,
     async (req, res) => runImport(req, res, entity),
   );
 }
