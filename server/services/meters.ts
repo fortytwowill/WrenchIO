@@ -24,6 +24,7 @@ import { dayOf, startOfDay } from "./days.ts";
 import { lockUnreadMeter } from "./history.ts";
 import { linked, pick, setLinks, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
+import { MAX_UPDATE_FREQUENCY } from "./import-columns.ts";
 import { zShort, zRef, zRefs, zCustomValues, zName, complete } from "../lib/inputs.ts";
 
 export type MeterRow = typeof meter.$inferSelect;
@@ -107,7 +108,7 @@ export async function accessibleMeter(id: number, mode: "view" | "edit"): Promis
 export const meterPatch = z.object({
   name: zName,
   unit: zShort,
-  updateFrequency: z.number().int().max(1_000_000).nullish().transform((v) => v ?? 0),
+  updateFrequency: z.number().int().max(MAX_UPDATE_FREQUENCY).nullish().transform((v) => v ?? 0),
   meterCategory: zRef,
   image: zRef,
   location: zRef,
