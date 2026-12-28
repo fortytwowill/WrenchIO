@@ -23,7 +23,7 @@ import { assertAttachable, assertRefs, inCompany } from "../lib/tenant.ts";
 import { revokeApiKeys } from "../services/accounts.ts";
 import { assertRoleWithinReach } from "../services/roles.ts";
 import { cleanText } from "../services/sanitize.ts";
-import { emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
+import { dropLapsedSignUp, emailTaken, issueInvitation, revokeInvitations } from "../services/signup.ts";
 import { canViewPerson, userDtoById, userDtos } from "../services/users.ts";
 
 export const router = Router();
@@ -78,6 +78,7 @@ router.post("/users/invite", async (req, res) => {
   const mailed = config.INVITATION_VIA_EMAIL && config.EMAIL_NOTIFICATIONS && !input.disableSendingEmail;
   const emails = [...new Map(input.emails.map((email) => [email.toLowerCase(), email])).values()];
   for (const email of emails) {
+    await dropLapsedSignUp(email);
     if (!z.email().safeParse(email).success || (await emailTaken(email))) throw new HttpError(406, "accounts.emailInUse");
   }
   if (mailed) await orTooManyRequests(tryInvite(me.companyId, emails));
