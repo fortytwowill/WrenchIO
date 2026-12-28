@@ -133,9 +133,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const change = newValue.split(" ")[0] as Change;
       if (change === "expired") return expire();
       if (change === "ended") return reset();
+      const { pathname } = window.location;
       // Kept for this tab's own user: anyone else's sign-in deletes them.
       if (live.current) keep();
-      void restart();
+      if (pathname.startsWith("/request-portal/")) {
+        // Someone may be writing a request here, which needs no session: only the former user's data goes.
+        live.current = false;
+        client.clear();
+        setSignedIn(false);
+      } else if (live.current || pathname === "/sign-in") void restart();
     };
     window.addEventListener("storage", follow);
     return () => window.removeEventListener("storage", follow);

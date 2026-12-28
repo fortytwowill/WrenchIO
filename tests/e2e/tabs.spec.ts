@@ -8,12 +8,18 @@ const run = Date.now().toString(36);
 const FIRST = `tabs-first-${run}@example.test`;
 const SECOND = `tabs-second-${run}@example.test`;
 
+/** The address of a public request form. */
+let portal: string;
+
 test.beforeAll(async ({ playwright }) => {
   for (const [email, asset] of [[FIRST, "First company press"], [SECOND, "Second company lathe"]] as const) {
     const request = await playwright.request.newContext({ baseURL: ORIGIN, extraHTTPHeaders: { origin: ORIGIN } });
     const person = { email, password: PASSWORD, phone: "5550100", language: "EN", firstName: "Tab", lastName: "Owner", companyName: `${email} Inc`, employeesCount: 3 };
     expect((await request.post("/api/auth/signup", { data: person })).status()).toBe(200);
     expect((await request.post("/api/assets", { data: { name: asset } })).status()).toBe(200);
+    const made = await request.post("/api/request-portals", { data: { title: "Front desk", fields: [] } });
+    expect(made.status()).toBe(200);
+    portal = ((await made.json()) as { uuid: string }).uuid;
     await request.dispose();
   }
 });
@@ -82,4 +88,27 @@ test("a page that missed a change of account drops what it kept for the other pe
   await expect(page.getByText("Second company lathe")).toHaveCount(0);
   await page.waitForTimeout(2_000);
   expect(await stored(page)).not.toContain("Second company lathe");
+});
+
+test("a public request being written stays when someone signs in or changes account in another tab", async ({ context }) => {
+  const [app, visitor, waiting] = [await context.newPage(), await context.newPage(), await context.newPage()];
+  const title = visitor.getByRole("textbox", { name: "Title" });
+  await visitor.goto(`/request-portal/${portal}`);
+  await title.fill("The door sticks");
+  await waiting.goto("/sign-in");
+  await expect(waiting.getByLabel("Email")).toBeVisible();
+
+  await signIn(app, FIRST);
+  // A tab that waits at the sign-in page does go along.
+  await expect(waiting).not.toHaveURL(/sign-in/);
+  await expect(title).toHaveValue("The door sticks");
+
+  // The same for a request opened while signed in.
+  await visitor.reload();
+  await title.fill("The window sticks");
+  // What the app writes on a change of account.
+  await app.evaluate(() => localStorage.setItem("wrenchio-session-change", `replaced ${Math.random()}`));
+  await visitor.waitForTimeout(1_000);
+  await expect(visitor).toHaveURL(new RegExp(portal));
+  await expect(title).toHaveValue("The window sticks");
 });
