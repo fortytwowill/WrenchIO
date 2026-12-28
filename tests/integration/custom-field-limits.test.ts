@@ -33,14 +33,16 @@ describe.skipIf(!TEST_DATABASE_URL)("custom field limits", () => {
     expect((await admin.patch(`/custom-fields/${full.body.id}`, { options: numbered(501) })).status).toBe(400);
   });
 
-  test("shares one option list between all values of a field", async () => {
+  test("lists values without repeating the options of their field", async () => {
     const { body } = await field(["a", "b"]);
-    const ids = [await vendor([{ id: body.id, value: "a" }]), await vendor([{ id: body.id, value: "b" }])];
-    const { customFieldValuesByOwner } = await import("../../server/services/custom-fields.ts");
-    const shown = await asSystem(() => customFieldValuesByOwner("vendorId", ids));
-    const [first, second] = ids.map((id) => shown.get(id)![0]!.customField.options);
-    expect(first).toEqual(["a", "b"]);
-    expect(second).toBe(first);
+    await vendor([{ id: body.id, value: "a" }]);
+    const reply = await admin.post<{ content: Row[] }>("/vendors/search", { filterFields: [], pageNum: 0, pageSize: 10 });
+    expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+    const [value] = reply.body.content.flatMap((v) => v.customFieldValues);
+    expect(value).toMatchObject({ value: "a", customField: { id: body.id, label: "Pick" } });
+    expect(value.customField).not.toHaveProperty("options");
+    // Forms take the choices from the definition.
+    expect((await admin.get<Row>(`/custom-fields/${body.id}`)).body.options).toEqual(["a", "b"]);
   });
 
   test("stores one value per field, the last one sent", async () => {
@@ -49,5 +51,14 @@ describe.skipIf(!TEST_DATABASE_URL)("custom field limits", () => {
     const { customFieldValuesByOwner } = await import("../../server/services/custom-fields.ts");
     const shown = await asSystem(() => customFieldValuesByOwner("vendorId", [id]));
     expect(shown.get(id)!.map((v) => v.value)).toEqual(["b"]);
+  });
+
+  test("limits the fields of one entity type, also when they are created at once", async () => {
+    const { client } = await server.signUp("field-count");
+    const make = (entityType: string) => client.post<Row>("/custom-fields", { label: "F", fieldType: "SHORT_TEXT", entityType });
+    const statuses = (await Promise.all(Array.from({ length: 60 }, () => make("ASSET")))).map((r) => r.status);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(50);
+    expect(statuses.filter((s) => s === 400)).toHaveLength(10);
+    expect((await make("METER")).status).toBe(200);
   });
 });

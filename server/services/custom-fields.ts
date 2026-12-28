@@ -74,7 +74,10 @@ export async function optionsByField(fieldIds: number[], tx: Tx | typeof db = db
   return out;
 }
 
-/** `CustomFieldValueShowDTO` lists for many records, keyed by owner id. */
+/**
+ * `CustomFieldValueShowDTO` lists for many records, keyed by owner id. Without the options of a choice
+ * field: repeated in every value, they would multiply the size of a list. `/custom-fields` has them.
+ */
 export async function customFieldValuesByOwner(
   ownerColumn: CustomFieldOwner,
   ids: number[],
@@ -88,7 +91,6 @@ export async function customFieldValuesByOwner(
     .innerJoin(customField, eq(customField.id, customFieldValue.customFieldId))
     .where(inArray(customFieldValue[ownerColumn], ids))
     .orderBy(asc(customFieldValue.id));
-  const options = await optionsByField([...new Set(rows.map((r) => r.field.id))], tx);
   for (const { value, field } of rows) {
     const owner = value[ownerColumn]!;
     const list = out.get(owner) ?? [];
@@ -104,7 +106,6 @@ export async function customFieldValuesByOwner(
         entityType: field.entityType,
         required: field.required,
         copyOnRepeat: field.copyOnRepeat,
-        options: options.get(field.id) ?? [],
         order: field.fieldOrder,
       },
       value: value.value,
