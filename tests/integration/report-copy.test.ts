@@ -58,6 +58,14 @@ describe.skipIf(!TEST_DATABASE_URL)("the sender's copy of a report", () => {
     await send(tech, self);
     expect(box.mails).toHaveLength(1);
     expect(textFor(email)[0]).not.toContain("7311");
+
+    // Nor does one that lists it next to another address get the sender the customer's version.
+    const both = (await admin.post<{ id: number }>("/customers", { name: "Both", email: `${customer.email}; ${email}` })).body.id;
+    expect((await admin.patch(`/work-orders/${order}`, { title: "Boiler", assignedTo: [{ id: techId }], customers: [{ id: both }] })).status).toBe(200);
+    await send(tech, both);
+    expect(textFor(customer.email)[0]).toContain("7311");
+    expect(textFor(email)).toHaveLength(1);
+    expect(textFor(email)[0]).not.toContain("7311");
   });
 
   it("goes to one address, and to customers of one company, only so often", async () => {
@@ -76,6 +84,9 @@ describe.skipIf(!TEST_DATABASE_URL)("the sender's copy of a report", () => {
     expect(box.to(first.email)).toHaveLength(10);
     expect(box.to(second.email)).toEqual([]);
     expect(await send([second])).toBe(200);
+    // Written differently or among others, it is still the same address.
+    const list = (await admin.post<{ id: number }>("/customers", { name: "Acme", email: `another@example.test; ${first.email}` })).body;
+    expect(await send([list])).toBe(429);
     expect(await send([second], "x".repeat(5001))).toBe(400);
     expect(await send(Array.from({ length: 51 }, () => second))).toBe(400);
   }, 60_000);

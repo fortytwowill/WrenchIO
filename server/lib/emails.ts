@@ -30,7 +30,7 @@ const transport = config.SMTP_URL
   : null;
 
 /** The addresses in what someone typed as one, such as a customer's "a@example.com; b@example.com". */
-const addressesIn = (typed: string): string[] => addressparser(typed, { flatten: true }).flatMap(({ address }) => (address ? [address] : []));
+export const addressesIn = (typed: string): string[] => addressparser(typed, { flatten: true }).flatMap(({ address }) => (address ? [address] : []));
 
 async function byLanguage(to: string[], fallback: Locale): Promise<Map<Locale, string[]>> {
   const users = await recipients(inArray(ownUser.email, to));
