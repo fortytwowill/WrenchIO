@@ -1,6 +1,5 @@
 import { eq, inArray, type SQL } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
-import Papa from "papaparse";
 import {
   additionalCost,
   asset,
@@ -43,7 +42,7 @@ import {
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
 import { actor } from "../lib/context.ts";
-import { FORMULA_CELL } from "../lib/csv.ts";
+import { toCsv } from "../lib/csv.ts";
 import { groupBy } from "../lib/dto.ts";
 import { AssetStatus, Priority, StatusStatus } from "../lib/enums.ts";
 
@@ -412,9 +411,6 @@ const SHEETS: Record<ExportEntity, (companyId: number) => Promise<Sheet>> = {
 /** The CSV of one entity for the actor's company: BOM, their separator, formulas neutralised. */
 export async function exportCsv(entity: ExportEntity): Promise<{ fileName: string; content: string }> {
   const { fileName, headers, rows } = await SHEETS[entity](actor().companyId);
-  const csv = Papa.unparse([headers.map(word), ...rows], {
-    delimiter: actor().preferences.csvSeparator?.charAt(0) || ",",
-    escapeFormulae: FORMULA_CELL,
-  });
+  const csv = toCsv([headers.map(word), ...rows], actor().preferences.csvSeparator?.charAt(0) || ",");
   return { fileName, content: `\uFEFF${csv}\r\n` };
 }
