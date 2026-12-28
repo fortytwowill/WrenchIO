@@ -187,6 +187,14 @@ const rules: Record<string, Rule> = {
   subscription_plan: shared,
   subscription_plan_features: shared,
 
+  // Also those a person of the company opened by switching to an account in another one: ending theirs ends these.
+  session: tenant(
+    exists('"user" p', "p.id IN (session.user_id, session.switched_from)"),
+    ["session.user_id", "session.switched_from", "user.id"],
+    "SELECT, DELETE",
+    ["user_id", "switched_from"],
+  ),
+
   verification: system,
   auth_rate_limit: system,
   rate_limit_bucket: system,
@@ -233,7 +241,6 @@ for (const [table, fk, parent, grants] of [
   ["notification", "user_id", "own_user"],
   // History is written, never rewritten.
   ["work_order_aud", "id", "work_order", "SELECT, INSERT"],
-  ["session", "user_id", "user", "SELECT, DELETE"],
   ["account", "user_id", "user"],
 ] as const) {
   rules[table] = byParent(table, fk, parent, grants ?? ALL);

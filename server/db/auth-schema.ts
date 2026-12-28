@@ -46,8 +46,10 @@ export const session = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** Who switched into this account from a super account. Their access ending ends this session too. */
+    switchedFrom: text("switched_from").references(() => user.id, { onDelete: "cascade" }),
   },
-  (table) => [index("session_userId_idx").on(table.userId)],
+  (table) => [index("session_userId_idx").on(table.userId), index("session_switched_from_idx").on(table.switchedFrom)],
 );
 
 export const account = pgTable(

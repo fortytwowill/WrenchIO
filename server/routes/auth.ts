@@ -11,7 +11,7 @@ import { credentialHash, deleteSignIns, endSessions, setPassword } from "../auth
 import { assertValidPassword, hashPassword, verifyPassword } from "../auth/password.ts";
 import { inSystem, limitAnonymous, limitPublicRead, requireClient, requireSuperAdmin } from "../auth/require-actor.ts";
 import { startSession } from "../auth/session.ts";
-import { db, ownUser, superAccountRelation, verificationToken } from "../db/index.ts";
+import { db, ownUser, session, superAccountRelation, verificationToken } from "../db/index.ts";
 import { actor } from "../lib/context.ts";
 import { sendMail } from "../lib/emails.ts";
 import { Language } from "../lib/enums.ts";
@@ -164,8 +164,17 @@ publicRouter.get("/auth/resetpwd", limitAnonymous, inSystem, (req, res) => {
 });
 publicRouter.post("/auth/resetpwd", limitAnonymous, inSystem, requestReset);
 
-router.get("/auth/me", async (_req, res) => {
-  res.json(await userDtoById(actor().id));
+/** The identity that switched to this account from a super account, if this session was opened that way. */
+async function switchedFrom(req: Request): Promise<string | undefined> {
+  if (!req.credential || !("sessionId" in req.credential)) return;
+  const [found] = await db.select({ from: session.switchedFrom }).from(session).where(eq(session.id, req.credential.sessionId));
+  return found?.from ?? undefined;
+}
+
+router.get("/auth/me", async (req, res) => {
+  const me = await userDtoById(actor().id);
+  // Only a session that came from the super account can go back to it.
+  res.json(me.parentSuperAccount && !(await switchedFrom(req)) ? { ...me, parentSuperAccount: null } : me);
 });
 
 router.post("/auth/updatepwd", async (req, res) => {
@@ -193,6 +202,7 @@ router.post("/auth/switch-account", requireClient, async (req, res) => {
   await asSystem(async () => {
     const targetId = intParam(req);
     const me = actor().id;
+    const from = await switchedFrom(req);
     const supervises = await db.select().from(superAccountRelation).where(eq(superAccountRelation.superUserId, me));
     // A super account switches to its children; a child switches back to its parent.
     const [superId, childId] = supervises.length ? [me, targetId] : [targetId, me];
@@ -203,7 +213,10 @@ router.post("/auth/switch-account", requireClient, async (req, res) => {
     if (!relation) throw forbidden();
     const [target] = await db.select().from(ownUser).where(eq(ownUser.id, targetId));
     if (!target?.enabled) throw forbidden();
-    await startSession(req, res, target.authUserId);
+    // Whoever holds the child's own sign-in is not the super account's owner.
+    if (!supervises.length && (!from || from !== target.authUserId)) throw forbidden();
+    // The first in a chain of switches is the person behind it.
+    await startSession(req, res, target.authUserId, supervises.length ? (from ?? actor().user.authUserId ?? undefined) : undefined);
     res.json(ok());
   });
 });
