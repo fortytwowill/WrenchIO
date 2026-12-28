@@ -84,7 +84,7 @@ async function importAssets({ tx, rows, custom }: Context): Promise<ImportResult
       if (clash && clash.id !== row.id) throw rowFailure(row.number, "barCode", "assetBarcodeExists", { barcode: barCode });
     }
     const parentName = row.text("parentAssetName");
-    const categoryId = await category(tx, assetCategory, row.text("category"));
+    const categoryId = await category(tx, assetCategory, row, "category");
     const values = {
       companyId,
       name: cleanText(row.text("name")!),
@@ -169,7 +169,7 @@ async function importMeters({ tx, rows, custom }: Context): Promise<ImportResult
     const assetId = (await assetByName(tx, row.text("assetName"))) ?? current?.assetId;
     if (!assetId) throw rowFailure(row.number, "assetName", "assetNotFound");
     const locationId = await locationByName(tx, row.text("locationName"));
-    const meterCategoryId = await category(tx, meterCategory, row.text("meterCategory"));
+    const meterCategoryId = await category(tx, meterCategory, row, "meterCategory");
     const values = {
       companyId,
       assetId,
@@ -205,7 +205,7 @@ async function importParts({ tx, rows, custom }: Context): Promise<ImportResult>
         .limit(1);
       if (clash && clash.id !== row.id) throw rowFailure(row.number, "barcode", "partBarcodeExists", { barcode });
     }
-    const categoryId = await category(tx, partCategory, row.text("category"));
+    const categoryId = await category(tx, partCategory, row, "category");
     const values = {
       companyId,
       name: cleanText(row.text("name")!),

@@ -374,6 +374,23 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("imports", () => {
+    it("create a missing category only for someone who may create categories", async () => {
+      const rows = (category: string) => [{ name: `imported ${uid()}`, category }];
+      const names = async () => (await made<any[]>(admin, "GET", "/part-categories")).map((c) => c.name);
+      const known = `known ${uid()}`;
+      await made(admin, "POST", "/part-categories", { name: known });
+      const importer = await custom("importer", { viewPermissions: ["PARTS_AND_MULTIPARTS"], createPermissions: ["PARTS_AND_MULTIPARTS"] });
+      const refused = await importer.client.post<any>("/import/parts", rows("smuggled"));
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain("you cannot create categories");
+      expect(await names()).not.toContain("smuggled");
+      expect(await status(importer.client, "POST", "/import/parts", rows(known))).toBe(200);
+      expect(await status(admin, "POST", "/import/parts", rows("added"))).toBe(200);
+      expect(await names()).toContain("added");
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
