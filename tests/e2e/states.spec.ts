@@ -171,7 +171,8 @@ test("a sign-out the server did not get is repeated, and opens nothing meanwhile
   await expect(notice).toHaveCount(0);
   await expect(page.getByLabel("Email")).toBeVisible();
   await expect(page.getByText(/session expired/i)).toHaveCount(0);
-  expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+  // The page shows before the repeated sign-out is answered.
+  await expect.poll(async () => (await page.request.get("/api/auth/me")).status()).toBe(401);
 });
 
 test("signing in again while a sign-out is pending keeps the new session", async ({ page }) => {
