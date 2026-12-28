@@ -484,6 +484,14 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
       expect(await status(requester.client, "DELETE", path)).toBe(403);
     });
 
+    it("each show their own lines in a list, and none when they have none", async () => {
+      const second = await newPart();
+      for (const partQuantities of [[line(1), line(2, second)], [], [line(3, second)]]) await made(buyer.client, "POST", "/purchase-orders", { name: "listed", partQuantities });
+      const { content } = await made(admin, "POST", "/purchase-orders/search", { filterFields: [{ field: "name", operation: "eq", value: "listed" }], sortField: "id", direction: "ASC" });
+      expect(content.map((o: any) => o.partQuantities.map((l: any) => [l.part.id, l.quantity]))).toEqual([[[part, 1], [second, 2]], [], [[second, 3]]]);
+      for (const o of content) expect(o.revision).toBe((await made(admin, "GET", `/purchase-orders/${o.id}`)).revision);
+    });
+
     it("take only parts of the company, all or nothing", async () => {
       const foreign = (await made(other, "POST", "/parts", { name: "foreign", cost: 1, quantity: 1 })).id;
       expect(await status(buyer.client, "POST", "/purchase-orders", { name: "mixed up", partQuantities: [line(1), line(1, foreign)] })).toBe(400);
