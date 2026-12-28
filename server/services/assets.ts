@@ -36,8 +36,19 @@ import { cleanText } from "./sanitize.ts";
 import { refuseCycle } from "./hierarchy.ts";
 import { lockUnusedAsset } from "./history.ts";
 import { zBool, zRef, zShort, zDate, zLong, zRefs, zNumber, zCustomValues, zName, complete } from "../lib/inputs.ts";
-import { assetUserIds, assetLinks, assetShow } from "./asset-dto.ts";
+import { assetUserIds, assetLinks, assetShow, assetShows } from "./asset-dto.ts";
+import { readableParts } from "./parts.ts";
 import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
+
+/** Assets as the actor may read them. Webhooks get `assetShow`, the same for everyone. */
+export async function assetReplies(rows: AssetRow[]) {
+  const shown = await assetShows(rows);
+  const parts = await readableParts([...new Map(shown.flatMap((a) => a.parts).map((p) => [p.id, p])).values()]);
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  return shown.map((a) => ({ ...a, parts: a.parts.map((p) => byId.get(p.id)!) }));
+}
+
+export const assetReply = async (row: AssetRow) => (await assetReplies([row]))[0]!;
 
 async function isAssigned(row: AssetRow): Promise<boolean> {
   return (await assetUserIds([row])).get(row.id)!.includes(actor().id);
@@ -233,7 +244,7 @@ export async function createAsset(input: AssetInput) {
   const shown = await assetShow(row);
   await emitWebhook(who.companyId, "NEW_ASSET", { assetId: row.id }, { serialize: shown });
   await notifyAssigned((await assetUserIds([row])).get(row.id)!, row);
-  return shown;
+  return assetReply(row);
 }
 
 export async function patchAsset(id: number, input: Partial<AssetInput>) {
@@ -265,7 +276,7 @@ export async function patchAsset(id: number, input: Partial<AssetInput>) {
   await afterCommit(effects);
   const usersAfter = (await assetUserIds([row])).get(id)!;
   await notifyAssigned(usersAfter.filter((u) => !usersBefore.includes(u)), row);
-  return assetShow(row);
+  return assetReply(row);
 }
 
 /** For other areas (work order completion): ends the running downtime of an asset and its children. */
