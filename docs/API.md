@@ -318,7 +318,7 @@ Deleting a meter that has readings answers 409.
 |---|---|---|---|---|
 | GET | `/api/notifications` | signed in |  |  |
 | POST | `/api/notifications/search` | signed in |  | `SearchCriteria` |
-| GET | `/api/notifications/read-all` | signed in (client) |  |  |
+| POST | `/api/notifications/read-all` | signed in (client) |  |  |
 | GET | `/api/notifications/{id}` | signed in |  |  |
 | PATCH | `/api/notifications/{id}` | signed in (client) |  | `NotificationPatchDTO` |
 

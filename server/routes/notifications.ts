@@ -52,7 +52,8 @@ router.post("/notifications/search", async (req, res) => {
   res.json(await searchRows(notification, fields, body(req, searchCriteria), own(), (rows) => rows.map(show)));
 });
 
-router.get("/notifications/read-all", requireClient, async (_req, res) => {
+// Not a GET: another site can make the browser open one with the session cookie.
+router.post("/notifications/read-all", requireClient, async (_req, res) => {
   await db.update(notification).set({ seen: true }).where(and(own(), eq(notification.seen, false)));
   res.json(ok(t(actor().locale, "notifications.allRead")));
 });

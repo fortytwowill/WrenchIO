@@ -203,7 +203,11 @@ describe.skipIf(!TEST_DATABASE_URL)("notifications", () => {
     expect((await boss.client.patch(`/notifications/${list[0]!.id}`, { seen: true })).status).toBeGreaterThanOrEqual(403);
     await ok(quiet.client.patch(`/notifications/${list[0]!.id}`, { seen: true }));
     await ok(boss.client.post("/work-orders", { title: "Silent 2", assignedTo: [{ id: quiet.id }] }));
-    await ok(quiet.client.get("/notifications/read-all"));
+    const elsewhere = { origin: "https://elsewhere.test" };
+    expect((await quiet.client.request("GET", "/notifications/read-all", undefined, elsewhere)).status).not.toBe(200);
+    expect((await quiet.client.request("POST", "/notifications/read-all", {}, elsewhere)).status).toBe(403);
+    expect((await ok<Row[]>(quiet.client.get("/notifications"))).map((n) => n.seen)).toEqual([true, false]);
+    await ok(quiet.client.post("/notifications/read-all"));
     expect((await ok<Row[]>(quiet.client.get("/notifications"))).map((n) => n.seen)).toEqual([true, true]);
   });
 
