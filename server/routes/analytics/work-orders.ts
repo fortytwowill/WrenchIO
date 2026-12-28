@@ -3,6 +3,7 @@ import { Router } from "express";
 import { asset, db, revinfo, workOrder, workOrderAud, workOrderCategory, company } from "../../db/index.ts";
 import { requireClient } from "../../auth/require-actor.ts";
 import { actor } from "../../lib/context.ts";
+import { groupBy } from "../../lib/dto.ts";
 import { Priority, StatusStatus } from "../../lib/enums.ts";
 import {
   addDays,
@@ -236,9 +237,9 @@ router.post(`${base}/complete/counts/priority`, requireClient, async (req, res) 
 
 router.post(`${base}/complete/counts/category`, requireClient, async (req, res) => {
   const { range, companyId } = rangeAndCompany(req);
-  const done = completed(await createdBetween(companyId, range));
+  const done = groupBy(completed(await createdBetween(companyId, range)), (w) => w.categoryId);
   const categories = await categoriesOf(companyId);
-  res.json(categories.map((c) => ({ ...c, count: done.filter((w) => w.categoryId === c.id).length })));
+  res.json(categories.map((c) => ({ ...c, count: done.get(c.id)?.length ?? 0 })));
 });
 
 /** The five weeks ending today, oldest first, each with the work completed in it. */

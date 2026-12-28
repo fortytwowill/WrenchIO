@@ -1,5 +1,5 @@
 /** Bug reports end to end: what is accepted, what is stored, who reads it and what is mailed. */
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { type MailSink, startMailSink } from "./smtp-sink.ts";
 import { type Client, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
@@ -120,6 +120,27 @@ describe.skipIf(!TEST_DATABASE_URL)("bug reports", () => {
     }
     expect(await listed()).toHaveLength(before);
     expect(mail.received).toHaveLength(0);
+  });
+
+  test("decodes one screenshot at a time, across reports too, and goes on after a bad one", async () => {
+    let [running, most] = [0, 0];
+    const real = Bun.Image.prototype.bytes;
+    const spy = vi.spyOn(Bun.Image.prototype, "bytes").mockImplementation(async function (this: Bun.Image) {
+      most = Math.max(most, ++running);
+      await Bun.sleep(20);
+      return real.call(this).finally(() => running--);
+    });
+    try {
+      const two = () => report({ title: "Together" }, [["a.png", PIXEL], ["b.png", PIXEL]]);
+      const bad = report({}, [["a.png", new TextEncoder().encode("not an image")]]);
+      const replies = await Promise.all([two(), bad, two(), two()].map((form) => visitor().post("/bug-reports", form)));
+      expect(replies.map((r) => r.status)).toEqual([201, 400, 201, 201]);
+      expect(spy).toHaveBeenCalledTimes(6);
+      expect(most).toBe(1);
+    } finally {
+      spy.mockRestore();
+      mail.received.length = 0;
+    }
   });
 
   test("takes an anonymous report, strips metadata and query strings, and mails it with the screenshots", async () => {

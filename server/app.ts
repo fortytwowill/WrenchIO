@@ -42,7 +42,7 @@ export async function createApp(): Promise<Express> {
   app.use(compression());
   app.get("/health-check", limitPublicRead, (_req, res) => void res.json({ success: true, message: "Service is up and running" }));
   app.use("/storage", limitPublicRead, storageProxy);
-  app.use("/api", cors({ origin: trustedOrigins, credentials: true }));
+  app.use("/api", cors({ origin: trustedOrigins, credentials: true, exposedHeaders: ["X-Events-Truncated"] }));
   app.use("/api", createOriginGuard(trustedOrigins));
 
   const modules = await routeModules();

@@ -139,6 +139,8 @@ Deleting an asset answers 409 when it, or an asset below it, [has history](plann
 | DELETE | `/api/custom-fields/{id}` | signed in (client) |  |  |
 | PATCH | `/api/custom-fields/reorder` | signed in (client) |  | `List<Long>` |
 
+A company can have 50 fields per entity type. A field can have 500 options, 10 000 characters in all. The `customFieldValues` of a record name their field without its `options`; read those here.
+
 ## Company Settings
 
 | Method | Path | Access | Query | Body |
@@ -228,7 +230,7 @@ Returns `{"success": true, "message": "<signed download URL>"}` (the file link, 
 
 ## Import
 
-`POST /api/import/<entity>` accepts either a JSON array of rows (the former request body; `spreadsheetRow` optional) or `multipart/form-data` with `file` (CSV, up to 5 MB and 10 000 rows) and optional `mapping`, a JSON object `{"<CSV header>": "<field>" | "customField_<id>"}`. With a mapping, unmapped columns are ignored; without one, the English, French and Spanish template and export headers are recognised. A row with the `id` of one of your records updates it, any other row creates one. The reply is `{"created": n, "updated": n}`. Invalid input returns 400 `{"success": false, "message", "code": "invalid_data", "issues": [{"row","index","field","column","message","code","params"}]}` and nothing is saved.
+`POST /api/import/<entity>` accepts either a JSON array of rows (the former request body; `spreadsheetRow` optional) or `multipart/form-data` with `file` (CSV, up to 5 MB, 10 000 rows and 500 columns) and optional `mapping`, a JSON object `{"<CSV header>": "<field>" | "customField_<id>"}`. With a mapping, unmapped columns are ignored; without one, the English, French and Spanish template and export headers are recognised. A row with the `id` of one of your records updates it, any other row creates one. The reply is `{"created": n, "updated": n}`. Invalid input returns 400 `{"success": false, "message", "code": "invalid_data", "issues": [{"row","index","field","column","message","code","params"}]}` and nothing is saved; checking stops at 1 000 issues. A cell that lists names or emails holds up to 32 767 characters.
 
 `GET /api/import/download-template?language=EN|FR|ES&importEntity=WORK_ORDER|ASSET|LOCATION|PART|METER|PREVENTIVE_MAINTENANCE` returns the CSV file.
 

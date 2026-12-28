@@ -33,6 +33,10 @@ const LIMITS = {
   resetPasswordAccount: [band(10, 10 * MINUTE), band(30, 24 * HOUR)],
   /** Mail to the owner of an account whose address someone signs up with. */
   signupNotice: [band(1, HOUR), band(3, 24 * HOUR)],
+  /** Invitation mail one company sends (a request names up to 100 people), to one address, and to one address from all companies. */
+  invitation: [band(100, HOUR), band(500, 24 * HOUR)],
+  invitationRecipient: [band(3, HOUR), band(6, 24 * HOUR)],
+  invitationRecipientTotal: [band(10, HOUR), band(20, 24 * HOUR)],
 } satisfies Record<string, Band[]>;
 
 export type Limit = keyof typeof LIMITS;
@@ -83,6 +87,31 @@ export async function tryLogin(account: string, address: string): Promise<boolea
 /** A request for reset mail, counted like a sign-in so a stranger cannot use up the owner's. */
 export async function tryReset(account: string, address: string): Promise<boolean> {
   return (await tryConsume("resetPassword", `${account}|${address}`)) && (await tryConsume("resetPasswordAccount", account));
+}
+
+/** Gives back what `tryConsume` took. Reading a bucket never counts more than its capacity. */
+async function giveBack(limit: Limit, key: string, cost: number): Promise<void> {
+  const { tokens } = rateLimitBucket;
+  const restored = LIMITS[limit].map((_, i) => sql`${tokens}[${sql.raw(String(i + 1))}] + ${cost}::float8`);
+  await systemDb
+    .update(rateLimitBucket)
+    .set({ tokens: sql`array[${sql.join(restored, sql`, `)}]` })
+    .where(eq(rateLimitBucket.key, bucketKey(limit, key)));
+}
+
+/** Invitation mail from one company, counted for each address too. A refusal costs neither the company nor any address. */
+export async function tryInvite(companyId: number, emails: string[]): Promise<boolean> {
+  const wanted: [Limit, string, number][] = emails.flatMap((email): [Limit, string, number][] => {
+    const to = email.toLowerCase();
+    return [["invitationRecipient", `${companyId}|${to}`, 1], ["invitationRecipientTotal", to, 1]];
+  });
+  wanted.push(["invitation", `${companyId}`, emails.length]);
+  for (const [at, take] of wanted.entries()) {
+    if (await tryConsume(...take)) continue;
+    for (const taken of wanted.slice(0, at)) await giveBack(...taken);
+    return false;
+  }
+  return true;
 }
 
 /** Forgets the attempts after a successful sign-in. */

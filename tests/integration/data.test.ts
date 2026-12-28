@@ -231,6 +231,25 @@ describe.skipIf(!TEST_DATABASE_URL)("custom fields, CSV and analytics", () => {
     expect(await get("/meters/mini")).toEqual([]);
   });
 
+  test("adds up by category, those without any included", async () => {
+    const { client, make, post } = await company("categories");
+    const [pump, , valve] = [await make("/work-order-categories", { name: "Pump" }), await make("/work-order-categories", { name: "Unused" }), await make("/work-order-categories", { name: "Valve" })];
+    const [spare] = [await make("/part-categories", { name: "Spare" }), await make("/part-categories", { name: "Idle" })];
+    const part = await make("/parts", { name: "Seal", cost: 5, quantity: 10, category: { id: spare } });
+    for (const id of [pump, pump, valve, undefined]) {
+      const order = await make("/work-orders", { title: "By category", category: id && { id } });
+      await client.patch(`/part-quantities/work-order/${order}`, [part]);
+      expect((await client.patch(`/work-orders/${order}/change-status`, { status: "COMPLETE", feedback: "Done" })).status).toBe(200);
+      await make("/requests", { title: "By category", category: id && { id } });
+    }
+    const named = async (path: string, value: "count" | "cost") =>
+      Object.fromEntries((await post<Record<string, string | number>[]>(path, range())).filter((c) => ["Pump", "Unused", "Valve", "Spare", "Idle"].includes(c.name as string)).map((c) => [c.name, c[value]]));
+    expect(await named("/analytics/work-orders/complete/counts/category", "count")).toEqual({ Pump: 2, Unused: 0, Valve: 1 });
+    expect(await named("/analytics/requests/counts/category", "count")).toEqual({ Pump: 2, Unused: 0, Valve: 1 });
+    expect(await named("/analytics/parts/consumptions/work-order-category", "cost")).toEqual({ Pump: 10, Unused: 0, Valve: 5 });
+    expect(await named("/analytics/parts/consumptions/parts-category", "cost")).toEqual({ Spare: 20, Idle: 0 });
+  });
+
   test("adds up work orders, costs, parts and downtime as counted by hand", async () => {
     const { client, make, get, post } = await company("numbers");
     const inService = new Date(Date.now() - 100 * DAY).toISOString();
