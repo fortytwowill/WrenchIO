@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { trustedSsoProviders } from "../config.ts";
 import { account, apiKey, db, ownUser, session, systemDb, type Tx, user, verificationToken } from "../db/index.ts";
 
@@ -131,11 +131,23 @@ export async function endSessions(person: SignInOwner, tx: Tx | typeof db = db):
  * their sessions ended, so none can make another.
  */
 export async function revokeKeys(person: SignInOwner): Promise<void> {
+  const from = person.authUserId;
   const made = eq(apiKey.userId, person.id);
-  await systemDb
-    .update(apiKey)
-    .set({ revokedAt: new Date() })
-    .where(and(isNull(apiKey.revokedAt), person.authUserId ? or(made, eq(apiKey.switchedFrom, person.authUserId)) : made));
+  const theirs = from ? or(made, eq(apiKey.switchedFrom, from)) : made;
+  await systemDb.transaction(async (tx) => {
+    // Making or replacing a key locks its owner's row. Waiting for those under way, in every account the
+    // person can switch to, lets the update below see their keys.
+    await tx.execute(sql`
+      with recursive reach as (
+        select ${person.id}::bigint as id
+        union
+        select r.child_user_id from super_account_relation r join reach on r.super_user_id = reach.id
+      )
+      select id from own_user
+      where id in (select id from reach) or id in (select user_id from api_key where revoked_at is null and switched_from = ${from})
+      order by id for update`);
+    await tx.update(apiKey).set({ revokedAt: new Date() }).where(and(isNull(apiKey.revokedAt), theirs));
+  });
 }
 
 /** Stores the hash on the person's credential account and ends their sessions. */

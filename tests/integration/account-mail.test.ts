@@ -1,6 +1,7 @@
 /** Account e-mails: what the links in them do, and what the database keeps of them. */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { asSystem } from "../../server/db/scope.ts";
 import { type Mailbox, startMailbox, untranslated } from "./mailbox.ts";
 import { type Client, ORIGIN, PASSWORD, startServer, TEST_DATABASE_URL, type TestServer } from "./support.ts";
 
@@ -313,6 +314,55 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
       expect((await parent.client.post("/auth/logout-all")).status).toBe(200);
       expect(await works(code)).toBe(401);
       expect(await works(own)).toBe(200);
+    });
+
+    /** Replaces a key as the server does, but holds the commit until `meanwhile` waits for it or is done. */
+    async function replacedDuring(old: string, meanwhile: () => Promise<unknown>): Promise<string> {
+      const { db, apiKey, ownUser, eq } = await database();
+      const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+      const code = randomUUID();
+      let pending: Promise<unknown> | undefined;
+      await db.transaction(async (tx) => {
+        const [key] = await tx.select().from(apiKey).where(eq(apiKey.code, hashApiKey(old)));
+        await tx.select().from(ownUser).where(eq(ownUser.id, key!.userId!)).for("update");
+        await tx.update(apiKey).set({ revokedAt: new Date() }).where(eq(apiKey.id, key!.id));
+        const { id: _, ...same } = key!;
+        await tx.insert(apiKey).values({ ...same, revokedAt: null, code: hashApiKey(code) });
+        let done = false;
+        pending = meanwhile().finally(() => (done = true));
+        while (!done && !(await server.lockWaits())) continue;
+      });
+      await pending;
+      return code;
+    }
+    const answer = async (code: string) => (await server.client({ "x-api-key": code }).get("/auth/me")).status;
+
+    it("end when they are being replaced at that moment", async () => {
+      const { client, email } = await activated("keys-race");
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      const { revokeKeys } = await import("../../server/auth/credentials.ts");
+      const owner = (await person(email))!;
+      expect(await answer(await replacedDuring(code, () => asSystem(() => revokeKeys(owner))))).toBe(401);
+    });
+
+    it("end when they are being replaced in a linked account, however far down", async () => {
+      const [top, middle, last] = [await activated("race-top"), await activated("race-middle"), await activated("race-last")];
+      const [topId, middleId, lastId] = [(await person(top.email))!.id, (await person(middle.email))!.id, (await person(last.email))!.id];
+      const { db, superAccountRelation, apiKey, eq } = await database();
+      await db.insert(superAccountRelation).values([{ superUserId: topId, childUserId: middleId }, { superUserId: middleId, childUserId: lastId }]);
+      const { client } = await signIn(top.email);
+      for (const id of [middleId, lastId]) expect((await client.post(`/auth/switch-account?id=${id}`)).status).toBe(200);
+      const { code } = (await client.post<{ code: string }>("/api-keys", { label: "planted" })).body;
+      expect(await answer(await replacedDuring(code, () => top.client.post("/auth/logout-all")))).toBe(401);
+
+      // A first key, so that no earlier one shows whose row to wait for.
+      const { hashApiKey } = await import("../../server/auth/require-actor.ts");
+      const own = (await last.client.post<{ code: string }>("/api-keys", { label: "own" })).body.code;
+      const again = (await signIn(top.email)).client;
+      const from = (await person(top.email))!.authUserId!;
+      const first = await replacedDuring(own, async () => {});
+      await db.update(apiKey).set({ switchedFrom: from, revokedAt: new Date() }).where(eq(apiKey.code, hashApiKey(first)));
+      expect(await answer(await replacedDuring(first, () => again.post("/auth/logout-all")))).toBe(401);
     });
   });
 
