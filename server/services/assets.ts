@@ -60,7 +60,8 @@ export async function canViewAsset(row: AssetRow): Promise<boolean> {
 }
 
 export async function canEditAsset(row: AssetRow): Promise<boolean> {
-  return can("editOther", "ASSETS") || row.createdBy === actor().id || isAssigned(row);
+  if (can("editOther", "ASSETS")) return true;
+  return can("view", "ASSETS") && (row.createdBy === actor().id || isAssigned(row));
 }
 
 /** For a status given along with another record, such as a new work order. */

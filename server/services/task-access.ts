@@ -10,7 +10,8 @@ import { canEditWorkOrder, canViewWorkOrder, findWorkOrder } from "./work-order-
 
 export async function canEditPm(row: PmRow): Promise<boolean> {
   const me = actor().id;
-  return can("editOther", "PREVENTIVE_MAINTENANCES") || row.createdBy === me || (await pmWorkers(row)).includes(me);
+  if (can("editOther", "PREVENTIVE_MAINTENANCES")) return true;
+  return can("view", "PREVENTIVE_MAINTENANCES") && (row.createdBy === me || (await pmWorkers(row)).includes(me));
 }
 
 /** A task follows the access rules of the record it hangs on. */

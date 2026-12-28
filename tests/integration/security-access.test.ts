@@ -274,6 +274,43 @@ describe.skipIf(!TEST_DATABASE_URL)("access inside a company", () => {
     });
   });
 
+  describe("records of someone whose role lost the view right", () => {
+    it("can no longer be read or changed through having made them or being on them", async () => {
+      const all = ["WORK_ORDERS", "ASSETS", "LOCATIONS", "METERS", "PARTS_AND_MULTIPARTS", "PREVENTIVE_MAINTENANCES", "REQUESTS"];
+      const roleId = (await made(admin, "POST", "/roles", { name: `worker ${uid()}`, viewPermissions: all, createPermissions: all })).id;
+      const worker = await join(roleId, "demoted");
+      const make = async (client: Client, more: object) => {
+        const asset = (await made(client, "POST", "/assets", { name: "a", ...more })).id;
+        const plan = { name: "p", title: "p", frequency: 1, recurrenceType: "DAILY", recurrenceBasedOn: "SCHEDULED_DATE", startsOn: "2040-01-01" };
+        const pm = (await made(client, "POST", "/preventive-maintenances", { ...plan, ...more })).id;
+        return {
+          [`/work-orders/${(await made(client, "POST", "/work-orders", { title: "w", ...more })).id}`]: { title: "w2" },
+          [`/requests/${(await made(client, "POST", "/requests", { title: "r", ...more })).id}`]: { title: "r2" },
+          [`/parts/${(await made(client, "POST", "/parts", { name: "p", cost: 1, quantity: 1, ...more })).id}`]: { name: "p2" },
+          [`/assets/${asset}`]: { name: "a2" },
+          [`/locations/${(await made(client, "POST", "/locations", { name: "l", workers: [ref(worker.id)] })).id}`]: { name: "l2" },
+          [`/meters/${(await made(client, "POST", "/meters", { name: "m", updateFrequency: 1, asset: ref(asset), users: [ref(worker.id)] })).id}`]: { name: "m2" },
+          [`/tasks/preventive-maintenance/${pm}`]: [],
+        };
+      };
+      const records = Object.entries({ ...(await make(admin, { assignedTo: [ref(worker.id)] })), ...(await make(worker.client, {})) });
+      const own = (await made(worker.client, "POST", "/work-orders", { title: "mine" })).id;
+      const change = async (client: Client) => {
+        const seen: Record<string, number> = {};
+        for (const [path, input] of records) seen[path] = await status(client, "PATCH", path, input);
+        return seen;
+      };
+      expect(Object.values(await change(worker.client)).every((s) => s === 200)).toBe(true);
+      await made(admin, "PATCH", `/roles/${roleId}`, { name: `emptied ${uid()}`, viewPermissions: [], createPermissions: all });
+      const after = await change(worker.client);
+      expect(Object.entries(after).filter(([, s]) => s !== 403 && s !== 404)).toEqual([]);
+      const part = records.find(([path]) => path.startsWith("/parts/"))![0];
+      expect(await status(worker.client, "POST", `${part}/restock`, { quantity: 1 })).toBe(403);
+      expect(await status(worker.client, "DELETE", `/work-orders/${own}`)).toBe(403);
+      expect(await status(admin, "DELETE", `/work-orders/${own}`)).toBe(200);
+    });
+  });
+
   describe("deciding on requests", () => {
     const file = async () => (await made(requester.client, "POST", "/requests", { title: "please" })).id as number;
 
