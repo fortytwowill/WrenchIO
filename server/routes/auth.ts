@@ -34,13 +34,15 @@ publicRouter.get("/auth/providers", limitPublicRead, inSystem, (_req, res) => {
   res.json({ sso: ssoProviderId() ?? null, ldap: Boolean(config.LDAP_URL) });
 });
 
-const optionalText = z.string().nullish();
+/** As long as the columns take. */
+const text = z.string().max(255);
+const optionalText = text.nullish();
 const signupBody = z.object({
-  email: z.string().trim().pipe(z.email()),
+  email: text.trim().pipe(z.email()),
   password: z.string().min(1),
-  firstName: z.string().trim().min(1),
-  lastName: z.string().trim().min(1),
-  phone: z.string().default(""),
+  firstName: text.trim().min(1),
+  lastName: text.trim().min(1),
+  phone: text.default(""),
   role: z.object({ id: z.coerce.number().int() }).nullish(),
   invitationToken: optionalText,
   companyName: optionalText,
@@ -60,7 +62,7 @@ const signupBody = z.object({
       utm_content: optionalText,
       gclid: optionalText,
       fbclid: optionalText,
-      referrer: optionalText,
+      referrer: z.string().max(2000).nullish(),
     })
     .nullish(),
 });
