@@ -105,9 +105,12 @@ function display({ customField, value }: CustomFieldValueShow) {
   if (!value) return null;
   switch (customField.fieldType) {
     case "DATE":
-      return formatDate(asDate(value));
-    case "DATE_TIME":
-      return formatDateTime(asDate(value));
+    case "DATE_TIME": {
+      const date = asDate(value);
+      // Imported text may be no date at all, and formatting that throws.
+      if (Number.isNaN(date.getTime())) return value;
+      return customField.fieldType === "DATE" ? formatDate(date) : formatDateTime(date);
+    }
     case "NUMBER":
       return Number.isFinite(Number(value)) ? formatNumber(Number(value), 6) : value;
     case "LINK":
