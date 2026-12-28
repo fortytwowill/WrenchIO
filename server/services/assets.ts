@@ -18,7 +18,7 @@ import {
   vendor,
   type Tx,
 } from "../db/index.ts";
-import { companyLock } from "./hierarchy.ts";
+import { companyLock, lockTreeToDelete } from "./hierarchy.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { type AssetRow } from "../lib/dto.ts";
@@ -34,7 +34,7 @@ import { setCustomFieldValues } from "./custom-fields.ts";
 import { linked, setLinks, type Link } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
 import { refuseCycle } from "./hierarchy.ts";
-import { lockUnusedAsset } from "./history.ts";
+import { assertUnusedAssets } from "./history.ts";
 import { zBool, zRef, zShort, zDate, zLong, zRefs, zNumber, zCustomValues, zName, complete } from "../lib/inputs.ts";
 import { assetUserIds, assetLinks, assetShow } from "./asset-dto.ts";
 import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
@@ -276,10 +276,9 @@ export async function stopDownTime(id: number): Promise<void> {
 }
 
 export async function deleteAsset(id: number): Promise<void> {
-  const row = await findOwned(asset, id);
-  if (!can("deleteOther", "ASSETS") && row.createdBy !== actor().id) throw forbidden();
+  await findOwned(asset, id);
   await db.transaction(async (tx) => {
-    await lockUnusedAsset(tx, id);
+    await assertUnusedAssets(tx, await lockTreeToDelete(tx, "ASSETS", id));
     await tx.delete(asset).where(eq(asset.id, id));
   });
 }
