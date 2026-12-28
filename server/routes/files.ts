@@ -121,23 +121,27 @@ async function storeFiles(files: Express.Multer.File[], owner: Owner) {
 const uploadParams = z.object({
   hidden: z.string().optional(),
   type: z.enum(FileType),
-  bypass: z.string().optional(),
   taskId: z.coerce.number().int().optional(),
 });
 
+async function assertEditableTask(id: number): Promise<void> {
+  await assertRefs(task, "taskId", id);
+  await accessibleTask(id, "edit");
+}
+
 router.post("/files/upload", async (req, res) => {
   const who = actor();
-  const files = await receiveFiles(req, res);
-  const params = uploadParams.parse({ ...req.query, ...req.body });
-  const bypass = params.bypass === "true";
+  // Decided from the address alone: reading the body holds up to 100 MB in memory.
+  const bypass = req.query.bypass === "true";
   // The bypass exists for people completing a task, so it needs a task they may work on.
   if (!bypass) assertCan("create", "FILES");
-  else if (params.taskId == null) throw forbidden();
+  else if (!req.query.taskId) throw forbidden();
+  else await assertEditableTask(intParam(req, "taskId"));
   await orTooManyRequests(tryConsume(bypass ? "uploadBypass" : "upload", String(who.id)));
-  if (params.taskId != null) {
-    await assertRefs(task, "taskId", params.taskId);
-    await accessibleTask(params.taskId, "edit");
-  }
+
+  const files = await receiveFiles(req, res);
+  const params = uploadParams.parse({ ...req.body, ...req.query });
+  if (!bypass && params.taskId != null) await assertEditableTask(params.taskId);
   res.json(
     await storeFiles(files, {
       folder: `company ${who.companyId}`,
