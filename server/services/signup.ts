@@ -1,20 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import {
-  company,
-  currency,
-  db, systemDb,
-  ownUser,
-  role,
-  type Tx,
-  userAppStats,
-  userInvitation,
-  userSettings,
-  verificationToken,
-} from "../db/index.ts";
+import { company, db, systemDb, ownUser, role, type Tx, userAppStats, userInvitation, userSettings, verificationToken } from "../db/index.ts";
 import { createSignIn } from "../auth/credentials.ts";
 import { assertValidPassword, hashPassword } from "../auth/password.ts";
 import { config, ssoProviderId } from "../config.ts";
+import { appLinks } from "../lib/app-links.ts";
 import { actorOrNull } from "../lib/context.ts";
 import { createdByActor } from "../lib/audit.ts";
 import { sendMail } from "../lib/emails.ts";
@@ -22,7 +12,7 @@ import { Language, RoleType } from "../lib/enums.ts";
 import { HttpError } from "../lib/errors.ts";
 import { tryConsume } from "../lib/rate-limit.ts";
 import { hashToken } from "../lib/tokens.ts";
-import type { Locale } from "../../src/i18n/locales.ts";
+import type { Locale } from "../i18n/locales.ts";
 import { createCompany } from "./company.ts";
 import type { MailLinkKind } from "./accounts.ts";
 import { defaultRole } from "./roles.ts";
@@ -32,8 +22,6 @@ const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 /** Java's Helper.generateStringId(). */
 export const randomId = (): string =>
   Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[n % 36]).join("");
-
-export const appUrl = config.APP_URL.replace(/\/+$/, "");
 
 /** An address is unique across companies, so the default handle sees all of them. */
 export async function emailTaken(email: string, tx: Tx | typeof db = systemDb): Promise<boolean> {
@@ -149,7 +137,7 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
   };
 
   const admins = allowedAdmins();
-  const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(appUrl);
+  const confirmByMail = roleId == null && config.INVITATION_VIA_EMAIL && !isLocalhost(config.APP_URL);
   // Single sign-on joins accounts by address, so beside it companies are only opened through the provider:
   // a password set by whoever typed the address first must not be waiting for its owner.
   const closed = ssoProviderId() !== undefined || (admins.length > 0 && !admins.includes(email));
@@ -193,11 +181,9 @@ export async function signUp(input: SignupInput, locale: Locale, options: { skip
       addressProven = invitation.mailed;
     } else {
       refuseTaken();
-      const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
       const created = await createCompany(tx, {
         name: cleanText(input.companyName) ?? null,
         employeesCount: input.employeesCount ?? 0,
-        currencyId: dollar?.id,
         language: input.language,
         timeZone: input.timeZone,
       });
@@ -246,14 +232,13 @@ async function noticeOfSignup(email: string, locale: Locale): Promise<void> {
     to: [owner.email],
     subjectKey: "email.signupTakenSubject",
     template: "signup-taken",
-    params: { signInLink: `${appUrl}/sign-in?email=${encodeURIComponent(owner.email)}` },
+    params: { signInLink: appLinks.signIn(owner.email) },
     locale,
   });
 }
 
 /** The page an account e-mail leads to. It asks before it does what the link is for. */
-export const confirmLink = (action: MailLinkKind, token: string): string =>
-  `${appUrl}/confirm-account?action=${action}&token=${encodeURIComponent(token)}`;
+export const confirmLink = (action: MailLinkKind, token: string): string => appLinks.confirmAccount(action, token);
 
 /** Links in account e-mails work for 20 minutes, and only for the action they were sent for. Only the hash is kept. */
 export async function saveMailToken(token: string, userId: number, kind: MailLinkKind, tx: Tx | typeof db = db): Promise<void> {

@@ -18,6 +18,8 @@ import {
 import { createdByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { pickScope } from "../lib/tenant.ts";
+import type { Row } from "./import-rows.ts";
+import { type Link, linked, setLinks } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
 import { customFieldValuesByOwner, setCustomFieldValues, type CustomFieldOwner } from "./custom-fields.ts";
 import type { CustomFieldEntityType, PermissionEntity } from "../lib/enums.ts";
@@ -53,9 +55,6 @@ export const teamByName = (tx: Tx, name: string | null) => idWhere(tx, team, tea
 export const userByEmail = (tx: Tx, email: string | null) => idWhere(tx, ownUser, ownUser.email, email);
 export const usersByEmail = (tx: Tx, emails: string[]) => idsWhere(tx, ownUser, ownUser.email, emails);
 export const teamsByName = (tx: Tx, names: string[]) => idsWhere(tx, team, team.name, names);
-/** A record's link table: the column naming the record, the column naming what it links, the record. */
-export type Links = [owner: PgColumn, ref: PgColumn, ownerId: number];
-
 /** Text as a comma-separated cell is compared: no case, no space around commas. */
 const commaList = (text: string) => text.split(",").map((part) => part.trim()).join(",").toLowerCase();
 
@@ -65,9 +64,9 @@ const commaList = (text: string) => text.split(",").map((part) => part.trim()).j
  * comma itself, so known names are taken whole, longest first. Of several with one name, those already on
  * the record go first, then the oldest.
  */
-async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName: PgColumn, names: string[], [owner, ref, ownerId]: Links): Promise<number[]> {
+async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName: PgColumn, names: string[], link: Link, ownerId: number): Promise<number[]> {
   let rest = `,${commaList(names.join(","))},`;
-  const held = new Set((await tx.select({ id: ref }).from(owner.table).where(eq(owner, ownerId))).map((h) => h.id as number));
+  const held = new Set((await linked(link, [ownerId], tx)).get(ownerId));
   const mine = pickScope(table.createdBy);
   const mentioned = [table.name, otherName].map((c) => sql`strpos(${rest}, ',' || regexp_replace(lower(trim(${c})), '\\s*,\\s*', ',', 'g') || ',') > 0`);
   const rows = await tx
@@ -95,10 +94,10 @@ async function namedIn(tx: Tx, table: typeof vendor | typeof customer, otherName
   return [...ids];
 }
 
-export const customersByName = (tx: Tx, names: string[], links: Links) => namedIn(tx, customer, customer.name, names, links);
+export const customersByName = (tx: Tx, names: string[], link: Link, ownerId: number) => namedIn(tx, customer, customer.name, names, link, ownerId);
 export const partsByName = (tx: Tx, names: string[]) => idsWhere(tx, part, part.name, names);
 /** Vendors match on company name or contact name. */
-export const vendorsByName = (tx: Tx, names: string[], links: Links) => namedIn(tx, vendor, vendor.companyName, names, links);
+export const vendorsByName = (tx: Tx, names: string[], link: Link, ownerId: number) => namedIn(tx, vendor, vendor.companyName, names, link, ownerId);
 
 type CategoryTable = typeof assetCategory | typeof meterCategory | typeof partCategory | typeof workOrderCategory;
 
@@ -120,17 +119,11 @@ export async function category(tx: Tx, table: CategoryTable, name: string | null
   return created!.id;
 }
 
-/** Replaces one side of a many-to-many table. */
-export async function link<T extends PgTable>(
-  tx: Tx,
-  table: T,
-  ownerColumn: PgColumn,
-  ownerId: number,
-  ids: number[],
-  row: (id: number) => T["$inferInsert"],
-): Promise<void> {
-  await tx.delete(table).where(eq(ownerColumn, ownerId));
-  if (ids.length) await tx.insert(table).values(ids.map(row));
+type Finder = (tx: Tx, names: string[], link: Link, ownerId: number) => Promise<number[]>;
+
+/** Replaces what each named cell links; a cell the file does not have leaves its links alone. */
+export async function linkNamed(tx: Tx, row: Row, ownerId: number, cells: [key: string, link: Link, find: Finder][]): Promise<void> {
+  for (const [key, link, find] of cells) if (row.has(key)) await setLinks(link, ownerId, await find(tx, row.list(key), link, ownerId), tx);
 }
 
 /** Imported custom values overwrite the ones named; the record's other values stay. */
@@ -145,7 +138,7 @@ export async function mergeCustomFields(
   if (!values.size) return;
   const merged = new Map<number, string | null>();
   if (existed) {
-    for (const v of (await customFieldValuesByOwner(ownerColumn, [ownerId])).get(ownerId) ?? []) {
+    for (const v of (await customFieldValuesByOwner(ownerColumn, [ownerId], tx)).get(ownerId) ?? []) {
       merged.set(v.customField.id as number, v.value);
     }
   }

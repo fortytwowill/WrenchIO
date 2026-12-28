@@ -17,18 +17,11 @@ import { deleteSignIns } from "../auth/credentials.ts";
 import { auditFields, fileShow } from "../lib/dto.ts";
 import { BusinessType, DateFormat, enumName, FieldType, Language } from "../lib/enums.ts";
 import { notFound } from "../lib/errors.ts";
-
-const WORK_ORDER_FIELDS = [
-  "description", "asset", "priority", "images", "primaryUser", "assignedTo", "team", "location", "dueDate",
-  "category", "purchaseOrder", "files", "signature", "completeFiles", "completeTasks", "completeTime",
-  "completeParts", "completeCost",
-];
-const REQUEST_FIELDS = ["asset", "location", "primaryUser", "dueDate", "category", "team"];
+import { REQUEST_FORM_FIELDS, WORK_ORDER_FORM_FIELDS } from "../lib/form-fields.ts";
 
 export interface NewCompany {
   name: string | null;
   employeesCount: number;
-  currencyId?: number | null;
   language?: Language | null;
   timeZone?: string | null;
 }
@@ -41,11 +34,12 @@ export async function createCompany(tx: Tx, input: NewCompany) {
     .returning({ id: company.id });
   const [settings] = await tx.insert(companySettings).values({ companyId: made!.id }).returning({ id: companySettings.id });
   const companySettingsId = settings!.id;
+  const [dollar] = await tx.select({ id: currency.id }).from(currency).where(eq(currency.code, "$"));
   const [preferences] = await tx
     .insert(generalPreferences)
     .values({
       companySettingsId,
-      currencyId: input.currencyId ?? null,
+      currencyId: dollar?.id,
       language: Language.indexOf(input.language ?? "EN"),
       dateFormat: DateFormat.indexOf("MMDDYY"),
       businessType: BusinessType.indexOf("GENERAL_ASSET_MANAGEMENT"),
@@ -68,8 +62,8 @@ export async function createCompany(tx: Tx, input: NewCompany) {
   const [ui] = await tx.insert(uiConfiguration).values({ companySettingsId }).returning({ id: uiConfiguration.id });
   const optional = FieldType.indexOf("OPTIONAL");
   await tx.insert(fieldConfiguration).values([
-    ...WORK_ORDER_FIELDS.map((fieldName) => ({ fieldName, fieldType: optional, workOrderConfigurationId: workOrders!.id })),
-    ...REQUEST_FIELDS.map((fieldName) => ({ fieldName, fieldType: optional, workOrderRequestConfigurationId: requests!.id })),
+    ...WORK_ORDER_FORM_FIELDS.map((fieldName) => ({ fieldName, fieldType: optional, workOrderConfigurationId: workOrders!.id })),
+    ...REQUEST_FORM_FIELDS.map((fieldName) => ({ fieldName, fieldType: optional, workOrderRequestConfigurationId: requests!.id })),
   ]);
   await tx
     .update(companySettings)

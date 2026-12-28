@@ -1,27 +1,17 @@
 /** Import of work orders and preventive maintenances, which share their first columns. */
+import { baseLinks } from "./planning-base.ts";
 import { eq } from "drizzle-orm";
-import {
-  db,
-  preventiveMaintenance,
-  preventiveMaintenanceAssignedTo,
-  schedule,
-  scheduleDaysOfWeek,
-  workOrder,
-  workOrderAssignedTo,
-  workOrderCategory,
-  workOrderCustomers,
-  type Tx,
-} from "../db/index.ts";
+import { db, preventiveMaintenance, workOrder, workOrderCategory, type Tx } from "../db/index.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { Priority, RecurrenceBasedOn, RecurrenceType, StatusStatus } from "../lib/enums.ts";
 import { nextCustomId } from "../lib/sequence.ts";
-import { assetByName, category, customersByName, existingById, link, locationByName, mergeCustomFields, teamByName, userByEmail, usersByEmail } from "./import-lookups.ts";
+import { assetByName, category, customersByName, existingById, linkNamed, locationByName, mergeCustomFields, teamByName, userByEmail, usersByEmail } from "./import-lookups.ts";
 import { forUpdate, rowFailure, type Row } from "./import-rows.ts";
 import { enumFrom, isTrue } from "./import-values.ts";
 import type { ImportResult } from "./import.ts";
 import { cleanText } from "./sanitize.ts";
-import { rescheduleSchedule } from "./schedules.ts";
+import { createSchedule, needsDays, rescheduleSchedule, updateSchedule } from "./schedules.ts";
 import { recordWorkOrderRevision } from "./work-order-audit.ts";
 
 type Custom = Map<Row, Map<number, string>>;
@@ -89,8 +79,10 @@ export async function importWorkOrders(rows: Row[], custom: Custom): Promise<Imp
       await recordWorkOrderRevision(current ?? null, saved, tx);
       result[current ? "updated" : "created"]++;
       const id = saved.id;
-      if (row.has("assignedToEmails")) await link(tx, workOrderAssignedTo, workOrderAssignedTo.workOrderId, id, await usersByEmail(tx, row.list("assignedToEmails")), (assignedToId) => ({ workOrderId: id, assignedToId }));
-      if (row.has("customersNames")) await link(tx, workOrderCustomers, workOrderCustomers.workOrderId, id, await customersByName(tx, row.list("customersNames"), [workOrderCustomers.workOrderId, workOrderCustomers.customersId, id]), (customersId) => ({ workOrderId: id, customersId }));
+      await linkNamed(tx, row, id, [
+        ["assignedToEmails", baseLinks.workOrder.assignedTo, usersByEmail],
+        ["customersNames", baseLinks.workOrder.customers, customersByName],
+      ]);
       await mergeCustomFields(tx, "WORK_ORDER", "workOrderId", id, custom.get(row)!, !!current);
     }
     return result;
@@ -121,22 +113,20 @@ function scheduleValues(row: Row) {
   const basedOn = row.text("recurrenceBasedOn")!.trim().toLowerCase();
   const recurrenceBasedOn = BASED_ON_WORDS[basedOn] ?? enumFrom(RecurrenceBasedOn, basedOn);
   if (!recurrenceBasedOn) throw rowFailure(row.number, "recurrenceBasedOn", "templateValue");
-  const days = row.list("daysOfWeek").map((day) => {
+  const daysOfWeek = row.list("daysOfWeek").map((day) => {
     const number = DAYS[day.toLowerCase()];
     if (number === undefined) throw rowFailure(row.number, "daysOfWeek", "templateValue");
     return number;
   });
   const delay = row.num("dueDateDelay");
   return {
-    days,
-    values: {
-      frequency: Math.trunc(row.num("frequency")!),
-      dueDateDelay: delay === null ? null : Math.trunc(delay),
-      endsOn: row.date("endsOn"),
-      startsOn: row.date("startsOn") ?? new Date(),
-      recurrenceType,
-      recurrenceBasedOn,
-    },
+    frequency: Math.trunc(row.num("frequency")!),
+    dueDateDelay: delay === null ? null : Math.trunc(delay),
+    endsOn: row.date("endsOn"),
+    startsOn: row.date("startsOn"),
+    recurrenceType,
+    recurrenceBasedOn,
+    daysOfWeek,
   };
 }
 
@@ -154,29 +144,25 @@ export async function importPreventiveMaintenances(rows: Row[], custom: Custom):
     for (const row of rows) {
       const current = row.id === null ? undefined : existing.get(row.id);
       const plan = scheduleValues(row);
+      if (needsDays(plan) && (!current || row.has("daysOfWeek"))) throw rowFailure(row.number, "daysOfWeek", "requiredValue");
       const values = {
         ...(await baseValues(tx, row)),
         name: cleanText(row.text("name")!),
+        requiredSignature: isTrue(row.text("requiredSignature")),
       };
       const id = current
         ? current.id
-        : (await tx.insert(preventiveMaintenance).values({ isDemo: false, requiredSignature: false, ...values, customId: await nextCustomId("preventiveMaintenance", companyId, tx), ...createdByActor() }).returning({ id: preventiveMaintenance.id }))[0]!.id;
+        : (await tx.insert(preventiveMaintenance).values({ isDemo: false, ...values, customId: await nextCustomId("preventiveMaintenance", companyId, tx), ...createdByActor() }).returning({ id: preventiveMaintenance.id }))[0]!.id;
       if (current) await tx.update(preventiveMaintenance).set({ ...forUpdate(row, values), ...updatedByActor() }).where(eq(preventiveMaintenance.id, id));
       counts[current ? "updated" : "created"]++;
 
-      let scheduleId = current?.scheduleId;
-      if (scheduleId) {
-        await tx.update(schedule).set({ ...forUpdate(row, plan.values), ...updatedByActor() }).where(eq(schedule.id, scheduleId));
-      } else {
-        [{ id: scheduleId }] = (await tx
-          .insert(schedule)
-          .values({ disabled: false, isDemo: false, ...plan.values, preventiveMaintenanceId: id, ...createdByActor() })
-          .returning({ id: schedule.id })) as [{ id: number }];
-        await tx.update(preventiveMaintenance).set({ scheduleId }).where(eq(preventiveMaintenance.id, id));
-      }
-      if (row.has("daysOfWeek")) await link(tx, scheduleDaysOfWeek, scheduleDaysOfWeek.scheduleId, scheduleId, plan.days, (daysOfWeek) => ({ scheduleId, daysOfWeek }));
+      const scheduleId = current?.scheduleId ?? (await createSchedule(tx, id, plan));
+      if (current?.scheduleId) await updateSchedule(tx, scheduleId, forUpdate(row, plan));
       schedules.push(scheduleId);
-      if (row.has("assignedToEmails")) await link(tx, preventiveMaintenanceAssignedTo, preventiveMaintenanceAssignedTo.preventiveMaintenanceId, id, await usersByEmail(tx, row.list("assignedToEmails")), (assignedToId) => ({ preventiveMaintenanceId: id, assignedToId }));
+      await linkNamed(tx, row, id, [
+        ["assignedToEmails", baseLinks.preventiveMaintenance.assignedTo, usersByEmail],
+        ["customersNames", baseLinks.preventiveMaintenance.customers, customersByName],
+      ]);
       await mergeCustomFields(tx, "WORK_ORDER", "preventiveMaintenanceId", id, custom.get(row)!, !!current);
     }
     return counts;
