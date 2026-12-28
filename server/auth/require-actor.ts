@@ -94,6 +94,9 @@ export async function requireActor(req: Request, _res: Response, next: NextFunct
   // Finding out who is asking happens before there is a company to scope to.
   const who = await asSystem(() => resolve(req));
   if (!who) throw new HttpError(401, "errors.unauthorized");
+  // A change the web app kept while offline names its author; the cookie may be the next person's by now.
+  const author = req.get("x-acting-user");
+  if (author && author !== String(who.id)) throw new HttpError(409, "errors.otherAccount");
   req.actor = who;
   runAs(who, () => next());
 }

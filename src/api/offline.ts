@@ -22,6 +22,8 @@ export type QueuedRequest = {
   refresh: string[];
   /** Set when the change waited offline, so a later refusal has to be announced. */
   queued?: boolean;
+  /** Who made the change. The cookie may be someone else's by the time it is sent or tried again. */
+  userId?: number;
 };
 
 export const persister = createAsyncStoragePersister({
@@ -36,7 +38,7 @@ export const queryClient = new QueryClient({
 });
 
 queryClient.setMutationDefaults(["queued"], {
-  mutationFn: ({ method, path, body }: QueuedRequest) => api[method](path, body),
+  mutationFn: ({ method, path, body, userId }: QueuedRequest) => api[method](path, body, userId),
   // One queue for all of them keeps the order the technician did things in.
   scope: { id: "queued" },
   // TypeError is fetch failing to reach the server; an HTTP error is an answer and is not retried.
@@ -92,7 +94,7 @@ export function resendKept(userId: number): void {
   localStorage.removeItem(KEPT_KEY);
   if (kept?.userId !== userId) return;
   const queue = new MutationObserver<unknown, Error, QueuedRequest>(queryClient, { mutationKey: ["queued"] });
-  for (const request of kept.requests) void queue.mutate({ ...request, queued: true }).catch(() => {});
+  for (const request of kept.requests) void queue.mutate({ ...request, queued: true, userId }).catch(() => {});
 }
 
 /**
@@ -100,8 +102,10 @@ export function resendKept(userId: number): void {
  * safe: sent when online, queued when offline. Server errors reject.
  */
 export function useSendOrQueue() {
-  const mutation = useMutation<unknown, Error, QueuedRequest>({ mutationKey: ["queued"] }, useQueryClient());
-  return async (request: QueuedRequest): Promise<"sent" | "queued"> => {
+  const client = useQueryClient();
+  const mutation = useMutation<unknown, Error, QueuedRequest>({ mutationKey: ["queued"] }, client);
+  return async (change: Omit<QueuedRequest, "userId" | "queued">): Promise<"sent" | "queued"> => {
+    const request = { ...change, userId: client.getQueryData<{ id: number }>(["auth", "me"])?.id };
     if (onlineManager.isOnline()) {
       await mutation.mutateAsync(request);
       return "sent";
