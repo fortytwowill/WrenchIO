@@ -108,6 +108,9 @@ export async function claimFromStranger(email: string, provider: string, subject
     .where(and(eq(user.email, email.toLowerCase()), eq(user.emailVerified, false)));
   if (!links.length || links.some((l) => l.provider === "credential" || (l.provider === provider && l.subject === subject))) return;
   await claimAccount(links[0]!.userId, { deleteKeys: true });
+  // Also the keys being made in linked accounts at this moment, which the delete cannot see.
+  const [person] = await db.select({ id: ownUser.id, authUserId: ownUser.authUserId }).from(ownUser).where(eq(ownUser.authUserId, links[0]!.userId));
+  if (person) await revokeKeys(person);
 }
 
 /**
