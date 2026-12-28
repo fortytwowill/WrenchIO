@@ -13,6 +13,10 @@ if [ -s "$source_dir/database.dump.enc" ]; then
   suffix=".enc"
   # The same settings as backup.sh.
   plain() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -pass "file:$BACKUP_PASSPHRASE_FILE" -in "$1"; }
+elif [ -n "${BACKUP_PASSPHRASE_FILE:-}" ]; then
+  # Whoever can write to the backups, without the passphrase, could have put a dump of their own here.
+  echo "This backup is not encrypted, but BACKUP_PASSPHRASE_FILE is set. Unset it only if you know the backup was made without a passphrase." >&2
+  exit 1
 fi
 dump="$source_dir/database.dump$suffix"
 files="$source_dir/files.tar$suffix"
