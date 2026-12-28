@@ -248,7 +248,7 @@ describe.skipIf(!TEST_DATABASE_URL)("account e-mails", () => {
     });
   });
 
-  it("lets an API key open nothing that outlives it", async () => {
+  it("lets an API key make no other key or session of its owner's accounts", async () => {
     const parent = await activated("key-parent");
     const child = await activated("key-child");
     const { db, superAccountRelation } = await database();

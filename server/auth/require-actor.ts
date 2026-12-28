@@ -94,7 +94,7 @@ export function requireClient(req: Request, _res: Response, next: NextFunction):
   next();
 }
 
-/** For what hands out a new way in: an API key must not outlive its own expiry or revocation through it. */
+/** For making keys and sessions of one's own accounts: an API key must not outlive its expiry or revocation as one. */
 export function requireSession(req: Request, _res: Response, next: NextFunction): void {
   if (!("sessionId" in req.credential!)) throw forbidden();
   next();
