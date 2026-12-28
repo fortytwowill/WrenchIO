@@ -100,7 +100,8 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
   }
   const app = await createApp();
   const listening = Promise.withResolvers<void>();
-  const server: Server = app.listen(0, () => listening.resolve());
+  // On the address requests go to: on all of them, another test's server could take the same port there.
+  const server: Server = app.listen(0, "127.0.0.1", () => listening.resolve());
   await listening.promise;
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("no port");
