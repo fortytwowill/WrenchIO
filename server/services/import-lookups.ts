@@ -18,12 +18,12 @@ import {
 import { createdByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
 import { pickScope } from "../lib/tenant.ts";
-import type { Row } from "./import-rows.ts";
+import { type Row, rowFailure } from "./import-rows.ts";
 import { type Link, linked, setLinks } from "./links.ts";
 import { cleanText } from "./sanitize.ts";
 import { customFieldValuesByOwner, setCustomFieldValues, type CustomFieldOwner } from "./custom-fields.ts";
 import type { CustomFieldEntityType, PermissionEntity } from "../lib/enums.ts";
-import { assertCanEdit } from "../lib/permissions.ts";
+import { assertCanEdit, can } from "../lib/permissions.ts";
 
 const sameText = (column: PgColumn, value: string) => sql`lower(${column}) = lower(${value})`;
 
@@ -118,8 +118,9 @@ export const vendorsByName = (tx: Tx, names: string[], link: Link, ownerId: numb
 
 type CategoryTable = typeof assetCategory | typeof meterCategory | typeof partCategory | typeof workOrderCategory;
 
-/** Java `getOrCreate`: the company's category of that name, created when missing. */
-export async function category(tx: Tx, table: CategoryTable, name: string | null): Promise<number | undefined> {
+/** Java `getOrCreate`: the category a cell names, created when missing by someone who may create categories. */
+export async function category(tx: Tx, table: CategoryTable, row: Row, key: string): Promise<number | undefined> {
+  const name = row.text(key);
   if (name === null) return undefined;
   const clean = cleanText(name);
   const settings = actor().companySettings.id;
@@ -129,6 +130,7 @@ export async function category(tx: Tx, table: CategoryTable, name: string | null
     .where(and(eq(table.companySettingsId, settings), sameText(table.name, clean)))
     .limit(1);
   if (found) return found.id;
+  if (!can("create", "CATEGORIES")) throw rowFailure(row.number, key, "categoryNotFound");
   const [created] = await tx
     .insert(table)
     .values({ name: clean, companySettingsId: settings, isDemo: false, ...createdByActor() })
