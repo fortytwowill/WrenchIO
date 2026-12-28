@@ -72,6 +72,17 @@ async function sanitizeImage(data: Buffer): Promise<{ bytes: Uint8Array; ext: st
   throw badRequest("bugReports.imageType");
 }
 
+let decoding: Promise<unknown> = Promise.resolve();
+/**
+ * One image at a time for the whole process: a small upload can unpack to 160 MB, and anyone may send
+ * several.
+ */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const turn = decoding.then(work);
+  decoding = turn.catch(() => {});
+  return turn;
+}
+
 async function sender(req: Request): Promise<{ userId: number; companyId: number; email: string } | null> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) return null;
@@ -109,7 +120,8 @@ async function save(req: Request): Promise<string> {
   const data = report.parse(req.body ?? {});
   const who = await sender(req);
   const id = randomUUID();
-  const images = await Promise.all(((req.files as Express.Multer.File[] | undefined) ?? []).map((f) => sanitizeImage(f.buffer)));
+  const images: Awaited<ReturnType<typeof sanitizeImage>>[] = [];
+  for (const file of (req.files as Express.Multer.File[] | undefined) ?? []) images.push(await inTurn(() => sanitizeImage(file.buffer)));
 
   const attachments: Attachment[] = [];
   for (const [index, image] of images.entries()) {
