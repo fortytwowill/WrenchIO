@@ -925,6 +925,7 @@ Search lists show exactly the records the View column allows.
 
 The pick lists of parts, sets and meters need V on them. Those of assets and locations, and finding an asset by
 its code, need V on them or C on requests or work orders. Each shows the whole company's names.
+The pick lists of parts and sets, and an asset's parts, show only the name of a part the person may not open.
 
 The pick lists of people and teams show the whole company's names, whatever "view others'" says
 ([known limits](../../SECURITY.md#known-limits)).

@@ -16,10 +16,9 @@ import { joined, type Link, linked, setLinks } from "../services/links.ts";
 import { emitWebhook } from "../lib/webhooks.ts";
 import { setCustomFieldValues } from "../services/custom-fields.ts";
 import { lockUnusedPart } from "../services/history.ts";
-import { assertFreeBarcode, lockPart, type PartRow, partShow, partsShow, partUserIds, quantityChanged, restockPart, viewablePart, partLinks, visibleParts } from "../services/parts.ts";
+import { assertFreeBarcode, lockPart, type PartRow, partShow, partsShow, partUserIds, quantityChanged, restockPart, viewablePart, partLinks, visibleParts, readableParts } from "../services/parts.ts";
 import { cleanText } from "../services/sanitize.ts";
 import { requireClient } from "../auth/require-actor.ts";
-import { partMini } from "../lib/dto.ts";
 import { afterCommit } from "../lib/after-commit.ts";
 
 export const router = Router();
@@ -127,7 +126,7 @@ router.post("/parts/search", async (req, res) => {
 router.get("/parts/mini", requireClient, async (_req, res) => {
   mustViewList(ENTITY);
   const rows = await db.select().from(part).where(inCompany(part)).orderBy(part.id);
-  res.json(rows.map(partMini));
+  res.json(await readableParts(rows));
 });
 
 router.get("/parts/:id", async (req, res) => {

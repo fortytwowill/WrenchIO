@@ -12,6 +12,7 @@ import { body, intParam, ok, patchBody } from "../lib/http.ts";
 import { can, canEdit, assertCanDelete } from "../lib/permissions.ts";
 import { assertRefs, findOwned, inCompany } from "../lib/tenant.ts";
 import { canView, must, mustViewList } from "../services/inventory.ts";
+import { readableParts } from "../services/parts.ts";
 import { requireClient } from "../auth/require-actor.ts";
 
 export const router = Router();
@@ -40,7 +41,9 @@ router.get("/multi-parts", async (_req, res) => {
 
 router.get("/multi-parts/mini", requireClient, async (_req, res) => {
   mustViewList(ENTITY);
-  res.json((await withParts(await list())).map(({ row, parts }) => ({ id: row.id, name: row.name, parts })));
+  const sets = await withParts(await list());
+  const parts = new Map((await readableParts([...new Map(sets.flatMap((s) => s.parts).map((p) => [p.id, p])).values()])).map((p) => [p.id, p]));
+  res.json(sets.map((s) => ({ id: s.row.id, name: s.row.name, parts: s.parts.map((p) => parts.get(p.id)!) })));
 });
 
 router.get("/multi-parts/:id", async (req, res) => {
