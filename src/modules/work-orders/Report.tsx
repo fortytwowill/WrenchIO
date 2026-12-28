@@ -103,11 +103,12 @@ export function SendReport({ woId, linked, onClose }: { woId: number; linked: { 
         notifications.show({ color: "green", icon: <Send aria-hidden size={16} />, message: t("report.sent") });
       }}
     >
-      <EntityMultiSelect kind="customer" known={linked} label={t("report.recipients")} value={customers} onChange={setCustomers} />
+      <EntityMultiSelect kind="customer" known={linked} label={t("report.recipients")} value={customers} onChange={setCustomers} maxValues={50} />
       <Textarea
         label={t("report.message")}
         autosize
         minRows={3}
+        maxLength={5000}
         value={message}
         onChange={(e) => setMessage(e.currentTarget.value)}
       />

@@ -664,7 +664,7 @@ Deleting a role that people still have answers 409. Give them another role first
 | GET | `/api/work-orders/report/{id}` | signed in (client) |  |  |
 | POST | `/api/work-orders/report/{id}` | signed in (client) |  | `ReportConfig` |
 | POST | `/api/work-orders/report/{id}/stream` | signed in (client) |  | `ReportConfig` |
-| POST | `/api/work-orders/{id}/report/send` | signed in (client) |  | `WorkOrderSendReportDTO` |
+| POST | `/api/work-orders/{id}/report/send` | signed in (client) |  | `WorkOrderSendReportDTO`: up to 50 customers and 5,000 characters. A company sends 200 an hour, 10 to one address |
 | GET | `/api/work-orders/urgent` | signed in |  |  |
 | PATCH | `/api/work-orders/files/{id}/add` | signed in (client) |  | `List<File>` |
 | DELETE | `/api/work-orders/files/{id}/{fileId}/remove` | signed in (client) |  |  |
