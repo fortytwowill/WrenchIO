@@ -15,7 +15,7 @@ import { t } from "../i18n/index.ts";
 import { localeFromTag } from "../i18n/locales.ts";
 import { allowedAdmins } from "../services/signup.ts";
 import { domainUsesSso, provisionSsoPerson } from "../services/sso.ts";
-import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, resetDeletesKeys } from "./credentials.ts";
+import { awaitsConfirmation, claimAccount, credentialHash, invalidateSessions, managedElsewhere, resetDeletesKeys } from "./credentials.ts";
 import { hashPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, passwordProblem, verifyPassword } from "./password.ts";
 import { withHashedSessionTokens } from "./session-storage.ts";
 
@@ -101,6 +101,7 @@ export const auth = betterAuth({
         .where(eq(ownUser.authUserId, who.id));
       // The super admin's address is public: its password comes from SUPER_ADMIN_PASSWORD only.
       if (!person?.enabled || person.roleType === RoleType.indexOf("ROLE_SUPER_ADMIN")) return;
+      if (await managedElsewhere(who.id)) return;
       // Say so in the mail when using the link will delete API keys (see onPasswordReset).
       await sendPasswordReset(who.email, url, await resetDeletesKeys(who.id));
     },
@@ -163,7 +164,8 @@ export const auth = betterAuth({
       // A reset that finished while this sign-in was being checked has already ended the other sessions.
       // What it replaced or removed must not open one more.
       if (ctx.path === "/sign-in/email") {
-        if ((await credentialHash(made.user.id)) !== hashAtStart.get(ctx.request)) {
+        // Nor may a password open an account its directory or provider manages.
+        if ((await credentialHash(made.user.id)) !== hashAtStart.get(ctx.request) || (await managedElsewhere(made.user.id))) {
           await ctx.context.internalAdapter.deleteSession(made.session.token);
           throw new APIError("UNAUTHORIZED", WRONG_PASSWORD);
         }

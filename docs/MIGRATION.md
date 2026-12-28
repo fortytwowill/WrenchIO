@@ -120,6 +120,8 @@ refused:
   no company.
 - Administrators can no longer set a password for the company owner, or for anyone who signs in through
   a provider or LDAP.
+- A person whose account was created by LDAP or single sign-on cannot sign in with a password of their own,
+  and gets no password reset mail, while that LDAP or provider is configured.
 - With single sign-on, a new company is created only by signing in through the provider. An
   installation that uses single sign-on needs no password sign-up for its first administrator.
 - Vendor and customer pick lists, and adding one to a record, follow "view" and "view other". Without
