@@ -61,7 +61,7 @@ Playwright browser.
 
 ## Fonts and sizes
 
-Outfit for text and headings, JetBrains Mono for code. Both are self-hosted; system fonts are the fallback.
+Allo for text and headings, JetBrains Mono for code. Both are self-hosted; system fonts are the fallback.
 Headings have weight 600.
 
 | Text | Size |
@@ -141,7 +141,7 @@ Shared by iCTRL, Waycheck, WrenchIO and SafeOps. A difference from a rule is lis
 3. **Spacing.** 8, 12, 16, 24, 32 px.
 4. **Corners.** 8 px.
 5. **Icons.** lucide only. No emoji.
-6. **Fonts.** Outfit for text, JetBrains Mono for codes. The app serves them itself.
+6. **Fonts.** Allo for text, JetBrains Mono for codes. The app serves them itself.
 7. **Buttons.** One filled blue action per view. Other actions are outlined (`default`). A delete trigger is quiet red (light or subtle); its confirm button is filled red. Cancel sits left of confirm.
 8. **Confirmations.** A confirmation with no text field sits on the bottom edge on phones. A form never does.
 9. **Target size.** On a touch screen every control is at least 44 px and field text is 16 px. With a mouse nothing is under 24 px.

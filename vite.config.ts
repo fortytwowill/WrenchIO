@@ -28,6 +28,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // No screen sets text in italics, so the nine oblique files stay out of the offline cache.
+        globIgnores: ["**/Allo-*Oblique*.woff2"],
         navigateFallbackDenylist: [/^\/api\//, /^\/storage\//],
       },
     }),

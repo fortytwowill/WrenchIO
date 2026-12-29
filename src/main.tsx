@@ -1,5 +1,5 @@
 import "@fontsource-variable/jetbrains-mono";
-import "@fontsource-variable/outfit";
+import "allo-font/allo-friendly.css";
 import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
 import "@mantine/notifications/styles.css";
