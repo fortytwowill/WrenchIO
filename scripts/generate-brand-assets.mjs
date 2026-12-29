@@ -39,19 +39,19 @@ const art = tile
   .replace(/> </g, "><")
   .trim();
 
-// "WrenchIO" in Outfit Bold as outlines on the lockup grid: font size 300, baseline 362, ink from
-// x 572 (a gap of 60 after the 512-wide tile) to x 1949. Outlines, because GitHub has no Outfit
+// "WrenchIO" in Allo Bold as outlines on the lockup grid: font size 300, baseline 362, ink from
+// x 572 (a gap of 60 after the 512-wide tile) to x 1900. Outlines, because GitHub has no Allo
 // font and would draw live text in a fallback face.
 const WORDMARK = readFileSync(new URL("./wrenchio-wordmark-path.txt", import.meta.url), "utf8").trim();
 
-// Tile plus wordmark on the 1957 x 512 lockup grid.
+// Tile plus wordmark on the 1908 x 512 lockup grid.
 const lockupArt = (blue) =>
   `${art}<defs>` +
-  `<linearGradient id="word" gradientUnits="userSpaceOnUse" x1="572" y1="236" x2="1949" y2="276">` +
+  `<linearGradient id="word" gradientUnits="userSpaceOnUse" x1="572" y1="236" x2="1900" y2="276">` +
   `<stop offset="0" stop-color="${blue}"/><stop offset="1" stop-color="${WORD_ORANGE}"/>` +
   `</linearGradient></defs><path d="${WORDMARK}" fill="url(#word)"/>`;
 const logo = (blue) =>
-  `<svg ${XMLNS} viewBox="0 0 1957 512" role="img" aria-label="WrenchIO">${lockupArt(blue)}</svg>`;
+  `<svg ${XMLNS} viewBox="0 0 1908 512" role="img" aria-label="WrenchIO">${lockupArt(blue)}</svg>`;
 
 // 1600 x 800 banner, the GitHub social preview: the generated scene shows on the right and a
 // scrim in the page surface colour keeps the left clear for the lockup and the headline. The
@@ -60,19 +60,19 @@ const logo = (blue) =>
 // The typeface is the app's own, from node_modules, so the render needs no network.
 const SURFACE = "#F5F7FB";
 const scene = readFileSync(join(assetsDir, "wrenchio-banner-scene.webp")).toString("base64");
-const outfit = readFileSync(
-  join(root, "node_modules/@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2"),
+const allo = readFileSync(
+  join(root, "node_modules/allo-font/fonts/webfonts/AlloVariableFriendly.woff2"),
 ).toString("base64");
 const banner = `<!doctype html><html><head><meta charset="utf-8">
 <style>
-  @font-face { font-family: "Outfit"; font-weight: 100 900; src: url(data:font/woff2;base64,${outfit}) format("woff2"); }
+  @font-face { font-family: "Allo"; font-weight: 100 900; src: url(data:font/woff2;base64,${allo}) format("woff2"); }
   html, body { margin: 0; }
   body { width: 1600px; height: 800px; position: relative; overflow: hidden; }
   img, svg { position: absolute; left: 0; top: 0; width: 1600px; height: 800px; }
   img { object-fit: cover; object-position: 50% 12%; }
 </style></head><body>
 <img src="data:image/webp;base64,${scene}" alt="">
-<svg ${XMLNS} viewBox="0 0 1600 800" font-family="Outfit, sans-serif">
+<svg ${XMLNS} viewBox="0 0 1600 800" font-family="Allo, sans-serif">
   <defs>
     <linearGradient id="scrim" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1600" y2="0">
       <stop offset="0.46" stop-color="${SURFACE}"/>
@@ -158,11 +158,11 @@ try {
   await page.setViewportSize({ width: 1600, height: 800 });
   await page.setContent(banner, { waitUntil: "load" });
   const loaded = await page.evaluate(async () => {
-    await Promise.all([document.fonts.load("700 56px Outfit"), document.fonts.load("400 26px Outfit")]);
-    return document.fonts.check("700 56px Outfit") && document.fonts.check("400 26px Outfit");
+    await Promise.all([document.fonts.load("700 56px Allo"), document.fonts.load("400 26px Allo")]);
+    return document.fonts.check("700 56px Allo") && document.fonts.check("400 26px Allo");
   });
   if (!loaded) {
-    throw new Error("Outfit did not load; the banner text would use a fallback face.");
+    throw new Error("Allo did not load; the banner text would use a fallback face.");
   }
   const bannerFile = join(assetsDir, "wrenchio-banner.jpg");
   await page.screenshot({ path: bannerFile, type: "jpeg", quality: 90 });
