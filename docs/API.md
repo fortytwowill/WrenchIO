@@ -673,6 +673,10 @@ signatures, each the hex HMAC-SHA256 with the webhook's secret:
 |---|---|---|---|---|
 | POST | `/api/work-orders/search` | signed in |  | `SearchCriteria` |
 | POST | `/api/work-orders/search/mini` | signed in |  | `SearchCriteria` |
+| GET | `/api/work-orders/saved-views` | signed in (client) |  | `[{ id, name, configuration }]`: your own views, by name |
+| POST | `/api/work-orders/saved-views` | signed in (client) |  | `{ name, configuration: { version: 1, params } }`: 50 views per person at most |
+| PATCH | `/api/work-orders/saved-views/{id}` | signed in (client) |  | `{ name }` |
+| DELETE | `/api/work-orders/saved-views/{id}` | signed in (client) |  |  |
 | POST | `/api/work-orders/events` | signed in (client) | companyId | `DateRange` |
 | GET | `/api/work-orders/asset/{id}` | signed in |  |  |
 | GET | `/api/work-orders/location/{id}` | signed in |  |  |

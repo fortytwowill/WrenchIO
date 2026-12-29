@@ -40,7 +40,7 @@ Only what is still unresolved is listed.
 | Subject | One place says | Another place says |
 | --- | --- | --- |
 | Quartz tables | They stay in the schema, unused (`docs/adr/0003-keep-the-existing-schema.md`) | There are none in `server/db/schema.ts` or `server/drizzle/0000_baseline.sql` |
-| Number of tables | "All 130 tables" (`docs/adr/0005-tenant-isolation-in-the-application.md`) | 138: 131 in `server/db/schema.ts` and 7 in `server/db/auth-schema.ts` |
+| Number of tables | "All 130 tables" (`docs/adr/0005-tenant-isolation-in-the-application.md`) | 139: 132 in `server/db/schema.ts` and 7 in `server/db/auth-schema.ts` |
 | reCAPTCHA | A supported setting (`docs/ENVIRONMENT.md`, `src/modules/requests/recaptcha.ts`) | The policy blocks scripts from other sites (`server/lib/security-headers.ts`) |
 | Requester and their work order | May view and comment (`server/services/work-order-access.ts`) | The page refuses them (`src/modules/work-orders/WorkOrderDetail.tsx`) |
 | Workload view | Shown with view on people (`src/modules/work-orders/WorkOrderList.tsx`) | Needs more rights (`server/routes/workload.ts`) |

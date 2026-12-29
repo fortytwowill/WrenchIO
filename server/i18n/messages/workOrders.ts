@@ -1,6 +1,7 @@
 /** Work order errors, history lines and report labels. */
 export default {
   "en-CA": {
+    savedViewLimit: "A person can keep 50 saved views at most. Delete one before saving another.",
     negativeDuration: "Estimated duration cannot be negative.",
     attachmentsConflict: "The attachments changed. Refresh and try again.",
     attachmentsBaseRequired: "Refresh the work order before changing its files.",
@@ -107,6 +108,7 @@ export default {
     report_fileName: "Work Order Report",
   },
   "fr-CA": {
+    savedViewLimit: "Une personne peut garder au plus 50 vues enregistrées. Supprimez-en une avant d'en enregistrer une autre.",
     negativeDuration: "La durée estimée ne peut pas être négative.",
     attachmentsConflict: "Les pièces jointes ont changé. Actualisez la page et réessayez.",
     attachmentsBaseRequired: "Actualisez le bon de travail avant de modifier ses fichiers.",
@@ -213,6 +215,7 @@ export default {
     report_fileName: "Rapport de bon de travail",
   },
   "es-419": {
+    savedViewLimit: "Una persona puede guardar como máximo 50 vistas. Elimine una antes de guardar otra.",
     negativeDuration: "La duración estimada no puede ser negativa.",
     attachmentsConflict: "Los archivos adjuntos cambiaron. Actualiza e inténtalo de nuevo.",
     attachmentsBaseRequired: "Actualiza la orden de trabajo antes de cambiar sus archivos.",

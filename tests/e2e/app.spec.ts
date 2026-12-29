@@ -128,6 +128,24 @@ test("a work order goes from creation to done", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test("a saved view puts the list back the way it was saved", async ({ page }) => {
+  const problems = watch(page);
+  await signIn(page);
+  await page.goto("/work-orders?view=board&q=belt");
+  await page.getByRole("button", { name: "Saved views" }).click();
+  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Belts on the board");
+  await page.getByRole("button", { name: "Save current view" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Belts on the board" })).toBeVisible();
+
+  await page.goto("/work-orders");
+  await expect(page).not.toHaveURL(/view=board/);
+  await page.getByRole("button", { name: "Saved views" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Belts on the board" }).click();
+  await expect(page).toHaveURL(/view=board/);
+  await expect(page).toHaveURL(/q=belt/);
+  expect(problems).toEqual([]);
+});
+
 test("a bug report with a screenshot is sent, signed in and signed out", async ({ page }) => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpkAAAADklEQVQI12P4//8/AwAI/AL+XJ/LrgAAAABJRU5ErkJggg==", "base64");
   const send = async (title: string) => {

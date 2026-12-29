@@ -1,4 +1,4 @@
-import { pgTable, index, foreignKey, bigint, timestamp, doublePrecision, boolean, type PgTableExtraConfigValue, varchar, smallint, text, unique, integer, uuid, date, primaryKey, pgSequence } from "drizzle-orm/pg-core"
+import { pgTable, index, foreignKey, bigint, timestamp, doublePrecision, boolean, type PgTableExtraConfigValue, varchar, smallint, text, unique, integer, uuid, date, jsonb, primaryKey, pgSequence } from "drizzle-orm/pg-core"
 import { sql } from "drizzle-orm"
 import { user } from "./auth-schema.ts"
 
@@ -1538,6 +1538,27 @@ export const purchaseOrderWorkOrder = pgTable("purchase_order_work_order", {
 			columns: [table.workOrderId],
 			foreignColumns: [workOrder.id],
 			name: "fk_po_wo_work_order"
+		}).onDelete("cascade"),
+]);
+
+export const savedWorkOrderView = pgTable("saved_work_order_view", {
+	id: bigint({ mode: "number" }).primaryKey().generatedByDefaultAsIdentity({ name: "saved_work_order_view_id_seq", startWith: 1, increment: 1, minValue: 1, maxValue: "9223372036854775807", cache: 1 }),
+	userId: bigint("user_id", { mode: "number" }).notNull(),
+	companyId: bigint("company_id", { mode: "number" }).notNull(),
+	name: varchar({ length: 80 }).notNull(),
+	/** The list's filters: `{ version: 1, params }`. */
+	configuration: jsonb().notNull(),
+}, (table): PgTableExtraConfigValue[] => [
+	index("idx_saved_work_order_view_owner").using("btree", table.userId.asc().nullsLast().op("int8_ops"), table.companyId.asc().nullsLast().op("int8_ops")),
+	foreignKey({
+			columns: [table.userId],
+			foreignColumns: [ownUser.id],
+			name: "fk_saved_work_order_view_user"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.companyId],
+			foreignColumns: [company.id],
+			name: "fk_saved_work_order_view_company"
 		}).onDelete("cascade"),
 ]);
 

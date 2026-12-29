@@ -15,6 +15,7 @@ import { PermissionEntity } from "../../app/permissions";
 import { WorkOrderStatusBadge } from "../../components/status";
 import type { WorkOrder } from "./api";
 import { FilterBar, workOrderFilters } from "./filters";
+import { SavedViews } from "./SavedViews";
 import { WorkOrderForm } from "./WorkOrderForm";
 
 const Board = lazy(() => import("./Board"));
@@ -96,7 +97,9 @@ export default function WorkOrderList() {
           value={view}
           onChange={(v) => params.set({ view: v === "list" ? null : v })}
         />
-        {view === "list" && (
+        <Group gap="xs">
+          <SavedViews params={params} />
+          {view === "list" && (
           <Menu closeOnItemClick={false} position="bottom-end">
             <Menu.Target>
               <Button variant="default" leftSection={<Columns3 aria-hidden size={16} />}>
@@ -113,7 +116,8 @@ export default function WorkOrderList() {
               </Checkbox.Group>
             </Menu.Dropdown>
           </Menu>
-        )}
+          )}
+        </Group>
       </Group>
       {view !== "workload" && <FilterBar params={params} />}
       <Suspense fallback={<Loading />}>

@@ -13,9 +13,9 @@ preventive maintenance and requests; assets, locations, meters and readings; par
 and customers; files (the file itself is in object storage, the table holds its key); notifications,
 webhooks, API keys, workflows and bug reports.
 
-There are **138 tables**: 131 `pgTable` definitions in `server/db/schema.ts` and 7 in
-`server/db/auth-schema.ts`. The same 138 are in the latest migration snapshot,
-`server/drizzle/meta/0016_snapshot.json`. Tables made by pg-boss are not counted.
+There are **139 tables**: 132 `pgTable` definitions in `server/db/schema.ts` and 7 in
+`server/db/auth-schema.ts`. The same 139 are in the latest migration snapshot,
+`server/drizzle/meta/0017_snapshot.json`. Tables made by pg-boss are not counted.
 
 Names and columns are those the Java app created, so its data carries over as it is
 ([ADR 0003](../adr/0003-keep-the-existing-schema.md)).
@@ -658,6 +658,19 @@ order is pending.
 | `purchase_order_id` | bigint | Yes | `purchase_order`, key |
 | `work_order_id` | bigint | Yes | `work_order`, key |
 
+#### `saved_work_order_view`
+
+A named set of work order list filters that one person keeps for themselves. `configuration` is
+`{ "version": 1, "params": { ... } }`: at most 40 keys of up to 40 characters, 16 KiB in all. A person keeps 50 at most.
+
+| Field | Type | Required | Note |
+| --- | --- | --- | --- |
+| `id` | bigint | Yes | key |
+| `user_id` | bigint | Yes | `own_user`; only this person sees the view |
+| `company_id` | bigint | Yes | `company` |
+| `name` | varchar(80) | Yes | |
+| `configuration` | jsonb | Yes | |
+
 #### `vendor`
 
 Supplies parts or services.
@@ -785,7 +798,7 @@ An automation.
 | --- | --- | --- | --- |
 | Sign-in and limits (4) | Provider and password credentials, one-time tokens, Better Auth's limits, rate-limit buckets | `server/db/auth-schema.ts` | `account`, `verification`, `auth_rate_limit`, `rate_limit_bucket` |
 | Bug reports (1) | Reports with metadata and screenshot keys. No foreign keys | `server/db/auth-schema.ts` | `bug_report` |
-| People (9) | Mail link tokens (hashed), notification settings, statistics, linked accounts, weekly hours, teams | `server/db/schema.ts` | `verification_token`, `user_settings`, `user_app_stats`, `super_account_relation`, `shift_configuration`, `shift_configuration_days`, `shift_configuration_exceptions`, `team`, `t_team_user_associations` |
+| People (10) | Mail link tokens (hashed), notification settings, statistics, linked accounts, weekly hours, teams, saved work order views | `server/db/schema.ts` | `verification_token`, `user_settings`, `user_app_stats`, `super_account_relation`, `shift_configuration`, `shift_configuration_days`, `shift_configuration_exceptions`, `team`, `t_team_user_associations` |
 | Role permissions (5) | One table per kind of permission; each row is a role and a record type | `server/db/schema.ts` | `role_create_permissions`, `role_view_permissions`, `role_view_other_permissions`, `role_edit_other_permissions`, `role_delete_other_permissions` |
 | Company configuration (7) | Currencies, id counters, required and hidden form fields, custom field choices | `server/db/schema.ts` | `currency`, `custom_sequence`, `field_configuration`, `ui_configuration`, `work_order_configuration`, `work_order_request_configuration`, `company_custom_field_options` |
 | Categories (7) | Categories by record type | `server/db/schema.ts` | `asset_category`, `cost_category`, `meter_category`, `part_category`, `purchase_order_category`, `time_category`, `work_order_category` |

@@ -33,6 +33,19 @@ const DATE_FILTERS: [string, string, string, "ge" | "le"][] = [
 // "asset" and "location" also prefill the new work order form, so the filter keys are prefixed.
 const urlKey = (key: string) => `f_${key}`;
 
+/** The address keys a saved view keeps: the display, the search, the sort and the filters. Not `new` or `page`. */
+export const VIEW_KEYS = [
+  "view",
+  "q",
+  "sort",
+  "dir",
+  "status",
+  "priority",
+  "archived",
+  ...ENTITY_FILTERS.map(([k]) => urlKey(k)),
+  ...DATE_FILTERS.map(([k]) => k),
+];
+
 export function workOrderFilters(params: ListParams, { status = true } = {}): FilterField[] {
   const list = (key: string) => params.get(key)?.split(",") ?? [];
   const fields: FilterField[] = [{ field: "archived", operation: "eq", value: params.get("archived") === "1" }];
