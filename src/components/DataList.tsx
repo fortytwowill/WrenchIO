@@ -103,7 +103,12 @@ export function DataList<T extends { id: number }>({
   // The first column is the record's name; it carries the keyboard-focusable link.
   const open = (row: T, content: ReactNode) =>
     onOpen ? (
-      <UnstyledButton onClick={() => onOpen(row)} fw={600} style={{ textAlign: "left", overflowWrap: "anywhere" }}>
+      <UnstyledButton
+        onClick={() => onOpen(row)}
+        fw={600}
+        mih={44}
+        style={{ textAlign: "left", overflowWrap: "anywhere", display: "inline-flex", alignItems: "center" }}
+      >
         {content}
       </UnstyledButton>
     ) : (
