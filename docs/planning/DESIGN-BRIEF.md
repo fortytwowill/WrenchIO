@@ -127,7 +127,7 @@ Every screen has loading, empty, error and confirm states. What each one shows i
 | Loading | Skeleton rows 56px high, radius `md` |
 | Empty | Centred icon, grey sentence, optional action |
 | Error | Red alert with the reason and Try again |
-| Saved | Green notice |
+| Saved | Saved on the button for 2 s |
 | Refused | Red notice that stays until closed |
 | Whole page | The mark at 64px, a title, a sentence and one or two buttons |
 | Offline | Yellow bar at the top of the page |
@@ -158,10 +158,6 @@ Shared by iCTRL, Waycheck, WrenchIO and SafeOps. A difference from a rule is lis
 20. **Forms.** One column on phones. Two columns only on wide screens, for long forms.
 21. **Style name.** "Swiss-leaning soft minimal: strict grid, one sans, one blue accent, borders not shadows."
 22. **Choices.** Up to five options are shown side by side (segmented control or radios). Six to fifteen use a dropdown. A longer list can be searched by typing. Applies to new forms.
-
-### Not yet met
-
-- 13 Saved on the button
 
 ## Open questions
 
