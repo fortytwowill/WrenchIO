@@ -72,7 +72,7 @@ export const theme = createTheme({
     Button: { defaultProps: { radius: "md" } },
     TextInput: { defaultProps: { radius: "md" } },
     Input: Input.extend({ defaultProps: { radius: "md", classNames: { input: surfaces.fieldEdge } } }),
-    Checkbox: Checkbox.extend({ defaultProps: { radius: "md" } }),
+    Checkbox: Checkbox.extend({ defaultProps: { radius: "md" }, classNames: { input: surfaces.checkEdge } }),
     Select: { defaultProps: { radius: "md", allowDeselect: false } },
     Card: Card.extend({ defaultProps: { radius: "md", withBorder: true } }),
     Modal: Modal.extend({
