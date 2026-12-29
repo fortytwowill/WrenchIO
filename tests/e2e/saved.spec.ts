@@ -26,12 +26,16 @@ test("saving a form shows Saved on the button for two seconds", async ({ page, r
   await jobTitle.fill("Mechanic");
 
   const save = page.getByRole("button", { name: "Save", exact: true }).first();
+  const saved = page.getByRole("button", { name: "Saved", exact: true }).first();
+  const savedStatus = page.getByRole("status").filter({ hasText: "Saved" });
+
   await save.click();
 
-  const saved = page.getByRole("button", { name: "Saved", exact: true }).first();
   await expect(saved).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(savedStatus).toBeVisible();
 
-  await expect(save).toBeVisible({ timeout: 5000 });
-  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toHaveCount(0);
+  // Wait past the 2s flash window, then confirm it reverted.
+  await page.waitForTimeout(2100);
+  await expect(save).toBeVisible();
+  await expect(savedStatus).toHaveCount(0);
 });
