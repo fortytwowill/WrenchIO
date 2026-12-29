@@ -1,5 +1,5 @@
 // Same theme as iCTRL so the family of apps looks alike.
-import { Card, Drawer, Menu, Modal, Notification, createTheme, rem } from "@mantine/core";
+import { Card, Checkbox, Drawer, Input, Menu, Modal, Notification, createTheme, rem } from "@mantine/core";
 import type { CSSVariablesResolver } from "@mantine/core";
 import i18next from "i18next";
 import motionClasses from "./components/motion.module.css";
@@ -71,6 +71,8 @@ export const theme = createTheme({
   components: {
     Button: { defaultProps: { radius: "md" } },
     TextInput: { defaultProps: { radius: "md" } },
+    Input: Input.extend({ defaultProps: { radius: "md", classNames: { input: surfaces.fieldEdge } } }),
+    Checkbox: Checkbox.extend({ defaultProps: { radius: "md" }, classNames: { input: surfaces.checkEdge } }),
     Select: { defaultProps: { radius: "md", allowDeselect: false } },
     Card: Card.extend({ defaultProps: { radius: "md", withBorder: true } }),
     Modal: Modal.extend({

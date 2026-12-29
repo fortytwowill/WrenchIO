@@ -162,7 +162,6 @@ Shared by iCTRL, Waycheck, WrenchIO and SafeOps. A difference from a rule is lis
 ### Not yet met
 
 - 13 Saved on the button
-- 17 Field edges at 3:1
 
 ## Open questions
 
