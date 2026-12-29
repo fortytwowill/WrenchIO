@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { useGet, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { type ListParams } from "../../components/DataList";
+import { notifyError } from "../../lib/notify";
 import { Empty, Failed, Loading } from "../../components/States";
 import { VIEW_KEYS } from "./filters";
 
@@ -52,7 +53,10 @@ export function SavedViews({ params }: { params: ListParams }) {
                   onChange={(e) => setEditing({ id: view.id, name: e.currentTarget.value })}
                   style={{ flex: 1 }}
                 />
-                <ActionIcon aria-label={tc("actions.save")} onClick={() => void rename.mutateAsync({ id: view.id, name: editing.name }).then(() => setEditing(null))}>
+                <ActionIcon
+                  aria-label={tc("actions.save")}
+                  onClick={() => void rename.mutateAsync({ id: view.id, name: editing.name }).then(() => setEditing(null)).catch(notifyError)}
+                >
                   <Check aria-hidden size={16} />
                 </ActionIcon>
                 <ActionIcon aria-label={tc("actions.cancel")} variant="subtle" onClick={() => setEditing(null)}>
@@ -88,6 +92,7 @@ export function SavedViews({ params }: { params: ListParams }) {
                 void create
                   .mutateAsync({ name: name.trim(), configuration: { version: 1, params: currentParams(params) } })
                   .then(() => setName(""))
+                  .catch(notifyError)
               }
             >
               {t("savedViews.save")}
