@@ -1,9 +1,10 @@
 import { settingsManagers, limitedAdmins, mailRecipients } from "../services/audience.ts";
-import { zName, zRef, zDate, zShort, complete } from "../lib/inputs.ts";
+import { zName, zRef, zDate, zShort, zCustomValues, complete } from "../lib/inputs.ts";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod";
 import { db, currency, part, partQuantity, purchaseOrder, purchaseOrderCategory, vendor } from "../db/index.ts";
+import { customFieldValuesByOwner, setCustomFieldValues } from "../services/custom-fields.ts";
 import { appLinks } from "../lib/app-links.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { actor } from "../lib/context.ts";
@@ -32,6 +33,7 @@ const orderBody = z.object({
   vendor: zRef,
   shippingDueDate: zDate,
   additionalInfoDate: zDate,
+  customFields: zCustomValues,
   ...(Object.fromEntries(strings.map((s) => [s, zShort])) as Record<StringField, typeof zShort>),
 });
 type OrderBody = z.infer<typeof orderBody>;
@@ -132,6 +134,7 @@ router.post("/purchase-orders", requireClient, async (req, res) => {
       })
       .returning();
     await saveOrderLines(tx, created!, partQuantities ?? []);
+    await setCustomFieldValues("PURCHASE_REQUEST", "purchaseOrderId", created!.id, input.customFields, tx);
     return { id: created!.id, decided: approve ? await decidePurchaseOrder(tx, created!, true) : [] };
   });
   // Before the workflows, so their change events follow it.
@@ -156,7 +159,8 @@ router.patch("/purchase-orders/:id/respond", requireClient, async (req, res) => 
     if (isApproved(order)) throw new HttpError(406, "inventory.alreadyApproved");
     if (revision !== undefined) {
       const lines = await tx.select().from(partQuantity).where(eq(partQuantity.purchaseOrderId, id)).orderBy(partQuantity.id);
-      if (orderRevision(order, lines) !== revision) throw conflict("inventory.orderChanged");
+      const custom = (await customFieldValuesByOwner("purchaseOrderId", [id], tx)).get(id) ?? [];
+      if (orderRevision(order, lines, custom) !== revision) throw conflict("inventory.orderChanged");
     }
     return decidePurchaseOrder(tx, order, approved);
   });
@@ -179,6 +183,7 @@ router.patch("/purchase-orders/:id", requireClient, async (req, res) => {
       .set({ ...columns(input), ...updatedByActor() })
       .where(eq(purchaseOrder.id, id));
     if (partQuantities) await saveOrderLines(tx, order, partQuantities);
+    await setCustomFieldValues("PURCHASE_REQUEST", "purchaseOrderId", id, input.customFields, tx);
   });
   await afterCommit([
     () => emitPurchaseOrderWebhook("PURCHASE_ORDER_CHANGE", id),

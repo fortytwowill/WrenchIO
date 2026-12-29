@@ -1,6 +1,7 @@
 import type { ApprovalStatus } from "../../../server/lib/enums";
 import type { useAuth } from "../../app/auth";
 import { PermissionEntity } from "../../app/permissions";
+import type { CustomFieldValueShow } from "../../components/CustomFields";
 
 export type PORow = {
   id: number;
@@ -23,8 +24,9 @@ export type PORow = {
   additionalInfoShippingOrderCategory: string;
   additionalInfoTerm: string;
   additionalInfoNotes: string;
+  customFieldValues: CustomFieldValueShow[];
   partQuantities: PartLine[];
-  /** Changes with the terms and lines; an answer names the one it is for. */
+  /** Changes with the terms, custom values and lines; an answer names the one it is for. */
   revision: string;
   createdBy: number | null;
   createdAt: string;

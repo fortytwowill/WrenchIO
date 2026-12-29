@@ -51,6 +51,7 @@ test.beforeAll(async ({ playwright }) => {
   await post(admin, "/assets", { name: "Boiler 7" });
   await post(admin, "/locations", { name: "Basement" });
   await post(admin, "/parts", { name: "Gasket", cost: 2, quantity: 10 });
+  await post(admin, "/custom-fields", { label: "Account code", fieldType: "SHORT_TEXT", entityType: "PURCHASE_REQUEST" });
   sessions.set(ADMIN, await admin.storageState());
   await admin.dispose();
 });
@@ -114,4 +115,16 @@ test("an administrator orders parts, approves the order and can no longer change
   await page.getByRole("link", { name: "Edit" }).click();
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Gaskets");
   await expect(page.getByLabel("Part", { exact: true })).toHaveCount(0);
+});
+
+test("an administrator fills a purchase order's custom field and sees it on the order", async ({ browser }) => {
+  const { page } = await open(browser, ADMIN);
+  await page.goto("/purchase-orders/new");
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Coded order");
+  await page.getByRole("textbox", { name: "Account code", exact: true }).fill("4100");
+  await page.getByLabel("Part", { exact: true }).first().click();
+  await page.getByRole("option", { name: "Gasket" }).click();
+  await page.locator('main form button[type="submit"]').click();
+  await page.waitForURL(/purchase-orders\/\d+$/);
+  await expect(page.getByText("4100")).toBeVisible();
 });

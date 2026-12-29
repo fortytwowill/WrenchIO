@@ -316,7 +316,7 @@ export const REFS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   custom_field_value: {
     asset_id: "asset", customer_id: "customer", location_id: "location", meter_id: "meter", part_id: "part",
     preventive_maintenance_id: "preventive_maintenance", request_id: "request", vendor_id: "vendor",
-    work_order_id: "work_order", work_order_meter_trigger_id: "work_order_meter_trigger",
+    purchase_order_id: "purchase_order", work_order_id: "work_order", work_order_meter_trigger_id: "work_order_meter_trigger",
   },
   field_configuration: {
     work_order_configuration_id: "work_order_configuration",

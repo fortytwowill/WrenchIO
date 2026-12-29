@@ -1,0 +1,3 @@
+ALTER TABLE "custom_field_value" ADD COLUMN "purchase_order_id" bigint;--> statement-breakpoint
+ALTER TABLE "custom_field_value" ADD CONSTRAINT "fk_custom_field_value_purchase_order" FOREIGN KEY ("purchase_order_id") REFERENCES "public"."purchase_order"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_custom_field_value_purchase_order" ON "custom_field_value" USING btree ("purchase_order_id" int8_ops);

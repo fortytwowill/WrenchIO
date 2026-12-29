@@ -7,6 +7,7 @@ import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
 import { useGet, useRemove, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
@@ -119,6 +120,7 @@ export default function PurchaseOrderPage() {
         <Field label={t("shippingMethod")}>{p.additionalInfoShippingOrderCategory}</Field>
         <Field label={t("terms")}>{p.additionalInfoTerm}</Field>
         <Field label={t("notes")}>{p.additionalInfoNotes}</Field>
+        <CustomFieldList values={p.customFieldValues} />
       </SimpleGrid>
 
       <Text fw={600}>{t("parts")}</Text>

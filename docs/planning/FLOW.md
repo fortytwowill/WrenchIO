@@ -66,8 +66,8 @@ for that record type.
 | `/customers` | Customers | List, reached by a switch on the vendors page | View vendors and customers |
 | `/customers/:id` | Customer | Details | View vendors and customers |
 | `/purchase-orders` | Purchase orders | List | View purchase orders |
-| `/purchase-orders/new` | New purchase order | Create | Create purchase orders |
-| `/purchase-orders/:id` | Purchase order | Details; approve or reject | View purchase orders |
+| `/purchase-orders/new` | New purchase order | Create, with custom fields | Create purchase orders |
+| `/purchase-orders/:id` | Purchase order | Details, with custom fields; approve or reject | View purchase orders |
 | `/purchase-orders/:id/edit` | Edit purchase order | Change | Edit rights on it |
 | `/analytics` | Analytics | Work orders, assets, parts and requests | View analytics |
 | `/people` | People | Users, teams and roles tabs | View people and teams |

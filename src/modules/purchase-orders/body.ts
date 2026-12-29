@@ -1,3 +1,4 @@
+import { toCustomFieldInputs, type CustomFieldValueInput } from "../../components/CustomFields";
 import { dayInput } from "../../lib/dates";
 import { ref } from "../../lib/refs";
 import type { PartLine, PORow } from "./types";
@@ -21,6 +22,7 @@ export type PODraft = {
   additionalInfoShippingOrderCategory: string;
   additionalInfoTerm: string;
   additionalInfoNotes: string;
+  customFields: CustomFieldValueInput[];
 };
 
 export type LineDraft = { key: number; part: number | null; quantity: number };
@@ -44,6 +46,7 @@ export type POBody = {
   additionalInfoShippingOrderCategory: string;
   additionalInfoTerm: string;
   additionalInfoNotes: string;
+  customFields: CustomFieldValueInput[];
 };
 
 export type LineBody = { quantity: number; part: { id: number } }[];
@@ -67,6 +70,7 @@ export const emptyPO: PODraft = {
   additionalInfoShippingOrderCategory: "",
   additionalInfoTerm: "",
   additionalInfoNotes: "",
+  customFields: [],
 };
 
 /** The header; the lines are added by `lineBody`. */
@@ -89,6 +93,7 @@ export const poBody = (d: PODraft): POBody => ({
   additionalInfoShippingOrderCategory: d.additionalInfoShippingOrderCategory,
   additionalInfoTerm: d.additionalInfoTerm,
   additionalInfoNotes: d.additionalInfoNotes,
+  customFields: d.customFields,
 });
 
 /**
@@ -107,6 +112,7 @@ export const draftOf = (o: PORow): PODraft => {
     vendor: o.vendor?.id ?? null,
     shippingDueDate: dayInput(o.shippingDueDate),
     additionalInfoDate: dayInput(o.additionalInfoDate),
+    customFields: toCustomFieldInputs(o.customFieldValues),
   };
 };
 

@@ -106,6 +106,7 @@ export default {
       METER: "Meters",
       VENDOR: "Vendors",
       CUSTOMER: "Customers",
+      PURCHASE_REQUEST: "Purchase orders",
     },
     types: {
       SHORT_TEXT: "Short text",
