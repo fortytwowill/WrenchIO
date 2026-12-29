@@ -17,18 +17,18 @@ export function SaveForm({
 }) {
   const { t } = useTranslation();
   const [saved, flash] = useSavedFlash();
-  const { busy: b, error: e, onSubmit: os } = useSubmit(onSave, { silent: true, onDone: flash });
+  const { busy, error, onSubmit } = useSubmit(onSave, { silent: true, onDone: flash });
   return (
-    <form onSubmit={os}>
+    <form onSubmit={onSubmit}>
       <Stack>
-        {e && (
+        {error && (
           <Alert color="red" role="alert">
-            {e}
+            {error}
           </Alert>
         )}
         {children}
         <Group justify="flex-end">
-          <Button type="submit" loading={b} leftSection={saved ? <Check aria-hidden size={16} /> : <Save aria-hidden size={16} />}>
+          <Button type="submit" loading={busy} leftSection={saved ? <Check aria-hidden size={16} /> : <Save aria-hidden size={16} />}>
             {saved ? t("saved") : (submitLabel ?? t("actions.save"))}
           </Button>
           <VisuallyHidden role="status">
