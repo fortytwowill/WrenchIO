@@ -68,7 +68,7 @@ export const theme = createTheme({
   fontFamily: FONT_SANS,
   fontFamilyMonospace: FONT_MONO,
   headings: { fontFamily: FONT_SANS, fontWeight: "600" },
-    components: {
+  components: {
     Button: { defaultProps: { radius: "md" } },
     TextInput: { defaultProps: { radius: "md" } },
     Input: Input.extend({ defaultProps: { radius: "md", classNames: { input: surfaces.fieldEdge } } }),
