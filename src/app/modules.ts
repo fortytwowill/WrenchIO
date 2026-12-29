@@ -13,6 +13,8 @@ export type NavItem = {
   order: number;
   /** Shown in the phone bottom bar (the first four by order). */
   mobileTab?: boolean;
+  /** The sidebar heading this page sits under. */
+  group: "work" | "assets" | "inventory" | "admin";
 };
 
 export type ModuleDef = {

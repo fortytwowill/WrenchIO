@@ -19,6 +19,7 @@ const requests: ModuleDef = {
       labelKey: "requests:nav",
       icon: ClipboardList,
       permission: PermissionEntity.REQUESTS,
+      group: "work",
       order: 20,
     },
   ],

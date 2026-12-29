@@ -19,6 +19,7 @@ const parts: ModuleDef = {
       labelKey: "parts:nav",
       icon: Package,
       permission: PermissionEntity.PARTS_AND_MULTIPARTS,
+      group: "inventory",
       order: 60,
       mobileTab: true,
     },
