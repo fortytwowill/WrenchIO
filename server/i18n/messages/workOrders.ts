@@ -215,7 +215,7 @@ export default {
     report_fileName: "Rapport de bon de travail",
   },
   "es-419": {
-    savedViewLimit: "Una persona puede guardar como máximo 50 vistas. Elimine una antes de guardar otra.",
+    savedViewLimit: "Una persona puede guardar como máximo 50 vistas. Elimina una antes de guardar otra.",
     negativeDuration: "La duración estimada no puede ser negativa.",
     attachmentsConflict: "Los archivos adjuntos cambiaron. Actualiza e inténtalo de nuevo.",
     attachmentsBaseRequired: "Actualiza la orden de trabajo antes de cambiar sus archivos.",

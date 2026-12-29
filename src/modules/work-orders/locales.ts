@@ -207,7 +207,7 @@ const es: typeof en = {
   comments: { title: "Comentarios", empty: "Aún no hay comentarios.", placeholder: "Escribe un comentario", send: "Enviar", deletedUser: "Usuario eliminado" },
   views: { label: "Vista", list: "Lista", board: "Tablero", calendar: "Calendario", workload: "Carga de trabajo", columns: "Columnas" },
   savedViews: {
-    open: "Vistas guardadas", title: "Vistas guardadas", empty: "Aún no hay vistas guardadas. Ajuste los filtros y guárdelos aquí.",
+    open: "Vistas guardadas", title: "Vistas guardadas", empty: "Aún no hay vistas guardadas. Ajusta los filtros y guárdalos aquí.",
     name: "Nombre", rename: "Cambiar nombre", confirmDelete: "¿Eliminar esta vista guardada?", save: "Guardar vista actual",
   },
   calendar: {
