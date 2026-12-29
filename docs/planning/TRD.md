@@ -76,7 +76,7 @@ Ranges are from `package.json`; container versions are from `compose.yaml` and `
 | Sign-in | Better Auth 1.7 | iCTRL, Waycheck, SafeOps |
 | Jobs | pg-boss 12 | Waycheck |
 | Web | React 19, Vite 8, react-router 8 (newer than the siblings' 7), TanStack Query 5 | iCTRL |
-| UI | Mantine 9, lucide-react, Outfit and JetBrains Mono (self-hosted) | iCTRL, Waycheck |
+| UI | Mantine 9, lucide-react, Allo and JetBrains Mono (self-hosted) | iCTRL, Waycheck |
 | Install and offline | vite-plugin-pwa 2, idb-keyval 6 | WrenchIO only, as far as this repository says |
 | Languages | i18next 27, react-i18next 18 | iCTRL |
 | Tests and checks | Vitest 5, Playwright 1.66, ESLint 10, markdownlint-cli2 | iCTRL (Vitest and Playwright) |

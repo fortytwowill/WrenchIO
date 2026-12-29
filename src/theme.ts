@@ -5,7 +5,7 @@ import i18next from "i18next";
 import motionClasses from "./components/motion.module.css";
 import surfaces from "./components/surfaces.module.css";
 
-const FONT_SANS = '"Outfit Variable", "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT_SANS = '"Allo", system-ui, -apple-system, "Segoe UI", sans-serif';
 const FONT_MONO = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace';
 
 export const BRAND_GRADIENT = { from: "hsl(208, 90%, 52%)", to: "hsl(28, 92%, 54%)", deg: 105 };
