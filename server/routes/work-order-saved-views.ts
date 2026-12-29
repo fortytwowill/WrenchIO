@@ -23,7 +23,7 @@ const configurationInput = z
     version: z.literal(1),
     params: z.record(z.string().max(MAX_KEY), z.string()).refine((params) => Object.keys(params).length <= MAX_KEYS, "too many keys"),
   })
-  .refine((configuration) => JSON.stringify(configuration).length <= MAX_BYTES, "too large");
+  .refine((configuration) => Buffer.byteLength(JSON.stringify(configuration)) <= MAX_BYTES, "too large");
 
 const createInput = z.object({ name: nameInput, configuration: configurationInput });
 const renameInput = z.object({ name: nameInput });

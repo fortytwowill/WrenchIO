@@ -79,6 +79,8 @@ describe.skipIf(!TEST_DATABASE_URL)("saved work order views", () => {
     expect((await create(admin, "Wrong version", { version: 2, params: {} })).status).toBe(400);
     expect((await create(admin, "Too many", { version: 1, params: Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`k${i}`, "v"])) })).status).toBe(400);
     expect((await create(admin, "Too big", { version: 1, params: { big: "v".repeat(17_000) } })).status).toBe(400);
+    // 9 000 characters of two bytes each: under 16 KiB by characters, over it by bytes.
+    expect((await create(admin, "Too big in bytes", { version: 1, params: { big: "é".repeat(9_000) } })).status).toBe(400);
   });
 
   it("holds at most 50 views per person", async () => {
