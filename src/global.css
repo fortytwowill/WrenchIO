@@ -37,6 +37,7 @@ button.mantine-Anchor-root {
   .mantine-Input-input,
   .mantine-NumberInput-control,
   .mantine-PasswordInput-innerInput,
+  .mantine-Stepper-step,
   button.mantine-Anchor-root {
     min-height: 44px;
     min-width: 44px;
