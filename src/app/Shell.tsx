@@ -128,7 +128,7 @@ export function Shell() {
       <AppShell.Navbar p="xs" style={{ overflowY: "auto" }}>
         <nav aria-label={t("nav.menu")}>
           {["work", "assets", "inventory", "admin"].map((group) => {
-            const groupItems = items.filter((item) => (item.group ?? "admin") === group);
+            const groupItems = items.filter((item) => item.group === group);
             if (groupItems.length === 0) return null;
             return (
               <Stack key={group} gap={2} mb="xs">

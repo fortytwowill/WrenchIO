@@ -13,7 +13,7 @@ export type NavItem = {
   order: number;
   /** Shown in the phone bottom bar (the first four by order). */
   mobileTab?: boolean;
-  /** Group for navigation ordering (stacked sidebars). */
+  /** The sidebar heading this page sits under. */
   group: "work" | "assets" | "inventory" | "admin";
 };
 
@@ -27,9 +27,4 @@ export type ModuleDef = {
 
 const found = import.meta.glob<ModuleDef>("../modules/*/index.tsx", { eager: true, import: "default" });
 export const modules = Object.values(found);
-export const navItems = modules.flatMap((m) => m.nav ?? []).sort((a, b) => {
-  const ga = a.group ?? "admin";
-  const gb = b.group ?? "admin";
-  if (ga !== gb) return ga.localeCompare(gb);
-  return a.order - b.order;
-});
+export const navItems = modules.flatMap((m) => m.nav ?? []).sort((a, b) => a.order - b.order);
