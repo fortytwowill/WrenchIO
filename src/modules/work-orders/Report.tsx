@@ -10,6 +10,7 @@ import { EntityMultiSelect } from "../../components/EntitySelect";
 import { refs } from "../../lib/refs";
 import { FormModal } from "../../components/FormModal";
 import { notifyError } from "../../lib/notify";
+import { saveAs } from "../../lib/download";
 
 const FIELDS = [
   "workOrderInformation",
@@ -30,13 +31,7 @@ const allFields = () => Object.fromEntries(FIELDS.map((f) => [f, true])) as Repo
 
 async function download(woId: number, config: ReportConfig, fileName: string) {
   const res = await send("POST", `work-orders/report/${woId}/stream`, config);
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  // Some browsers start the download after click() returns.
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  saveAs(await res.blob(), fileName);
 }
 
 function ReportFields({ value, onChange }: { value: ReportConfig; onChange: (value: ReportConfig) => void }) {

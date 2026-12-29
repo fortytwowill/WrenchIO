@@ -20,6 +20,7 @@ import { assertPickable, assertRefs, findOwned, inCompany, assertSettingsRefs } 
 import { runWorkflows } from "../services/workflows.ts";
 import { decidePurchaseOrder, emitPurchaseOrderWebhook, isApproved, lockPurchaseOrder, showPurchaseOrders, strings, type StringField, orderLines, saveOrderLines, orderRevision } from "../services/purchase-orders.ts";
 import { cleanText } from "../services/sanitize.ts";
+import { purchaseOrderPdf } from "../services/purchase-order-report.ts";
 import { requireClient } from "../auth/require-actor.ts";
 import { afterCommit } from "../lib/after-commit.ts";
 
@@ -85,6 +86,12 @@ router.get("/purchase-orders/:id", async (req, res) => {
   const row = await findOwned(purchaseOrder, intParam(req));
   must(canView(ENTITY, row.createdBy));
   res.json(await showOne(row));
+});
+
+router.get("/purchase-orders/:id/pdf", requireClient, async (req, res) => {
+  const id = intParam(req);
+  const pdf = await purchaseOrderPdf(id);
+  res.type("application/pdf").set("Content-Disposition", `attachment; filename="purchase-order-${id}.pdf"`).send(pdf);
 });
 
 /** Tells administrators that an order is waiting; e-mails those who asked for it. */

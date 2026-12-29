@@ -412,6 +412,7 @@ Deleting a part that [has history](planning/BACKEND-SCHEMA.md#when-things-are-de
 | PUT | `/api/purchase-orders/{id}/work-orders/{woId}` | signed in (client) |  |  |
 | DELETE | `/api/purchase-orders/{id}/work-orders/{woId}` | signed in (client) |  |  |
 | GET | `/api/work-orders/{id}/purchase-orders` | signed in (client) |  | `[{ id, name, canUnlink }]`: the orders the person may view |
+| GET | `/api/purchase-orders/{id}/pdf` | signed in (client) |  | PDF: the order, its lines at the parts' current costs, custom values and signature lines |
 
 A purchase order and a work order can be linked up to 100 times each, and only while the order is pending; otherwise the
 answer is 409. Both must be editable by the person, and in the same company.

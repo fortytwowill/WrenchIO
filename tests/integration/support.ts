@@ -128,6 +128,10 @@ export async function startServer(env: Record<string, string> = {}): Promise<Tes
         const at = pair!.indexOf("=");
         cookies.set(pair!.slice(0, at), pair!.slice(at + 1));
       }
+      // A PDF is bytes: decoding it as text would corrupt its compressed streams.
+      if ((response.headers.get("content-type") ?? "").startsWith("application/pdf")) {
+        return { status: response.status, body: Buffer.from(await response.arrayBuffer()) as T, headers: response.headers };
+      }
       const text = await response.text();
       let parsed: unknown = text;
       try {
