@@ -15,6 +15,7 @@ const workOrders: ModuleDef = {
       labelKey: "work-orders:nav",
       icon: ClipboardList,
       permission: PermissionEntity.WORK_ORDERS,
+      group: "work",
       order: 10,
       mobileTab: true,
     },

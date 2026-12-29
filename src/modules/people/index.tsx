@@ -5,6 +5,7 @@ import PeoplePage from "./PeoplePage";
 
 const people: ModuleDef = {
   routes: [{ path: "/people", element: <PeoplePage /> }],
-  nav: [{ to: "/people", labelKey: "people:nav", icon: Users, permission: PermissionEntity.PEOPLE_AND_TEAMS, order: 90 }],
+  nav: [{ to: "/people", labelKey: "people:nav", icon: Users, permission: PermissionEntity.PEOPLE_AND_TEAMS, group: "admin",
+      order: 90 }],
 };
 export default people;

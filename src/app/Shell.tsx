@@ -127,18 +127,29 @@ export function Shell() {
 
       <AppShell.Navbar p="xs" style={{ overflowY: "auto" }}>
         <nav aria-label={t("nav.menu")}>
-          {items.map((item) => (
-            <NavLink
-              key={item.to}
-              component={Link}
-              to={item.to}
-              onClick={close}
-              label={t(item.labelKey)}
-              leftSection={<item.icon aria-hidden size={18} />}
-              active={active(item.to)}
-              aria-current={active(item.to) ? "page" : undefined}
-            />
-          ))}
+          {["work", "assets", "inventory", "admin"].map((group) => {
+            const groupItems = items.filter((item) => (item.group ?? "admin") === group);
+            if (groupItems.length === 0) return null;
+            return (
+              <Stack key={group} gap={2} mb="xs">
+                <Text size="xs" fw={700} tt="uppercase" c="dimmed" px="sm" py={4}>
+                  {t(`nav.groups.${group}`)}
+                </Text>
+                {groupItems.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    component={Link}
+                    to={item.to}
+                    onClick={close}
+                    label={t(item.labelKey)}
+                    leftSection={<item.icon aria-hidden size={18} />}
+                    active={active(item.to)}
+                    aria-current={active(item.to) ? "page" : undefined}
+                  />
+                ))}
+              </Stack>
+            );
+          })}
         </nav>
       </AppShell.Navbar>
 

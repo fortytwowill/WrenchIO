@@ -18,6 +18,7 @@ const purchaseOrders: ModuleDef = {
       labelKey: "purchase-orders:nav",
       icon: ShoppingCart,
       permission: PermissionEntity.PURCHASE_ORDERS,
+      group: "inventory",
       order: 70,
     },
   ],

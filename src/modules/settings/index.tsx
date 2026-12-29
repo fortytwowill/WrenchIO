@@ -9,6 +9,7 @@ const settings: ModuleDef = {
     { path: "/settings", element: <Settings /> },
     { path: "/settings/account", element: <AccountPage /> },
   ],
-  nav: [{ to: "/settings", labelKey: "settings:nav", icon: SettingsIcon, permission: PermissionEntity.SETTINGS, order: 100 }],
+  nav: [{ to: "/settings", labelKey: "settings:nav", icon: SettingsIcon, permission: PermissionEntity.SETTINGS, group: "admin",
+      order: 100 }],
 };
 export default settings;

@@ -15,6 +15,7 @@ const preventiveMaintenances: ModuleDef = {
       labelKey: "preventive-maintenances:nav",
       icon: CalendarClock,
       permission: PermissionEntity.PREVENTIVE_MAINTENANCES,
+      group: "work",
       order: 30,
     },
   ],

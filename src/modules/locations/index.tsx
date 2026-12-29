@@ -9,6 +9,7 @@ const locations: ModuleDef = {
     { path: "/locations", element: <LocationsPage /> },
     { path: "/locations/:id", element: <LocationDetail /> },
   ],
-  nav: [{ to: "/locations", labelKey: "locations:nav", icon: MapPin, permission: PermissionEntity.LOCATIONS, order: 45 }],
+  nav: [{ to: "/locations", labelKey: "locations:nav", icon: MapPin, permission: PermissionEntity.LOCATIONS, group: "assets",
+      order: 45 }],
 };
 export default locations;

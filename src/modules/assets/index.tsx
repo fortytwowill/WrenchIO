@@ -9,6 +9,7 @@ const assets: ModuleDef = {
     { path: "/assets", element: <AssetsPage /> },
     { path: "/assets/:id", element: <AssetDetail /> },
   ],
-  nav: [{ to: "/assets", labelKey: "assets:nav", icon: Package, permission: PermissionEntity.ASSETS, order: 40 }],
+  nav: [{ to: "/assets", labelKey: "assets:nav", icon: Package, permission: PermissionEntity.ASSETS, group: "assets",
+      order: 40 }],
 };
 export default assets;

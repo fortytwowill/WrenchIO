@@ -19,6 +19,7 @@ const vendors: ModuleDef = {
       labelKey: "vendors:nav",
       icon: Store,
       permission: PermissionEntity.VENDORS_AND_CUSTOMERS,
+      group: "inventory",
       order: 65,
     },
   ],

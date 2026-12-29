@@ -3,6 +3,7 @@ const en = {
   nav: {
     more: "More", menu: "Menu", signOut: "Sign out", search: "Search", account: "Account",
     signOutPending: "Some changes are not sent yet. Signing out deletes them. Sign out anyway?",
+    groups: { work: "Work", assets: "Assets", inventory: "Inventory", admin: "Admin" },
   },
   actions: {
     add: "Add", create: "Create", save: "Save", cancel: "Cancel", delete: "Delete", edit: "Edit",
@@ -51,6 +52,7 @@ const fr: typeof en = {
   nav: {
     more: "Plus", menu: "Menu", signOut: "Fermer la session", search: "Rechercher", account: "Compte",
     signOutPending: "Des modifications ne sont pas envoyées. La fermeture de session les supprimera. Continuer?",
+    groups: { work: "Travaux", assets: "Actifs", inventory: "Inventaire", admin: "Administration" },
   },
   actions: {
     add: "Ajouter", create: "Créer", save: "Enregistrer", cancel: "Annuler", delete: "Supprimer", edit: "Modifier",
@@ -100,6 +102,7 @@ const es: typeof en = {
   nav: {
     more: "Más", menu: "Menú", signOut: "Cerrar sesión", search: "Buscar", account: "Cuenta",
     signOutPending: "Hay cambios sin enviar. Al cerrar sesión se eliminan. ¿Cerrar sesión de todos modos?",
+    groups: { work: "Trabajo", assets: "Activos", inventory: "Inventario", admin: "Administración" },
   },
   actions: {
     add: "Agregar", create: "Crear", save: "Guardar", cancel: "Cancelar", delete: "Eliminar", edit: "Editar",
