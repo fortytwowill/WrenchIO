@@ -23,13 +23,20 @@ body {
   min-width: 24px;
 }
 
+/* Anchor-buttons (e.g. Report a bug footer link) are not mantine-Button-root. */
+button.mantine-Anchor-root {
+  min-height: 24px;
+}
+
 @media (pointer: coarse) {
   .mantine-Button-root,
   .mantine-ActionIcon-root,
   .mantine-CloseButton-root,
   .mantine-Burger-root,
   .mantine-Pagination-control,
-  .mantine-Input-input {
+  .mantine-Input-input,
+  .mantine-PasswordInput-innerInput,
+  button.mantine-Anchor-root {
     min-height: 44px;
     min-width: 44px;
   }
@@ -42,6 +49,14 @@ body {
   .mantine-Switch-body,
   .mantine-SegmentedControl-root .mantine-SegmentedControl-label {
     min-height: 44px;
+  }
+
+  /* Anchor-buttons (e.g. Report a bug footer link) need the same touch target. */
+  button.mantine-Anchor-root {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
   }
 
   /* These draw their text as a block, so the taller box needs it centred. */
