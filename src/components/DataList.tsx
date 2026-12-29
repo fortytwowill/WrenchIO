@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router";
 import { useSearch, type FilterField, type Page } from "../api/hooks";
 import { usePhone } from "../lib/use-phone";
 import { Empty, Failed, Loading } from "./States";
+import surfaces from "./surfaces.module.css";
 
 export type Column<T> = {
   key: string;
@@ -106,8 +107,7 @@ export function DataList<T extends { id: number }>({
       <UnstyledButton
         onClick={() => onOpen(row)}
         fw={600}
-        mih={44}
-        style={{ textAlign: "left", overflowWrap: "anywhere", display: "inline-flex", alignItems: "center" }}
+        className={surfaces.rowName}
       >
         {content}
       </UnstyledButton>
