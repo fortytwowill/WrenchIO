@@ -7,6 +7,7 @@ import { useAuth } from "../../app/auth";
 import { api } from "../../api/client";
 import { useGet, useRemove, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { LinkedWorkOrders } from "../../components/RelatedOrders";
 import { CustomFieldList } from "../../components/CustomFields";
 import { Field } from "../../components/Field";
 import { PageHeader } from "../../components/PageHeader";
@@ -24,7 +25,7 @@ export default function PurchaseOrderPage() {
   const poId = Number(id);
   const navigate = useNavigate();
   const auth = useAuth();
-  const { canEditOther } = auth;
+  const { canEditOther, canView } = auth;
   // The server answers respond only to editOtherPermissions, not to the creator.
   const canRespond = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
@@ -156,6 +157,7 @@ export default function PurchaseOrderPage() {
           </Table.Tbody>
         </Table>
       </Table.ScrollContainer>
+      {canView(PermissionEntity.WORK_ORDERS) && <LinkedWorkOrders orderId={p.id} canAdd={p.status === "PENDING" && canEditOrder(auth, p)} />}
     </Stack>
   );
 }

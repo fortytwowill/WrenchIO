@@ -91,9 +91,9 @@ linker lets a package import only what it declares.
 
 ## Database
 
-PostgreSQL 19, 137 tables, described in [BACKEND-SCHEMA.md](BACKEND-SCHEMA.md). Migrations in
+PostgreSQL 19, 138 tables, described in [BACKEND-SCHEMA.md](BACKEND-SCHEMA.md). Migrations in
 `server/drizzle/` run every time the container starts (`Dockerfile`). pg-boss keeps its queue in the same
-database, in tables it manages itself and that are not part of the 137.
+database, in tables it manages itself and that are not part of the 138.
 
 ## Login and roles
 

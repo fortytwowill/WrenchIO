@@ -1523,6 +1523,24 @@ export const workOrder = pgTable("work_order", {
 		}).onDelete("set null"),
 ]);
 
+export const purchaseOrderWorkOrder = pgTable("purchase_order_work_order", {
+	purchaseOrderId: bigint("purchase_order_id", { mode: "number" }).notNull(),
+	workOrderId: bigint("work_order_id", { mode: "number" }).notNull(),
+}, (table): PgTableExtraConfigValue[] => [
+	primaryKey({ columns: [table.purchaseOrderId, table.workOrderId], name: "pk_purchase_order_work_order" }),
+	index("idx_po_wo_work_order").using("btree", table.workOrderId.asc().nullsLast().op("int8_ops")),
+	foreignKey({
+			columns: [table.purchaseOrderId],
+			foreignColumns: [purchaseOrder.id],
+			name: "fk_po_wo_purchase_order"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.workOrderId],
+			foreignColumns: [workOrder.id],
+			name: "fk_po_wo_work_order"
+		}).onDelete("cascade"),
+]);
+
 export const vendor = pgTable("vendor", {
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('vendor_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),

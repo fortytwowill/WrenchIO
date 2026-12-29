@@ -13,9 +13,9 @@ preventive maintenance and requests; assets, locations, meters and readings; par
 and customers; files (the file itself is in object storage, the table holds its key); notifications,
 webhooks, API keys, workflows and bug reports.
 
-There are **137 tables**: 130 `pgTable` definitions in `server/db/schema.ts` and 7 in
-`server/db/auth-schema.ts`. The same 137 are in the latest migration snapshot,
-`server/drizzle/meta/0015_snapshot.json`. Tables made by pg-boss are not counted.
+There are **138 tables**: 131 `pgTable` definitions in `server/db/schema.ts` and 7 in
+`server/db/auth-schema.ts`. The same 138 are in the latest migration snapshot,
+`server/drizzle/meta/0016_snapshot.json`. Tables made by pg-boss are not counted.
 
 Names and columns are those the Java app created, so its data carries over as it is
 ([ADR 0003](../adr/0003-keep-the-existing-schema.md)).
@@ -648,6 +648,16 @@ An order to a vendor.
 | `vendor_id` | bigint | No | `vendor` |
 | `is_demo` | boolean | Yes | |
 
+#### `purchase_order_work_order`
+
+Which work orders a purchase order is linked to. Both columns are the key. A link is added or removed only while the
+order is pending.
+
+| Field | Type | Required | Note |
+| --- | --- | --- | --- |
+| `purchase_order_id` | bigint | Yes | `purchase_order`, key |
+| `work_order_id` | bigint | Yes | `work_order`, key |
+
 #### `vendor`
 
 Supplies parts or services.
@@ -783,7 +793,7 @@ An automation.
 | Planning links (10) | Assignees, customers, files and weekdays | `server/db/schema.ts` | `preventive_maintenance_assigned_to`, `preventive_maintenance_customers`, `preventive_maintenance_files`, `schedule_days_of_week`, `request_assigned_to`, `request_customers`, `request_files`, `work_order_meter_trigger_assigned_to`, `work_order_meter_trigger_customers`, `work_order_meter_trigger_files` |
 | Things (3) | Floor plans, downtime, depreciation values | `server/db/schema.ts` | `floor_plan`, `asset_downtime`, `deprecation` |
 | Asset, location and meter links (12) | People, teams, vendors, customers, files and parts | `server/db/schema.ts` | `t_asset_customer_associations`, `t_asset_file_associations`, `t_asset_part_associations`, `t_asset_team_associations`, `t_asset_user_associations`, `t_asset_vendor_associations`, `t_location_customer_associations`, `t_location_file_associations`, `t_location_team_associations`, `t_location_user_associations`, `t_location_vendor_associations`, `t_meter_user_associations` |
-| Inventory (8) | Sets, stock movements and links of parts | `server/db/schema.ts` | `multi_parts`, `part_transaction`, `t_multi_parts_part_associations`, `t_part_customer_associations`, `t_part_file_associations`, `t_part_team_associations`, `t_part_user_associations`, `t_part_vendor_associations` |
+| Inventory (9) | Sets, stock movements and links of parts, and purchase orders linked to work orders | `server/db/schema.ts` | `multi_parts`, `part_transaction`, `purchase_order_work_order`, `t_multi_parts_part_associations`, `t_part_customer_associations`, `t_part_file_associations`, `t_part_team_associations`, `t_part_user_associations`, `t_part_vendor_associations` |
 | Webhook filters (5) | Which statuses, fields and categories an endpoint wants | `server/db/schema.ts` | `webhook_endpoint_asset_statuses`, `webhook_endpoint_part_fields`, `webhook_endpoint_wo_fields`, `webhook_endpoint_work_order_categories`, `webhook_endpoint_work_order_statuses` |
 | Workflow parts (3) | Conditions and actions | `server/db/schema.ts` | `workflow_action`, `workflow_condition`, `workflow_secondary_conditions` |
 | Older link tables (2) | File links from Atlas CMMS; the current ones are `request_files` and `work_order_files` | `server/db/schema.ts` | `t_request_file_associations`, `t_work_order_file_associations` |

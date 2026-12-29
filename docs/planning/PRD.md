@@ -54,14 +54,14 @@ the navigation order. The owner has not ranked the features.
 
 | Rank | Area | Behaviour |
 | --- | --- | --- |
-| 1 | Work orders | Create, assign, prioritize, schedule; tasks and checklists with answers; timers and labour; extra costs; parts used (stock goes down); comments and files; signature; links between work orders; history; list, board, calendar and workload views; PDF report, also by e-mail |
+| 1 | Work orders | Create, assign, prioritize, schedule; tasks and checklists with answers; timers and labour; extra costs; parts used (stock goes down); comments and files; signature; links between work orders and to purchase orders; history; list, board, calendar and workload views; PDF report, also by e-mail |
 | 2 | Offline | Records already viewed stay readable; work order status changes and comments queue and send later. Everything else needs a connection |
 | 3 | Scan | Open an asset from its QR label or barcode with the camera, or by typing the code |
 | 4 | Requests | From signed-in people or a public request portal; approve (creates a work order) or reject with a reason |
 | 5 | Preventive maintenance | Daily, weekly by day, monthly and yearly schedules create each occurrence exactly once, in the company's time zone; based on the scheduled date or the last completion; advance notice; tasks |
 | 6 | Assets and locations | Trees, custom fields, barcodes, QR labels, downtime, floor plans, map. NFC lookup exists in the API only |
 | 7 | Meters | Readings; meter triggers that create work orders past a threshold |
-| 8 | Inventory | Parts, sets, categories, stock, low-stock alerts, purchase orders with approval and custom fields, vendors, customers |
+| 8 | Inventory | Parts, sets, categories, stock, low-stock alerts, purchase orders with approval, custom fields and links to work orders, vendors, customers |
 | 9 | Analytics | Work order status, completion, ageing, time and cost; asset reliability and cost; parts consumption; requests |
 | 10 | People | Users, teams, roles, invitations, weekly working hours |
 | 11 | Notifications | In the app and by e-mail, by each person's preferences and in their language |
