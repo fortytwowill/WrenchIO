@@ -35,6 +35,7 @@ button.mantine-Anchor-root {
   .mantine-Burger-root,
   .mantine-Pagination-control,
   .mantine-Input-input,
+  .mantine-NumberInput-control,
   .mantine-PasswordInput-innerInput,
   button.mantine-Anchor-root {
     min-height: 44px;
