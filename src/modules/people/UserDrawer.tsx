@@ -120,7 +120,7 @@ function UserDetails({ user, roles, onClose }: { user: Details; roles: Role[]; o
           <Select
             label={t("role")}
             required
-            allowDeselect={false}
+
             disabled={user.ownsCompany}
             data={roles.map((r) => ({ value: String(r.id), label: r.name }))}
             value={roleId}

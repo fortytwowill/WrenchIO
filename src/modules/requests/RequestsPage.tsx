@@ -61,7 +61,7 @@ export default function RequestsPage() {
         <SearchBox params={params} />
         <Select
           aria-label={t("fields.status")}
-          allowDeselect={false}
+
           w={{ base: "100%", sm: 200 }}
           data={[{ value: "", label: t("allStatuses") }, ...STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) }))]}
           value={status}

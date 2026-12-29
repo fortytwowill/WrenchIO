@@ -42,7 +42,7 @@ export default function ImportPage() {
       <PageHeader title={t("title")} back={`/${entity}`} />
       <Select
         label={t("what")}
-        allowDeselect={false}
+
         value={entity}
         data={allowed.map((e) => ({ value: e, label: t(`entities.${e}`) }))}
         onChange={(e) => e && navigate(`/imports/${e}`, { replace: true })}

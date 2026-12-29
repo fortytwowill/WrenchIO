@@ -59,3 +59,17 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+/* A record's name opens it: 44px to tap on touch, its own height with a mouse. */
+.rowName {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .rowName {
+    min-height: 44px;
+  }
+}

@@ -120,7 +120,7 @@ export default function PublicPortal() {
           {p.companyLogo && <img src={p.companyLogo} alt="" height={40} />}
           <Text c="dimmed">{p.companyName}</Text>
         </Group>
-        <Title order={1}>{p.title}</Title>
+        <Title order={1} size="h2">{p.title}</Title>
         {p.welcomeMessage && <Text style={{ whiteSpace: "pre-wrap" }}>{p.welcomeMessage}</Text>}
         {sent ? (
           <Alert color="green">{t("public.sent")}</Alert>

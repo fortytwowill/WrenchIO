@@ -58,14 +58,14 @@ export default function PMForm({ pm, template, onClose }: { pm?: PreventiveMaint
         />
         <Select
           label={t("fields.period")}
-          allowDeselect={false}
+
           data={RecurrenceType.map((r) => ({ value: r, label: t(`unit.${r}`) }))}
           value={v.recurrenceType}
           onChange={(r) => set("recurrenceType", (r ?? "MONTHLY") as PMValues["recurrenceType"])}
         />
         <Select
           label={t("fields.basedOn")}
-          allowDeselect={false}
+
           data={RecurrenceBasedOn.map((b) => ({ value: b, label: t(`basedOn.${b}`) }))}
           value={v.recurrenceBasedOn}
           onChange={(b) => set("recurrenceBasedOn", (b ?? "SCHEDULED_DATE") as PMValues["recurrenceBasedOn"])}
@@ -110,7 +110,7 @@ export default function PMForm({ pm, template, onClose }: { pm?: PreventiveMaint
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <Select
           label={t("fields.priority")}
-          allowDeselect={false}
+
           data={Priority.map((p) => ({ value: p, label: t(`common:priorities.${p}`) }))}
           value={v.priority}
           onChange={(p) => set("priority", (p ?? "NONE") as Priority)}

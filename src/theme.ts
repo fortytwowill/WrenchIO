@@ -1,5 +1,6 @@
 // Same theme as iCTRL so the family of apps looks alike.
-import { Card, Drawer, Menu, Modal, createTheme, rem } from "@mantine/core";
+import { Card, Drawer, Menu, Modal, Notification, createTheme, rem } from "@mantine/core";
+import type { CSSVariablesResolver } from "@mantine/core";
 import i18next from "i18next";
 import motionClasses from "./components/motion.module.css";
 import surfaces from "./components/surfaces.module.css";
@@ -16,10 +17,51 @@ const closeButtonProps = {
   },
 };
 
+/**
+ * Coloured words Mantine ships below 4.5:1. Each value holds 4.5:1 on white, on the
+ * grey panels and on the colour's own light tint (badges, alerts, light buttons).
+ */
+const READABLE = {
+  red: "#af2525",
+  orange: "#ab390c",
+  yellow: "#9f5200",
+  green: "#237133",
+  teal: "#077050",
+  blue: "#165a9a",
+};
+
+/**
+ * Grey text is #5c636a (6.09:1 on white, 4.67:1 worst on a tint); dark grey text
+ * is #b8b8b8 (6.85:1 on #2e2e2e). Error text in dark is #ff6b6b (4.89:1 on #2e2e2e).
+ */
+export const cssVariablesResolver: CSSVariablesResolver = () => ({
+  variables: {},
+  light: {
+    "--mantine-color-dimmed": "#5c636a",
+    "--mantine-color-placeholder": "#5c636a",
+    "--mantine-color-error": READABLE.red,
+    ...Object.fromEntries(
+      Object.entries(READABLE).flatMap(([name, hex]) => [
+        [`--mantine-color-${name}-text`, hex],
+        [`--mantine-color-${name}-light-color`, hex],
+        [`--mantine-color-${name}-outline`, hex],
+      ]),
+    ),
+  },
+  dark: {
+    "--mantine-color-dimmed": "#b8b8b8",
+    "--mantine-color-placeholder": "#969696",
+    "--mantine-color-error": "#ff6b6b",
+  },
+});
+
 export const theme = createTheme({
   primaryColor: "blue",
   // Shade 8 keeps white button text above 4.5:1 (Waycheck measured this).
   primaryShade: 8,
+  // Black text on green, orange, yellow and teal fills; white on blue and red. Mantine's 0.3 default puts white on green (3.45:1).
+  autoContrast: true,
+  luminanceThreshold: 0.2,
   respectReducedMotion: true,
   activeClassName: motionClasses.press,
   spacing: { xs: rem(8), lg: rem(24) },
@@ -29,7 +71,7 @@ export const theme = createTheme({
   components: {
     Button: { defaultProps: { radius: "md" } },
     TextInput: { defaultProps: { radius: "md" } },
-    Select: { defaultProps: { radius: "md" } },
+    Select: { defaultProps: { radius: "md", allowDeselect: false } },
     Card: Card.extend({ defaultProps: { radius: "md", withBorder: true } }),
     Modal: Modal.extend({
       defaultProps: {
@@ -40,6 +82,7 @@ export const theme = createTheme({
         props.variant === "sheet" ? { inner: surfaces.sheetInner, content: surfaces.sheetContent } : {},
     }),
     Drawer: Drawer.extend({ defaultProps: { closeButtonProps } }),
+    Notification: Notification.extend({ defaultProps: { closeButtonProps } }),
     Menu: Menu.extend({
       defaultProps: {
         position: "bottom-end",

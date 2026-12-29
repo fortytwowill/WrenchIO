@@ -8,6 +8,7 @@ import { useSearchParams } from "react-router";
 import { useSearch, type FilterField, type Page } from "../api/hooks";
 import { usePhone } from "../lib/use-phone";
 import { Empty, Failed, Loading } from "./States";
+import surfaces from "./surfaces.module.css";
 
 export type Column<T> = {
   key: string;
@@ -103,7 +104,11 @@ export function DataList<T extends { id: number }>({
   // The first column is the record's name; it carries the keyboard-focusable link.
   const open = (row: T, content: ReactNode) =>
     onOpen ? (
-      <UnstyledButton onClick={() => onOpen(row)} fw={600} style={{ textAlign: "left", overflowWrap: "anywhere" }}>
+      <UnstyledButton
+        onClick={() => onOpen(row)}
+        fw={600}
+        className={surfaces.rowName}
+      >
         {content}
       </UnstyledButton>
     ) : (

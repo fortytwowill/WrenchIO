@@ -53,7 +53,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <Select
             label={t("preferences.language")}
             required
-            allowDeselect={false}
+
             data={languageOptions()}
             value={language}
             onChange={setLanguage}
@@ -63,7 +63,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <Select
             label={t("preferences.currency")}
             required
-            allowDeselect={false}
+
             searchable
             data={currencies.map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }))}
             value={currency}
@@ -74,7 +74,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <Select
             label={t("preferences.dateFormat")}
             required
-            allowDeselect={false}
+
             data={DateFormat.map((value) => ({ value, label: t(`preferences.dateFormats.${value}`) }))}
             value={dateFormat}
             onChange={setDateFormat}
@@ -84,7 +84,7 @@ function PreferencesForm({ prefs, currencies }: { prefs: Preferences; currencies
           <Select
             label={t("preferences.timeZone")}
             required
-            allowDeselect={false}
+
             searchable
             data={Intl.supportedValuesOf("timeZone")}
             value={timeZone}

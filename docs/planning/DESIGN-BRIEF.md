@@ -36,7 +36,7 @@ The primary colour is Mantine blue, shade 8, in both themes.
 | Fields and default buttons | `#ffffff` | `#2e2e2e` |
 | Borders | `#ced4da` | `#424242` |
 | Text | `#000000` | `#c9c9c9` |
-| Secondary text | `#868e96` | `#828282` |
+| Secondary text | `#5c636a` | `#b8b8b8` |
 | Error, filled | `#e03131` | `#e03131` |
 | Error, field text | `#fa5252` | `#e03131` |
 | Success, filled | `#2f9e44` | `#2f9e44` |
@@ -114,8 +114,8 @@ Breakpoints: `xs` 36em, `sm` 48em, `md` 62em, `lg` 75em, `xl` 88em.
 - Light, system or dark is Mantine's colour scheme, kept in `localStorage`. `public/theme-init.js` applies it
   before the first paint.
 - No literal text in components. Dates, numbers and money use `src/lib/format.ts`.
-- White on the primary blue measures 5.02:1. Secondary text measures 3.32:1 in light and 4.04:1 in dark,
-  below the 4.5:1 that WCAG AA asks for normal text (calculated from the hex values above).
+- White on the primary blue measures 5.02:1. Secondary and placeholder text measure at least 4.5:1 in both
+  themes (see the Family rules and `src/theme.test.ts`).
 
 ## States
 
@@ -132,9 +132,40 @@ Every screen has loading, empty, error and confirm states. What each one shows i
 | Whole page | The mark at 64px, a title, a sentence and one or two buttons |
 | Offline | Yellow bar at the top of the page |
 
+## Family rules
+
+Shared by iCTRL, Waycheck, WrenchIO and SafeOps. A difference from a rule is listed under "Deliberate differences".
+
+1. **Primary colour.** Mantine blue 8, `#1971c2`, in light and dark. White text on it measures 5.02:1.
+2. **Text contrast.** Every text colour measures at least 4.5:1 on the surface it sits on. That includes grey secondary text, placeholders, error text and the words in coloured badges.
+3. **Spacing.** 8, 12, 16, 24, 32 px.
+4. **Corners.** 8 px.
+5. **Icons.** lucide only. No emoji.
+6. **Fonts.** Outfit for text, JetBrains Mono for codes. The app serves them itself.
+7. **Buttons.** One filled blue action per view. Other actions are outlined (`default`). A delete trigger is quiet red (light or subtle); its confirm button is filled red. Cancel sits left of confirm.
+8. **Confirmations.** A confirmation with no text field sits on the bottom edge on phones. A form never does.
+9. **Target size.** On a touch screen every control is at least 44 px and field text is 16 px. With a mouse nothing is under 24 px.
+10. **Headings.** One `h1` per page, drawn at 26 px, weight 600, plain colour. Sections are `h2` at 18 px. The gradient is for the wordmark and the 404 number only.
+11. **Phones.** A list is cards or blocks, not a table that scrolls sideways. Navigation is a bottom tab bar plus a menu.
+12. **Toasts.** Bottom right, above the tab bar. A red toast stays until closed. Green and yellow toasts close themselves.
+13. **Saved.** A form that stays on screen confirms on its own Save button: a check and "Saved" for 2 s. A dialog that closes confirms with a green toast.
+14. **Lists.** Loading shows placeholder rows. Empty shows one sentence and the first action. A failed load shows the reason and "Try again".
+15. **Status.** A badge with a colour and a word. Never colour alone.
+16. **Capitals.** Sentence case for labels, buttons and titles. Product names and glossary terms keep their capitals.
+17. **Lines.** Field edges measure at least 3:1. Other lines stay light.
+18. **Motion.** 150 to 220 ms, ease-out, only to show a change of state. Reduced motion is respected.
+19. **Disabled.** A submit button is not disabled for missing input; the form says what is missing. Applies to new forms.
+20. **Forms.** One column on phones. Two columns only on wide screens, for long forms.
+21. **Style name.** "Swiss-leaning soft minimal: strict grid, one sans, one blue accent, borders not shadows."
+22. **Choices.** Up to five options are shown side by side (segmented control or radios). Six to fifteen use a dropdown. A longer list can be searched by typing. Applies to new forms.
+
+### Not yet met
+
+- 13 Saved on the button
+- 17 Field edges at 3:1
+
 ## Open questions
 
 - Which three words does the owner want?
 - Are there reference apps outside the family?
-- Should secondary text be darkened to reach 4.5:1?
 - `BRAND_GRADIENT`, the `glass` surface and several motion classes are not used by any screen. Keep or remove?

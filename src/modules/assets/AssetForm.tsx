@@ -261,7 +261,7 @@ export function AssetFormModal({
       <Select
         label={t("fields.status")}
         required
-        allowDeselect={false}
+
         data={statusOptions}
         value={form.status}
         onChange={(v) => v && set("status", v as AssetStatus)}

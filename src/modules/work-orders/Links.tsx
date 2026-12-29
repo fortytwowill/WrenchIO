@@ -100,7 +100,7 @@ function LinkForm({ woId, onClose }: { woId: number; onClose: () => void }) {
     >
       <Select
         label={t("links.type")}
-        allowDeselect={false}
+
         data={TYPES.map((v) => ({ value: v, label: t(`links.types.${v}`) }))}
         value={type}
         onChange={(v) => v && setType(v as RelationType)}

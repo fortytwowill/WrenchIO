@@ -192,7 +192,7 @@ function ApproveDialog({
       {setsStatus ? (
         <Select
           label={t("dialogs.assetStatus")}
-          allowDeselect={false}
+
           data={statusOptions}
           value={status}
           onChange={(v) => setStatus((v ?? status) as AssetStatus)}
