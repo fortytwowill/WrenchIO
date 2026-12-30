@@ -1,5 +1,5 @@
 /** Assets: who may see them, lookups and writes (Java AssetService + AssetMapper). */
-import { and, asc, eq, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   asset,
@@ -40,9 +40,15 @@ import { assetUserIds, assetLinks, assetShow, assetShows } from "./asset-dto.ts"
 import { readableParts } from "./parts.ts";
 import { type AfterCommit, afterCommit } from "../lib/after-commit.ts";
 
+/** Sub-assets the actor may view: only these set `hasChildren`. Platform administrators see all. */
+function visibleChildAssets(): SQL | undefined {
+  if (actor().role.type !== "ROLE_CLIENT") return undefined;
+  return can("view", "ASSETS") ? visibleAssets() : sql`false`;
+}
+
 /** Assets as the actor may read them. Webhooks get `assetShow`, the same for everyone. */
 export async function assetReplies(rows: AssetRow[]) {
-  const shown = await assetShows(rows);
+  const shown = await assetShows(rows, visibleChildAssets());
   const parts = await readableParts([...new Map(shown.flatMap((a) => a.parts).map((p) => [p.id, p])).values()]);
   const byId = new Map(parts.map((p) => [p.id, p]));
   return shown.map((a) => ({ ...a, parts: a.parts.map((p) => byId.get(p.id)!) }));

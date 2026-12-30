@@ -17,8 +17,8 @@ import {
   listLocations,
   locationInput,
   locationLinks,
+  locationReplies,
   locationShow,
-  locationShows,
   locationViewable,
   patchLocation,
   visibleLocations,
@@ -52,7 +52,7 @@ const sortable = { id: location.id, name: location.name, customId: location.cust
 router.post("/locations/search", async (req, res) => {
   // A platform administrator lists every location of the company.
   const visible = actor().role.type === "ROLE_CLIENT" ? visibleLocations() : undefined;
-  res.json(await searchRows(location, fields, body(req, searchCriteria), and(inCompany(location), visible), locationShows));
+  res.json(await searchRows(location, fields, body(req, searchCriteria), and(inCompany(location), visible), locationReplies));
 });
 
 /** Roots when `id` is 0, else the children of a location the actor can reach. */
@@ -76,11 +76,11 @@ router.get("/locations/children/:id/paginated", async (req, res) => {
       .offset(at.pageNum * at.pageSize),
     db.select({ n: count() }).from(location).where(where),
   ]);
-  res.json(page(await locationShows(rows), total!.n, at));
+  res.json(page(await locationReplies(rows), total!.n, at));
 });
 
 router.get("/locations/children/:id", async (req, res) => {
-  res.json(await locationShows(await listLocations(await childrenScope(intParam(req)))));
+  res.json(await locationReplies(await listLocations(await childrenScope(intParam(req)))));
 });
 
 router.get("/locations/mini", requireClient, async (_req, res) => {

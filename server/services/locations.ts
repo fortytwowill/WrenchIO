@@ -1,5 +1,5 @@
 /** Locations: show DTOs, access rule and writes (Java LocationService + LocationMapper). */
-import { asc, eq, inArray, or, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import {
   customer,
@@ -40,8 +40,8 @@ export const locationLinks = {
   files: { table: tLocationFileAssociations, owner: "idLocation", ref: "idFile" },
 } satisfies Record<string, Link>;
 
-/** `LocationShowDTO` for many rows at once. */
-export async function locationShows(rows: LocationRow[]) {
+/** `LocationShowDTO` for many rows at once. `childFilter` limits which sub-locations set `hasChildren`. */
+export async function locationShows(rows: LocationRow[], childFilter?: SQL) {
   const ids = rows.map((r) => r.id);
   const [workerIds, teamIds, vendorIds, customerIds, fileIds, custom, children] = await Promise.all([
     linked(locationLinks.workers, ids),
@@ -54,7 +54,7 @@ export async function locationShows(rows: LocationRow[]) {
       ? db
           .selectDistinct({ id: location.parentLocationId })
           .from(location)
-          .where(inArray(location.parentLocationId, ids))
+          .where(and(inArray(location.parentLocationId, ids), childFilter))
       : [],
   ]);
   const all = (map: Map<number, number[]>) => [...map.values()].flat();
@@ -88,6 +88,16 @@ export async function locationShows(rows: LocationRow[]) {
 }
 
 export const locationShow = async (row: LocationRow) => (await locationShows([row]))[0]!;
+
+/** Sub-locations the actor may view: only these set `hasChildren`. Platform administrators see all. */
+function visibleChildLocations(): SQL | undefined {
+  if (actor().role.type !== "ROLE_CLIENT") return undefined;
+  return can("view", "LOCATIONS") ? visibleLocations() : sql`false`;
+}
+
+/** Locations as the actor may read them. */
+export const locationReplies = (rows: LocationRow[]) => locationShows(rows, visibleChildLocations());
+export const locationReply = async (row: LocationRow) => (await locationReplies([row]))[0]!;
 
 /** Workers and team members (Java `Location.getUsers`). */
 async function locationUserIds(id: number, tx: Tx | typeof db = db): Promise<number[]> {
@@ -230,7 +240,7 @@ export async function patchLocation(id: number, input: Partial<LocationInput>) {
     (await locationUserIds(id)).filter((u) => !usersBefore.includes(u)),
     row,
   );
-  return locationShow(row);
+  return locationReply(row);
 }
 
 export async function deleteLocation(id: number): Promise<void> {
