@@ -2,8 +2,7 @@
 import { baseLinks } from "./planning-base.ts";
 import { randomUUID } from "node:crypto";
 import { asc, eq, inArray, or } from "drizzle-orm";
-import pdfmake from "pdfmake";
-import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
+import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 import {
   additionalCost,
   asset,
@@ -23,6 +22,7 @@ import {
   workOrderCustomers,
 } from "../db/index.ts";
 import { t } from "../i18n/index.ts";
+import { facts, renderPdf, table } from "../lib/pdf.ts";
 import { actor } from "../lib/context.ts";
 import { addressesIn, sendMail } from "../lib/emails.ts";
 import { byIds } from "../lib/dto.ts";
@@ -43,19 +43,6 @@ import { editableWorkOrder, viewableWorkOrder, type WorkOrderRow } from "./work-
 import { workOrderHistoryEntries } from "./work-order-audit.ts";
 import { openLinks } from "./work-order-extras.ts";
 import { orderedWorkOrders, workOrderFileRows } from "./work-order-dto.ts";
-
-const fonts = `${new URL(".", import.meta.resolve("pdfmake/package.json")).pathname}fonts/Roboto`;
-pdfmake.setFonts({
-  Roboto: {
-    normal: `${fonts}/Roboto-Regular.ttf`,
-    bold: `${fonts}/Roboto-Medium.ttf`,
-    italics: `${fonts}/Roboto-Italic.ttf`,
-    bolditalics: `${fonts}/Roboto-MediumItalic.ttf`,
-  },
-});
-// Images arrive as data URLs; the renderer may read nothing but its own fonts.
-pdfmake.setUrlAccessPolicy(() => false);
-pdfmake.setLocalAccessPolicy((path: string) => path.startsWith(fonts));
 
 export interface ReportConfig {
   cost: boolean;
@@ -130,19 +117,6 @@ export async function reportDefinition(wo: WorkOrderRow, config: ReportConfig, f
   const section = (title: string, ...body: Content[]) => {
     content.push({ text: title, style: "section" }, ...body);
   };
-  const table = (header: string[], rows: TableCell[][]): Content => ({
-    table: {
-      headerRows: 1,
-      widths: header.map((_, i) => (i === 0 ? "*" : "auto")),
-      body: [header.map((text) => ({ text, bold: true })), ...rows],
-    },
-    layout: "lightHorizontalLines",
-  });
-  const facts = (pairs: [string, string | number | null | undefined][]): Content[] =>
-    pairs
-      .filter(([, value]) => value !== null && value !== undefined && value !== "")
-      .map(([name, value]) => ({ text: [{ text: `${name}: `, bold: true }, String(value)], margin: [0, 0, 0, 4] }));
-
   content.push({
     columns: [
       {
@@ -382,7 +356,7 @@ async function commentSection(
 /** The report of a work order the actor may see. */
 export async function workOrderPdf(id: number, config: ReportConfig): Promise<Buffer> {
   const wo = await viewableWorkOrder(id);
-  return pdfmake.createPdf(await reportDefinition(wo, config)).getBuffer();
+  return renderPdf(await reportDefinition(wo, config));
 }
 
 /** Stores the report and returns a download link. */
@@ -423,7 +397,7 @@ export async function sendReport(
       attachments: [
         {
           filename: `${t(me.locale, "workOrders.report_fileName")}.pdf`,
-          content: await pdfmake.createPdf(await reportDefinition(wo, config, forCustomers)).getBuffer(),
+          content: await renderPdf(await reportDefinition(wo, config, forCustomers)),
           contentType: "application/pdf",
         },
       ],

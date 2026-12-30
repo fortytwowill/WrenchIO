@@ -1,10 +1,12 @@
 import { Anchor, Button, Group, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { Check, Pencil, X } from "lucide-react";
+import { Check, Download, Pencil, X } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../../app/auth";
-import { api } from "../../api/client";
+import { api, send } from "../../api/client";
+import { saveAs } from "../../lib/download";
 import { useGet, useRemove, useWrite } from "../../api/hooks";
 import { ConfirmButton } from "../../components/ConfirmButton";
 import { LinkedWorkOrders } from "../../components/RelatedOrders";
@@ -30,6 +32,17 @@ export default function PurchaseOrderPage() {
   const canRespond = canEditOther(PermissionEntity.PURCHASE_ORDERS);
 
   const po = useGet<PORow>(`purchase-orders/${poId}`);
+  const [downloading, setDownloading] = useState(false);
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      saveAs(await (await send("GET", `purchase-orders/${poId}/pdf`)).blob(), `purchase-order-${poId}.pdf`);
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setDownloading(false);
+    }
+  };
   const remove = useRemove("purchase-orders");
   // Approving adds the lines to stock, so the parts list refreshes too.
   const respond = useWrite(
@@ -61,6 +74,9 @@ export default function PurchaseOrderPage() {
         back="/purchase-orders"
         actions={
           <>
+            <Button variant="light" loading={downloading} leftSection={<Download aria-hidden size={16} />} onClick={() => void downloadPdf()}>
+              {t("downloadPdf")}
+            </Button>
             {canEditOrder(auth, p) && (
               <Button component={Link} to={`/purchase-orders/${p.id}/edit`} leftSection={<Pencil aria-hidden size={16} />}>
                 {tc("actions.edit")}

@@ -129,6 +129,14 @@ test("an administrator fills a purchase order's custom field and sees it on the 
   await expect(page.getByText("4100")).toBeVisible();
 });
 
+test("an administrator downloads a purchase order as a PDF named after it", async ({ browser }) => {
+  const { page } = await open(browser, ADMIN);
+  const order = await post<{ id: number }>(page.request, "/purchase-orders", { name: "To print" });
+  await page.goto(`/purchase-orders/${order.id}`);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PDF" }).click()]);
+  expect(download.suggestedFilename()).toBe(`purchase-order-${order.id}.pdf`);
+});
+
 test("an administrator links a purchase order to a work order and sees it from the work order", async ({ browser }) => {
   const { page } = await open(browser, ADMIN);
   const order = await post<{ id: number }>(page.request, "/purchase-orders", { name: "For the swap" });
