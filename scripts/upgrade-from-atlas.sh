@@ -24,14 +24,14 @@ fi
 echo "1/4 Dumping the PostgreSQL 16 database (copy of the old volume)"
 # Work on a copy: starting a server on the original would modify it.
 kiri volume create "${old_db}_upgrade_copy" > /dev/null
-kiri run --rm -v "$old_db":/from:ro -v "${old_db}_upgrade_copy":/to alpine:3.23 sh -c 'cp -a /from/. /to/'
+kiri run --rm -v "$old_db":/from:ro -v "${old_db}_upgrade_copy":/to alpine:3.25 sh -c 'cp -a /from/. /to/'
 kiri run -d --name wrenchio-upgrade-pg16 -v "${old_db}_upgrade_copy":/var/lib/postgresql/data postgres:16-alpine > /dev/null
 trap 'kiri rm -f wrenchio-upgrade-pg16 > /dev/null 2>&1; kiri volume rm "${old_db}_upgrade_copy" > /dev/null 2>&1 || true' EXIT
 until kiri exec wrenchio-upgrade-pg16 pg_isready -U "$old_user" -d "$old_name" > /dev/null 2>&1; do sleep 1; done
 kiri exec wrenchio-upgrade-pg16 pg_dump -Fc -U "$old_user" "$old_name" > "$work/database.dump"
 
 echo "2/4 Copying uploaded files"
-kiri run --rm -v "$old_files":/from:ro alpine:3.23 tar -C /from --exclude=./.minio.sys -cf - . > "$work/files.tar"
+kiri run --rm -v "$old_files":/from:ro alpine:3.25 tar -C /from --exclude=./.minio.sys -cf - . > "$work/files.tar"
 
 echo "3/4 Restoring into PostgreSQL 19"
 # The copy just made is plain, whatever passphrase the backups use.

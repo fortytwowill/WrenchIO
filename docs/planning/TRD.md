@@ -72,7 +72,7 @@ Ranges are from `package.json`; container versions are from `compose.yaml` and `
 | Language | TypeScript 7.1 (`@typescript/native`), with the TypeScript 6 API as `typescript` for lint tools | iCTRL |
 | API | Express 5.3 | iCTRL |
 | Validation | zod 4.6 | iCTRL, Waycheck, SafeOps |
-| Database | PostgreSQL 19.0, Drizzle ORM 0.45, postgres.js 4.3 | iCTRL, Waycheck, SafeOps |
+| Database | PostgreSQL 19.0, Drizzle ORM 0.45, postgres.js 4.4 | iCTRL, Waycheck, SafeOps |
 | Sign-in | Better Auth 1.7 | iCTRL, Waycheck, SafeOps |
 | Jobs | pg-boss 12 | Waycheck |
 | Web | React 19, Vite 8, react-router 8 (newer than the siblings' 7), TanStack Query 5 | iCTRL |

@@ -70,14 +70,14 @@ services:
 
   # Used by scripts/backup.sh and restore.sh to read and write the file volume (MinIO has no tar).
   files-tool:
-    image: alpine:3.23
+    image: alpine:3.25
     profiles: ["tools"]
     volumes:
       - files:/data
 
   # Development mail catcher: http://localhost:8026. Set SMTP_URL=smtp://mailpit:1025 to use it.
   mailpit:
-    image: axllent/mailpit:v1.33.0
+    image: axllent/mailpit:v1.35.1
     profiles: ["dev"]
     ports:
       - "127.0.0.1:${MAILPIT_SMTP_PORT:-1026}:1025"
