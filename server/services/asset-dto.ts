@@ -1,6 +1,6 @@
 /** What assets show, and the people on them. */
 import { AssetStatus } from "../lib/enums.ts";
-import { inArray } from "drizzle-orm";
+import { and, inArray, type SQL } from "drizzle-orm";
 import {
   asset,
   assetCategory,
@@ -34,8 +34,8 @@ export const assetLinks = {
   files: { table: tAssetFileAssociations, owner: "idAsset", ref: "idFile" },
 } satisfies Record<string, Link>;
 
-/** `AssetShowDTO` for many rows at once. */
-export async function assetShows(rows: AssetRow[]) {
+/** `AssetShowDTO` for many rows at once. `childFilter` limits which sub-assets set `hasChildren`. */
+export async function assetShows(rows: AssetRow[], childFilter?: SQL) {
   const ids = rows.map((r) => r.id);
   const [assigned, teamIds, vendorIds, customerIds, partIds, fileIds, custom, children] = await Promise.all([
     linked(assetLinks.assignedTo, ids),
@@ -46,7 +46,7 @@ export async function assetShows(rows: AssetRow[]) {
     linked(assetLinks.files, ids),
     customFieldValuesByOwner("assetId", ids),
     ids.length
-      ? db.selectDistinct({ id: asset.parentAssetId }).from(asset).where(inArray(asset.parentAssetId, ids))
+      ? db.selectDistinct({ id: asset.parentAssetId }).from(asset).where(and(inArray(asset.parentAssetId, ids), childFilter))
       : [],
   ]);
   const all = (map: Map<number, number[]>) => [...map.values()].flat();

@@ -115,7 +115,7 @@ Setting `LDAP_URL` turns LDAP sign-in on. See [DEPLOYMENT.md](DEPLOYMENT.md#ldap
 | `LDAP_SYNC_ENABLED` | `false` | Scheduled synchronization. |
 | `LDAP_SYNC_CRON` | `0 0,12 * * *` | Five-field cron. |
 | `LDAP_SYNC_CREATE`, `LDAP_SYNC_UPDATE` | `true` | Add and update people. |
-| `LDAP_SYNC_DISABLE` | `false` | Disable people who left the directory, which ends their API keys, and enable them when they are back. Someone an administrator disabled stays disabled. |
+| `LDAP_SYNC_DISABLE` | `false` | Disable people who left the directory, which ends their API keys, and enable them when they are back. Someone an administrator disabled stays disabled. A directory search that returns no entries at all skips the sync and disables nobody. |
 
 ## Uploads and bug reports
 
