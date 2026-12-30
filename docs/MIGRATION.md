@@ -141,3 +141,11 @@ refused:
   may not pick, as it skips unknown ones.
 
 What is left is in [SECURITY.md](../SECURITY.md#known-limits).
+
+## Later Atlas CMMS changes
+
+Atlas CMMS kept changing after the split (reviewed up to `7c2e44bb`). Each change is rebuilt in WrenchIO's own
+code, not merged, because the two code bases no longer share a layout.
+
+- **Custom fields on purchase orders.** Taken. Known difference: Atlas checks the values of custom fields more
+  strictly on the server; WrenchIO does not, as decided for this port.

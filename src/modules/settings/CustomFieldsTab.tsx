@@ -10,8 +10,7 @@ import { Empty, Failed, Loading } from "../../components/States";
 import { CustomFieldEntityType, CustomFieldType } from "../../../server/lib/enums";
 import { notifyError } from "../../lib/notify";
 
-// Purchase requests have no form in this app.
-const ENTITIES = CustomFieldEntityType.filter((e) => e !== "PURCHASE_REQUEST");
+const ENTITIES = CustomFieldEntityType;
 type Entity = (typeof ENTITIES)[number];
 type CustomField = {
   id: number;

@@ -108,6 +108,7 @@ const es: typeof en = {
       METER: "Medidores",
       VENDOR: "Proveedores",
       CUSTOMER: "Clientes",
+      PURCHASE_REQUEST: "Órdenes de compra",
     },
     types: {
       SHORT_TEXT: "Texto corto",

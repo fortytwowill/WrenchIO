@@ -108,6 +108,7 @@ const fr: typeof en = {
       METER: "Compteurs",
       VENDOR: "Fournisseurs",
       CUSTOMER: "Clients",
+      PURCHASE_REQUEST: "Bons de commande",
     },
     types: {
       SHORT_TEXT: "Texte court",

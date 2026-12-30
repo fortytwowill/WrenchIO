@@ -61,7 +61,7 @@ the navigation order. The owner has not ranked the features.
 | 5 | Preventive maintenance | Daily, weekly by day, monthly and yearly schedules create each occurrence exactly once, in the company's time zone; based on the scheduled date or the last completion; advance notice; tasks |
 | 6 | Assets and locations | Trees, custom fields, barcodes, QR labels, downtime, floor plans, map. NFC lookup exists in the API only |
 | 7 | Meters | Readings; meter triggers that create work orders past a threshold |
-| 8 | Inventory | Parts, sets, categories, stock, low-stock alerts, purchase orders with approval, vendors, customers |
+| 8 | Inventory | Parts, sets, categories, stock, low-stock alerts, purchase orders with approval and custom fields, vendors, customers |
 | 9 | Analytics | Work order status, completion, ageing, time and cost; asset reliability and cost; parts consumption; requests |
 | 10 | People | Users, teams, roles, invitations, weekly working hours |
 | 11 | Notifications | In the app and by e-mail, by each person's preferences and in their language |

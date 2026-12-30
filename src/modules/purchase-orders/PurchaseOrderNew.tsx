@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../app/auth";
 import { api, failureText } from "../../api/client";
 import { useGet } from "../../api/hooks";
+import { CustomFieldInputs } from "../../components/CustomFields";
 import { EntitySelect } from "../../components/EntitySelect";
 import { PageHeader } from "../../components/PageHeader";
 import { Failed, Loading } from "../../components/States";
@@ -206,6 +207,8 @@ function OrderForm({ order }: { order?: PORow }) {
           value={d.additionalInfoNotes}
           onChange={(e) => set("additionalInfoNotes", e.currentTarget.value)}
         />
+
+        <CustomFieldInputs entity="PURCHASE_REQUEST" value={d.customFields} onChange={(v) => set("customFields", v)} />
 
         {canApprove && !order && (
           <Switch

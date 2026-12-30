@@ -4,6 +4,7 @@ import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { zRequiredRef } from "../lib/inputs.ts";
 import { db, partQuantity, purchaseOrder, purchaseOrderCategory, type Tx, vendor } from "../db/index.ts";
+import { customFieldValuesByOwner, type CustomFieldValueShow } from "./custom-fields.ts";
 import { createdByActor, updatedByActor } from "../lib/audit.ts";
 import { auditFields, byIds, groupBy, named, vendorMini } from "../lib/dto.ts";
 import { ApprovalStatus, enumName, type WebhookEvent } from "../lib/enums.ts";
@@ -34,17 +35,18 @@ export type StringField = (typeof strings)[number];
 
 type Line = Pick<typeof partQuantity.$inferSelect, "partId" | "quantity">;
 
-/** Names the terms and lines of an order, so an approval can say which ones it is for. */
-export function orderRevision(order: Row, lines: Line[]): string {
+/** Names the terms, custom values and lines of an order, so an approval can say which ones it is for. */
+export function orderRevision(order: Row, lines: Line[], custom: CustomFieldValueShow[]): string {
   const terms = [order.name, order.categoryId, order.vendorId, order.shippingDueDate, order.additionalInfoDate, ...strings.map((s) => order[s])];
+  const values = custom.map((v) => [v.customField.id as number, v.value]).sort((a, b) => (a[0] as number) - (b[0] as number));
   return createHash("sha256")
-    .update(JSON.stringify([terms, lines.map((l) => [l.partId, l.quantity])]))
+    .update(JSON.stringify([terms, values, lines.map((l) => [l.partId, l.quantity])]))
     .digest("base64url");
 }
 
 export async function showPurchaseOrders(rows: Row[]) {
   if (!rows.length) return [];
-  const [categories, vendors, lines] = await Promise.all([
+  const [categories, vendors, lines, custom] = await Promise.all([
     byIds(purchaseOrderCategory, rows.map((r) => r.categoryId)),
     byIds(vendor, rows.map((r) => r.vendorId)),
     db
@@ -52,6 +54,7 @@ export async function showPurchaseOrders(rows: Row[]) {
       .from(partQuantity)
       .where(inArray(partQuantity.purchaseOrderId, rows.map((r) => r.id)))
       .orderBy(partQuantity.id),
+    customFieldValuesByOwner("purchaseOrderId", rows.map((r) => r.id)),
   ]);
   const shown = await partQuantitiesShow(lines);
   const linesOf = groupBy(lines.map((line, i) => ({ line, shown: shown[i]! })), ({ line }) => line.purchaseOrderId);
@@ -66,8 +69,9 @@ export async function showPurchaseOrders(rows: Row[]) {
       ...(Object.fromEntries(strings.map((s) => [s, r[s]])) as Record<StringField, string | null>),
       additionalInfoDate: r.additionalInfoDate,
       vendor: r.vendorId ? vendorMini(vendors.get(r.vendorId)) : null,
+      customFieldValues: custom.get(r.id) ?? [],
       partQuantities: own.map((l) => l.shown),
-      revision: orderRevision(r, own.map((l) => l.line)),
+      revision: orderRevision(r, own.map((l) => l.line), custom.get(r.id) ?? []),
     };
   });
 }

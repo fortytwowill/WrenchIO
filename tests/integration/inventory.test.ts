@@ -151,6 +151,28 @@ describe.skipIf(!TEST_DATABASE_URL)("inventory", () => {
     expect(alerts()).toHaveLength(1);
   });
 
+  test("keeps custom values of a purchase order, and an approval names the values it saw", async () => {
+    const field = (await client.post<Id>("/custom-fields", { label: "Account", fieldType: "SHORT_TEXT", entityType: "PURCHASE_REQUEST" })).body.id;
+    const assetField = (await client.post<Id>("/custom-fields", { label: "Tag", fieldType: "SHORT_TEXT", entityType: "ASSET" })).body.id;
+    const order = await make("/purchase-orders", { name: "Coded", customFields: [{ id: field, value: "4100" }] });
+    const read = async () => (await client.get<{ revision: string; customFieldValues: { customField: { id: number }; value: string | null }[] }>(`/purchase-orders/${order}`)).body;
+    const values = async () => (await read()).customFieldValues.map((v) => [v.customField.id, v.value]);
+    expect(await values()).toEqual([[field, "4100"]]);
+
+    const seen = (await read()).revision;
+    expect((await client.patch(`/purchase-orders/${order}`, { customFields: [{ id: field, value: "4200" }] })).status).toBe(200);
+    expect(await values()).toEqual([[field, "4200"]]);
+    expect((await client.patch(`/purchase-orders/${order}/respond?approved=true&revision=${seen}`)).status).toBe(409);
+    expect((await read()).revision).not.toBe(seen);
+
+    expect((await client.patch(`/purchase-orders/${order}`, { customFields: [{ id: field, value: "" }] })).status).toBe(200);
+    expect((await values()).map(([id, value]) => [id, value || ""])).toEqual([[field, ""]]);
+
+    const stranger = await server.signUp("strange-orders");
+    expect((await stranger.client.post("/purchase-orders", { name: "Theirs", customFields: [{ id: field, value: "x" }] })).status).toBe(404);
+    expect((await client.post("/purchase-orders", { name: "Wrong", customFields: [{ id: assetField, value: "x" }] })).status).toBe(404);
+  });
+
   test("approves a purchase order once, however many ask", async () => {
     const a = await makePart("Valve", 1);
     const b = await makePart("Hose", 0);

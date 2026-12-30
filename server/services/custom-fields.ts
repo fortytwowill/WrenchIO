@@ -17,7 +17,8 @@ export type CustomFieldOwner =
   | "meterId"
   | "preventiveMaintenanceId"
   | "requestId"
-  | "workOrderMeterTriggerId";
+  | "workOrderMeterTriggerId"
+  | "purchaseOrderId";
 
 export interface CustomFieldValueInput {
   id?: number | null;

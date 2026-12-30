@@ -2864,6 +2864,7 @@ export const customFieldValue = pgTable("custom_field_value", {
 	preventiveMaintenanceId: bigint("preventive_maintenance_id", { mode: "number" }),
 	requestId: bigint("request_id", { mode: "number" }),
 	workOrderMeterTriggerId: bigint("work_order_meter_trigger_id", { mode: "number" }),
+	purchaseOrderId: bigint("purchase_order_id", { mode: "number" }),
 }, (table): PgTableExtraConfigValue[] => [
 	index("idx_custom_field_value_asset").using("btree", table.assetId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_customer").using("btree", table.customerId.asc().nullsLast().op("int8_ops")),
@@ -2871,6 +2872,7 @@ export const customFieldValue = pgTable("custom_field_value", {
 	index("idx_custom_field_value_meter").using("btree", table.meterId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_part").using("btree", table.partId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_preventive_maintenance").using("btree", table.preventiveMaintenanceId.asc().nullsLast().op("int8_ops")),
+	index("idx_custom_field_value_purchase_order").using("btree", table.purchaseOrderId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_request").using("btree", table.requestId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_vendor").using("btree", table.vendorId.asc().nullsLast().op("int8_ops")),
 	index("idx_custom_field_value_work_order").using("btree", table.workOrderId.asc().nullsLast().op("int8_ops")),
@@ -2889,6 +2891,11 @@ export const customFieldValue = pgTable("custom_field_value", {
 			columns: [table.assetId],
 			foreignColumns: [asset.id],
 			name: "fk_custom_field_value_asset"
+		}).onDelete("cascade"),
+	foreignKey({
+			columns: [table.purchaseOrderId],
+			foreignColumns: [purchaseOrder.id],
+			name: "fk_custom_field_value_purchase_order"
 		}).onDelete("cascade"),
 	foreignKey({
 			columns: [table.customerId],

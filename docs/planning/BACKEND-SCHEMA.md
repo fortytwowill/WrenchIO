@@ -15,7 +15,7 @@ webhooks, API keys, workflows and bug reports.
 
 There are **137 tables**: 130 `pgTable` definitions in `server/db/schema.ts` and 7 in
 `server/db/auth-schema.ts`. The same 137 are in the latest migration snapshot,
-`server/drizzle/meta/0004_snapshot.json`. Tables made by pg-boss are not counted.
+`server/drizzle/meta/0015_snapshot.json`. Tables made by pg-boss are not counted.
 
 Names and columns are those the Java app created, so its data carries over as it is
 ([ADR 0003](../adr/0003-keep-the-existing-schema.md)).
@@ -723,6 +723,7 @@ A value of a custom field, on one record.
 | `part_id` | bigint | No | `part` |
 | `meter_id` | bigint | No | `meter` |
 | `preventive_maintenance_id` | bigint | No | `preventive_maintenance` |
+| `purchase_order_id` | bigint | No | `purchase_order` |
 | `request_id` | bigint | No | `request` |
 | `work_order_meter_trigger_id` | bigint | No | `work_order_meter_trigger` |
 
