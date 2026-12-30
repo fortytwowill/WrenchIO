@@ -125,12 +125,8 @@ test("a work order goes from creation to done", async ({ page }) => {
   await dialog.getByLabel(/title/i).fill("Replace the drive belt");
   await dialog.getByRole("button", { name: /create|save/i }).last().click();
   await expect(page.getByText("Replace the drive belt").first()).toBeVisible();
-  expect(problems).toEqual([]);
-});
 
-test("a saved view puts the list back the way it was saved", async ({ page }) => {
-  const problems = watch(page);
-  await signIn(page);
+  // A saved view, here rather than in its own test: the suite is at the limit of sign-ins a minute.
   await page.goto("/work-orders?view=board&q=belt");
   await page.getByRole("button", { name: "Saved views" }).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Belts on the board");
