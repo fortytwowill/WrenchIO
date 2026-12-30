@@ -43,6 +43,10 @@ const en = {
   parts: { title: "Parts used", empty: "No parts used.", add: "Add a part", quantity: "Quantity" },
   comments: { title: "Comments", empty: "No comments yet.", placeholder: "Write a comment", send: "Send", deletedUser: "Deleted user" },
   views: { label: "View", list: "List", board: "Board", calendar: "Calendar", workload: "Workload", columns: "Columns" },
+  savedViews: {
+    open: "Saved views", title: "Saved views", empty: "No saved views yet. Set the filters, then save them here.",
+    name: "Name", rename: "Rename", confirmDelete: "Delete this saved view?", save: "Save current view",
+  },
   calendar: {
     previous: "Previous", next: "Next", today: "Today", range: "Range", month: "Month", week: "Week",
     weekOf: "Week of {{date}}", addOn: "New work order on {{date}}", pm: "Preventive maintenance",
@@ -121,6 +125,10 @@ const fr: typeof en = {
   parts: { title: "Pièces utilisées", empty: "Aucune pièce utilisée.", add: "Ajouter une pièce", quantity: "Quantité" },
   comments: { title: "Commentaires", empty: "Aucun commentaire.", placeholder: "Écrire un commentaire", send: "Envoyer", deletedUser: "Utilisateur supprimé" },
   views: { label: "Vue", list: "Liste", board: "Tableau", calendar: "Calendrier", workload: "Charge de travail", columns: "Colonnes" },
+  savedViews: {
+    open: "Vues enregistrées", title: "Vues enregistrées", empty: "Aucune vue enregistrée. Réglez les filtres, puis enregistrez-les ici.",
+    name: "Nom", rename: "Renommer", confirmDelete: "Supprimer cette vue enregistrée ?", save: "Enregistrer la vue actuelle",
+  },
   calendar: {
     previous: "Précédent", next: "Suivant", today: "Aujourd'hui", range: "Période", month: "Mois", week: "Semaine",
     weekOf: "Semaine du {{date}}", addOn: "Nouvel ordre de travail le {{date}}", pm: "Maintenance préventive",
@@ -198,6 +206,10 @@ const es: typeof en = {
   parts: { title: "Repuestos usados", empty: "No se usaron repuestos.", add: "Agregar un repuesto", quantity: "Cantidad" },
   comments: { title: "Comentarios", empty: "Aún no hay comentarios.", placeholder: "Escribe un comentario", send: "Enviar", deletedUser: "Usuario eliminado" },
   views: { label: "Vista", list: "Lista", board: "Tablero", calendar: "Calendario", workload: "Carga de trabajo", columns: "Columnas" },
+  savedViews: {
+    open: "Vistas guardadas", title: "Vistas guardadas", empty: "Aún no hay vistas guardadas. Ajusta los filtros y guárdalos aquí.",
+    name: "Nombre", rename: "Cambiar nombre", confirmDelete: "¿Eliminar esta vista guardada?", save: "Guardar vista actual",
+  },
   calendar: {
     previous: "Anterior", next: "Siguiente", today: "Hoy", range: "Periodo", month: "Mes", week: "Semana",
     weekOf: "Semana del {{date}}", addOn: "Nueva orden de trabajo el {{date}}", pm: "Mantenimiento preventivo",

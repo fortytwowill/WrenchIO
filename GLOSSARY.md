@@ -11,6 +11,7 @@ Words used in code, screens and documents. Screen words are shown in Canadian En
 | Role | A named set of permissions: what a person may create, view, edit and delete. | |
 | Requester | A role that can only file requests and follow them. | |
 | Work order | A job to do: who, what, where, on which asset, by when. | ticket, job (in code) |
+| Saved view | A person's own named copy of the work order list's filters, search, sort and display (list, board, calendar or workload). It stays in their company. | filter preset |
 | Task | One step of a work order, with a type and an answer. | |
 | Checklist | A reusable list of tasks. | procedure |
 | Preventive maintenance | A recurring work order definition with a schedule. | PM plan |

@@ -43,7 +43,7 @@ for that record type.
 
 | Route | Screen | Purpose | Who |
 | --- | --- | --- | --- |
-| `/work-orders` | Work orders | List, board, calendar and workload views; filters; new; import and export | View work orders |
+| `/work-orders` | Work orders | List, board, calendar and workload views; filters; saved views; new; import and export | View work orders |
 | `/work-orders/:id` | Work order | Details, files, tasks, time, costs, parts, links, linked purchase orders, comments, status bar | View work orders |
 | `/scan` | Scan | Open an asset from a QR code or barcode | Everyone signed in |
 | `/requests` | Requests | List and file requests | View requests |

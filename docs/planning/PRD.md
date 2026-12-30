@@ -54,7 +54,7 @@ the navigation order. The owner has not ranked the features.
 
 | Rank | Area | Behaviour |
 | --- | --- | --- |
-| 1 | Work orders | Create, assign, prioritize, schedule; tasks and checklists with answers; timers and labour; extra costs; parts used (stock goes down); comments and files; signature; links between work orders and to purchase orders; history; list, board, calendar and workload views; PDF report, also by e-mail |
+| 1 | Work orders | Create, assign, prioritize, schedule; saved list views; tasks and checklists with answers; timers and labour; extra costs; parts used (stock goes down); comments and files; signature; links between work orders and to purchase orders; history; list, board, calendar and workload views; PDF report, also by e-mail |
 | 2 | Offline | Records already viewed stay readable; work order status changes and comments queue and send later. Everything else needs a connection |
 | 3 | Scan | Open an asset from its QR label or barcode with the camera, or by typing the code |
 | 4 | Requests | From signed-in people or a public request portal; approve (creates a work order) or reject with a reason |
