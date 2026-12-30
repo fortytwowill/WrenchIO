@@ -229,9 +229,10 @@ export async function syncLdapUsers(): Promise<void> {
   const update = config.LDAP_SYNC_UPDATE;
   const disable = config.LDAP_SYNC_DISABLE;
 
-  // A directory error throws here: an empty answer must never disable everyone.
+  // A directory error throws here, and an answer with no entries stops below: neither may disable everyone.
   const filter = config.LDAP_USER_SEARCH_FILTER ? userFilter("*") : `(objectClass=${escapeFilter(OBJECT_CLASS)})`;
   const entries = await withDirectory((client) => search(client, filter));
+  if (!entries.length) return logFailure(new Error("LDAP sync skipped: no entry read from the directory"));
   const directory = new Map(entries.flatMap((entry) => {
     const name = attribute(entry, USERNAME);
     return name ? [[name, entry] as const] : [];

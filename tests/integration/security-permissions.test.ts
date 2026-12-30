@@ -195,6 +195,38 @@ describeIfDb("permissions the role matrix does not cover", () => {
     });
   });
 
+  describe("hasChildren follows what the member may see", () => {
+    const f: Record<string, any> = {};
+    const hasChildren = async (client: Client, path: string, parentId: number, childId: number) =>
+      (await made<any[]>(client, "GET", `${path}/children/${parentId}`)).find((r) => r.id === childId)!.hasChildren;
+
+    beforeAll(async () => {
+      const role = await made<any>(admin, "POST", "/roles", { name: `flags ${uid()}`, viewPermissions: ["ASSETS", "LOCATIONS"] });
+      f.member = await member(server, admin, role.id, "zzflags");
+      const mine = [ref(f.member.id)];
+      f.assetParent = (await made<any>(admin, "POST", "/assets", { name: "flag parent" })).id;
+      f.asset = (await made<any>(admin, "POST", "/assets", { name: "flag asset", parentAsset: ref(f.assetParent), assignedTo: mine })).id;
+      await made(admin, "POST", "/assets", { name: "flag hidden", parentAsset: ref(f.asset) });
+      f.locParent = (await made<any>(admin, "POST", "/locations", { name: "flag site" })).id;
+      f.loc = (await made<any>(admin, "POST", "/locations", { name: "flag hall", parentLocation: ref(f.locParent), workers: mine })).id;
+      await made(admin, "POST", "/locations", { name: "flag room", parentLocation: ref(f.loc) });
+    });
+
+    it("does not flag an asset whose only sub-asset the member cannot see, and flags it once one is theirs", async () => {
+      expect(await hasChildren(f.member.client, "/assets", f.assetParent, f.asset)).toBe(false);
+      expect(await hasChildren(admin, "/assets", f.assetParent, f.asset)).toBe(true);
+      await made(admin, "POST", "/assets", { name: "flag mine", parentAsset: ref(f.asset), assignedTo: [ref(f.member.id)] });
+      expect(await hasChildren(f.member.client, "/assets", f.assetParent, f.asset)).toBe(true);
+    });
+
+    it("does the same for locations", async () => {
+      expect(await hasChildren(f.member.client, "/locations", f.locParent, f.loc)).toBe(false);
+      expect(await hasChildren(admin, "/locations", f.locParent, f.loc)).toBe(true);
+      await made(admin, "POST", "/locations", { name: "flag my room", parentLocation: ref(f.loc), workers: [ref(f.member.id)] });
+      expect(await hasChildren(f.member.client, "/locations", f.locParent, f.loc)).toBe(true);
+    });
+  });
+
   describe("file bypass on a task", () => {
     beforeAll(async () => {
       o.bypassWo = (await made(admin, "POST", "/work-orders", { title: "bypass wo", assignedTo: [ref(o.viewOnly.id)] })).id;

@@ -206,4 +206,18 @@ describe.skipIf(!TEST_DATABASE_URL || !LDAP_URL)("directory accounts", () => {
     await sync();
     expect(await forget("early")).toHaveLength(1);
   });
+
+  it("disables nobody when the directory answers with no entries at all", async () => {
+    await add("silent");
+    expect(await signIn("silent")).toHaveProperty("id");
+    const { searchEntries } = await ldap.search(root, { scope: "one" });
+    for (const { dn: entry } of searchEntries) await ldap.del(entry);
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sync();
+    expect(logged.mock.calls.join(" ")).toContain("no entry read from the directory");
+    logged.mockRestore();
+
+    expect(await account("silent")).toMatchObject({ enabled: true });
+  });
 });
