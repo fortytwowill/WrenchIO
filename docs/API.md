@@ -408,6 +408,13 @@ Deleting a part that [has history](planning/BACKEND-SCHEMA.md#when-things-are-de
 | PATCH | `/api/purchase-orders/{id}` | signed in (client) |  | `PurchaseOrderPatchDTO` |
 | PATCH | `/api/purchase-orders/{id}/respond` | signed in (client) | approved, revision? |  |
 | DELETE | `/api/purchase-orders/{id}` | signed in (client) |  |  |
+| GET | `/api/purchase-orders/{id}/work-orders` | signed in (client) |  | `[{ id, title, canUnlink }]`: the work orders the person may view |
+| PUT | `/api/purchase-orders/{id}/work-orders/{woId}` | signed in (client) |  |  |
+| DELETE | `/api/purchase-orders/{id}/work-orders/{woId}` | signed in (client) |  |  |
+| GET | `/api/work-orders/{id}/purchase-orders` | signed in (client) |  | `[{ id, name, canUnlink }]`: the orders the person may view |
+
+A purchase order and a work order can be linked up to 100 times each, and only while the order is pending; otherwise the
+answer is 409. Both must be editable by the person, and in the same company.
 
 An order carries a `revision` that changes with its terms, custom values and lines. Send the one you decided on to
 `respond`: if the order has changed since, the answer is 409 and nothing is decided. Without it, the

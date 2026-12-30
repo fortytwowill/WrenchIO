@@ -260,6 +260,7 @@ for (const [table, ownerFk, owner, otherFk, other] of [
   ["t_asset_user_associations", "id_asset", "asset", "id_user", "own_user"],
   ["t_asset_part_associations", "id_asset", "asset", "id_part", "part"],
   ["t_asset_vendor_associations", "id_asset", "asset", "id_vendor", "vendor"],
+  ["purchase_order_work_order", "purchase_order_id", "purchase_order", "work_order_id", "work_order"],
   ["t_location_customer_associations", "id_location", "location", "id_customer", "customer"],
   ["t_location_user_associations", "id_location", "location", "id_user", "own_user"],
   ["t_location_vendor_associations", "id_location", "location", "id_vendor", "vendor"],

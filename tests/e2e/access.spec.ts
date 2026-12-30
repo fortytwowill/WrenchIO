@@ -128,3 +128,16 @@ test("an administrator fills a purchase order's custom field and sees it on the 
   await page.waitForURL(/purchase-orders\/\d+$/);
   await expect(page.getByText("4100")).toBeVisible();
 });
+
+test("an administrator links a purchase order to a work order and sees it from the work order", async ({ browser }) => {
+  const { page } = await open(browser, ADMIN);
+  const order = await post<{ id: number }>(page.request, "/purchase-orders", { name: "For the swap" });
+  const job = await post<{ id: number }>(page.request, "/work-orders", { title: "Swap job" });
+  await page.goto(`/purchase-orders/${order.id}`);
+  await page.getByRole("button", { name: "Link", exact: true }).click();
+  await choose(page, "Linked work orders", "Swap job");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Swap job", exact: true })).toBeVisible();
+  await page.goto(`/work-orders/${job.id}`);
+  await expect(page.getByRole("link", { name: "For the swap", exact: true })).toBeVisible();
+});

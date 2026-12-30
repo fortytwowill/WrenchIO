@@ -46,7 +46,7 @@ the last Java version. The repository does not say whether a production installa
 
 - **Status:** Done.
 - **What goes in:** `server/db/schema.ts`, `server/drizzle/`, `server/auth/`, `server/services/roles.ts`.
-- **What comes out:** 137 tables, sign-up, sign-in by password, single sign-on, LDAP and API key, invitations,
+- **What comes out:** 138 tables, sign-up, sign-in by password, single sign-on, LDAP and API key, invitations,
   password reset, default and custom roles, company isolation.
 - **How to test it:** Start the services and set `TEST_DATABASE_URL` as [TESTING.md](../TESTING.md#services)
   describes. Without it the integration tests are skipped.
@@ -88,7 +88,7 @@ the last Java version. The repository does not say whether a production installa
 
   ```bash
   bun run test tests/integration/planning.test.ts tests/integration/scheduler.test.ts
-  bun run test tests/integration/assets.test.ts tests/integration/inventory.test.ts
+  bun run test tests/integration/assets.test.ts tests/integration/inventory.test.ts tests/integration/purchase-order-links.test.ts
   bun run test tests/integration/data.test.ts tests/integration/files.test.ts
   bun run test tests/integration/history.test.ts
   bun run test tests/integration/notifications.test.ts tests/integration/bug-reports.test.ts

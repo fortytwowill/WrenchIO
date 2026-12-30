@@ -44,6 +44,10 @@ const en = {
   noAccess: "No access",
   source: "Source code (AGPL-3.0)",
   theme: { light: "Light", dark: "Dark", auto: "System", label: "Colour theme" },
+  related: {
+    workOrders: "Linked work orders", purchaseOrders: "Linked purchase orders", add: "Link", empty: "No links yet",
+    confirmRemove: "Remove this link?", pick: "Choose a record to link",
+  },
   language: "Language",
 };
 
@@ -94,6 +98,10 @@ const fr: typeof en = {
   noAccess: "Accès refusé",
   source: "Code source (AGPL-3.0)",
   theme: { light: "Clair", dark: "Sombre", auto: "Système", label: "Thème" },
+  related: {
+    workOrders: "Bons de travail liés", purchaseOrders: "Bons de commande liés", add: "Lier", empty: "Aucun lien",
+    confirmRemove: "Retirer ce lien ?", pick: "Choisissez un élément à lier",
+  },
   language: "Langue",
 };
 
@@ -143,6 +151,10 @@ const es: typeof en = {
   noAccess: "Sin acceso",
   source: "Código fuente (AGPL-3.0)",
   theme: { light: "Claro", dark: "Oscuro", auto: "Sistema", label: "Tema" },
+  related: {
+    workOrders: "Órdenes de trabajo vinculadas", purchaseOrders: "Órdenes de compra vinculadas", add: "Vincular",
+    empty: "Sin vínculos", confirmRemove: "¿Quitar este vínculo?", pick: "Elija un registro para vincular",
+  },
   language: "Idioma",
 };
 

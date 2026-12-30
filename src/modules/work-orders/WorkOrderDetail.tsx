@@ -21,6 +21,7 @@ import type { StatusStatus } from "../../../server/lib/enums";
 import { WorkOrderStatusBadge } from "../../components/status";
 import { notifyError } from "../../lib/notify";
 import { LinksCard } from "./Links";
+import { LinkedPurchaseOrders } from "../../components/RelatedOrders";
 import { DownloadReport, SendReport } from "./Report";
 import { TaskEditModal } from "../../components/TaskEditor";
 import { CompleteForm, useStatusChange } from "./status";
@@ -181,6 +182,7 @@ export default function WorkOrderDetail() {
       <CostsCard woId={w.id} canEdit={editable} />
       <PartsCard woId={w.id} canEdit={editable} />
       <LinksCard woId={w.id} canEdit={editable} />
+      {canView(PermissionEntity.PURCHASE_ORDERS) && <LinkedPurchaseOrders woId={w.id} canAdd={editable} />}
       <CommentsCard woId={w.id} canComment={canComment} />
 
       {editable && !w.archived && <StatusBar wo={w} phone={!!phone} />}
