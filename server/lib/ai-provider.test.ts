@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { endpointProblem } from "./ai-provider.ts";
+
+// The real config needs a whole environment, which a unit test does not have.
+vi.mock("../config.ts", () => ({ config: { AI_ALLOW_PRIVATE_ENDPOINTS: false } }));
 
 describe("AI endpoint check (private addresses not allowed)", () => {
   it("accepts public https addresses, with a query kept", () => {
