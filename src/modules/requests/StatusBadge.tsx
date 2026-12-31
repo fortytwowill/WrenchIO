@@ -4,13 +4,16 @@ import type { Request } from "./types";
 import { statusKey } from "./lib";
 
 /** Status as text and colour, never colour alone. */
-export function StatusBadge({ request }: { request: Request }) {
+export function RequestStatusBadge({ status }: { status: "PENDING" | "APPROVED" | "REJECTED" }) {
   const { t } = useTranslation("requests");
-  const key = statusKey(request);
-  const color = key === "REJECTED" ? "red" : key === "APPROVED" ? "green" : "yellow";
+  const color = status === "REJECTED" ? "red" : status === "APPROVED" ? "green" : "yellow";
   return (
     <Badge color={color} variant="light">
-      {t(`status.${key}`)}
+      {t(`status.${status}`)}
     </Badge>
   );
+}
+
+export function StatusBadge({ request }: { request: Request }) {
+  return <RequestStatusBadge status={statusKey(request)} />;
 }

@@ -14,6 +14,7 @@ const ChecklistsTab = lazy(() => import("./ChecklistsTab"));
 const Workflows = lazy(() => import("../workflows/Workflows"));
 const ApiKeysTab = lazy(() => import("./ApiKeysTab"));
 const WebhooksTab = lazy(() => import("./WebhooksTab"));
+const AiAssistantTab = lazy(() => import("./AiAssistantTab"));
 
 const TABS = {
   company: CompanyTab,
@@ -25,6 +26,7 @@ const TABS = {
   workflows: Workflows,
   apiKeys: ApiKeysTab,
   webhooks: WebhooksTab,
+  aiAssistant: AiAssistantTab,
 };
 
 /** Company settings; needs the SETTINGS permission. Everyone's own settings are at /settings/account. */

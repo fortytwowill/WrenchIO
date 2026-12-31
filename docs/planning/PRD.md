@@ -70,6 +70,11 @@ the navigation order. The owner has not ranked the features.
 | 14 | Bug reports | A link at the bottom of every page: title, description, steps, expected, actual, screenshots |
 | 15 | Languages and theme | en-CA, fr-CA, es-419; light, dark or system; both remembered on the device |
 
+- **Ask AI** (optional, per company): ask questions about work orders, requests, assets, parts, locations and
+  preventive maintenance in plain language, and get a draft to review and save. Each company brings its own
+  OpenAI-compatible provider and key; history stays in the browser tab; nothing is saved without the person's own
+  confirmation (`server/lib/ai-agent.ts`, `server/lib/ai-tools.ts`).
+
 ### Guarantees
 
 - A company never reads or changes another company's records or files. The one exception is a super

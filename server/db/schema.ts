@@ -1562,6 +1562,22 @@ export const savedWorkOrderView = pgTable("saved_work_order_view", {
 		}).onDelete("cascade"),
 ]);
 
+export const aiSetting = pgTable("ai_setting", {
+	companyId: bigint("company_id", { mode: "number" }).primaryKey(),
+	enabled: boolean().notNull().default(false),
+	endpoint: varchar({ length: 500 }).notNull().default(""),
+	model: varchar({ length: 200 }).notNull().default(""),
+	apiKey: text("api_key").notNull().default(""),
+	updatedBy: bigint("updated_by", { mode: "number" }),
+	updatedAt: timestamp("updated_at", { mode: "date" }).notNull().$defaultFn(() => new Date()),
+}, (table): PgTableExtraConfigValue[] => [
+	foreignKey({
+		columns: [table.companyId],
+		foreignColumns: [company.id],
+		name: "fk_ai_setting_company",
+	}).onDelete("cascade"),
+]);
+
 export const vendor = pgTable("vendor", {
 	id: bigint({ mode: "number" }).primaryKey().notNull().default(sql`nextval('vendor_seq')`),
 	createdAt: timestamp("created_at", { mode: 'date' }).notNull().$defaultFn(() => new Date()),

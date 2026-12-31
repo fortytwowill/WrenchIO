@@ -154,6 +154,12 @@ A key for integrations. `code` is the hash.
 | `expires_at` | timestamp | No | |
 | `revoked_at` | timestamp | No | |
 
+#### AI assistant settings (`ai_setting`)
+
+One row per company: whether the assistant is on, the provider's address and model, and the API key sealed with
+`server/lib/secret-seal.ts`. Company-scoped with row-level security (`server/db/rls.ts`). The key is never returned
+to the browser; it is cleared when the address changes without a new key.
+
 ### Company
 
 #### `company`

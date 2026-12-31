@@ -13,20 +13,30 @@ import { dayInput } from "../../lib/dates";
 import { toRequestBody, type RequestFormValues } from "./lib";
 
 /** Mount it only while open: its state starts from `request` on each mount. */
-export default function RequestForm({ request, onClose }: { request?: Request; onClose: () => void }) {
+export default function RequestForm({
+  request,
+  prefill,
+  onSaved,
+  onClose,
+}: {
+  request?: Request;
+  prefill?: Partial<Pick<RequestFormValues, "title" | "description" | "priority" | "dueDate" | "asset" | "location">>;
+  onSaved?: (saved: Request) => void;
+  onClose: () => void;
+}) {
   const { t } = useTranslation("requests");
   const save = useSave<Record<string, unknown>, Request>("requests");
   const config = useFieldConfig("request");
   const [v, setV] = useState<RequestFormValues>(() => ({
-    title: request?.title ?? "",
-    description: request?.description ?? "",
-    priority: request?.priority ?? "NONE",
-    asset: request?.asset?.id ?? null,
-    location: request?.location?.id ?? null,
+    title: request?.title ?? prefill?.title ?? "",
+    description: request?.description ?? prefill?.description ?? "",
+    priority: request?.priority ?? prefill?.priority ?? "NONE",
+    asset: request?.asset?.id ?? prefill?.asset ?? null,
+    location: request?.location?.id ?? prefill?.location ?? null,
     primaryUser: request?.primaryUser?.id ?? null,
     team: request?.team?.id ?? null,
     category: request?.category?.id ?? null,
-    dueDate: dayInput(request?.dueDate),
+    dueDate: dayInput(request?.dueDate) || prefill?.dueDate || "",
     files: request?.files ?? [],
     image: request?.image ? [request.image] : [],
     customFields: toCustomFieldInputs(request?.customFieldValues),
@@ -51,7 +61,8 @@ export default function RequestForm({ request, onClose }: { request?: Request; o
           ["dueDate", t("fields.dueDate"), v.dueDate],
         ]);
         if (missing.length) throw new Error(t("messages.missing", { fields: missing.join(", ") }));
-        await save.mutateAsync({ id: request?.id, values: body });
+        const saved = await save.mutateAsync({ id: request?.id, values: body });
+        onSaved?.(saved);
       }}
     >
       <TextInput label={t("fields.title")} required value={v.title} onChange={(e) => set("title", e.currentTarget.value)} />

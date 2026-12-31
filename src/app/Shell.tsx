@@ -1,10 +1,12 @@
-import { ActionIcon, AppShell, Box, Burger, Group, Menu, NavLink, Stack, Text } from "@mantine/core";
-import { useDisclosure, useMediaQuery, useNetwork } from "@mantine/hooks";
+import { ActionIcon, AppShell, Box, Burger, Button, Group, Menu, NavLink, Stack, Text } from "@mantine/core";
+import { useDisclosure, useHotkeys, useMediaQuery, useNetwork } from "@mantine/hooks";
 import { useMutationState } from "@tanstack/react-query";
-import { CircleUserRound, CloudOff, LogOut, Menu as MenuIcon, UserCog } from "lucide-react";
+import { CircleUserRound, CloudOff, LogOut, Menu as MenuIcon, Sparkles, UserCog } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Link, Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useCompany } from "../api/company";
+import { useGet } from "../api/hooks";
+import { AssistantChatProvider } from "../modules/ai-assistant/chat";
 import { LanguageSelect } from "../components/LanguageSelect";
 import { ThemeToggle } from "../components/ThemeToggle";
 import { Loading } from "../components/States";
@@ -86,12 +88,24 @@ function AccountMenu() {
 }
 
 export function Shell() {
+  return (
+    <AssistantChatProvider>
+      <ShellFrame />
+    </AssistantChatProvider>
+  );
+}
+
+function ShellFrame() {
   const { t } = useTranslation();
   const { canView } = useAuth();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [opened, { toggle, close }] = useDisclosure(false);
   const phone = useMediaQuery("(max-width: 61.99em)", undefined, { getInitialValueInEffect: false });
   const company = useCompany();
+  const assistant = useGet<{ enabled: boolean }>("ai-assistant");
+  const assistantOn = !!assistant.data?.enabled;
+  useHotkeys(assistantOn ? [["mod+K", () => navigate("/ai-assistant")]] : []);
   setCurrency(company.data?.companySettings.generalPreferences.currency?.code);
   // Pages format money while rendering, so nothing is drawn before the currency is known.
   if (company.isLoading) return <Loading />;
@@ -119,6 +133,29 @@ export function Shell() {
               <LanguageSelect />
               <ThemeToggle />
             </Group>
+            {assistantOn && (
+              <>
+                <Button
+                  variant="default"
+                  visibleFrom="md"
+                  leftSection={<Sparkles aria-hidden size={16} />}
+                  onClick={() => navigate("/ai-assistant")}
+                >
+                  {t("ai-assistant:title")}
+                </Button>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  size="lg"
+                  hiddenFrom="md"
+                  aria-label={t("ai-assistant:title")}
+                  title={t("ai-assistant:title")}
+                  onClick={() => navigate("/ai-assistant")}
+                >
+                  <Sparkles aria-hidden />
+                </ActionIcon>
+              </>
+            )}
             <NotificationBell />
             <AccountMenu />
           </Group>
