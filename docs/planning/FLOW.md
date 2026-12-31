@@ -128,6 +128,10 @@ What completing can require (`server/services/work-order-status.ts`):
 - **Import.** Choose a CSV file, match columns, review, import; row errors are listed. Negative part numbers and
   weekly schedules without a day are refused.
 - **Invitation.** Choose a role and addresses. The links are mailed, or shown to copy when mail is off.
+- **Ask AI.** When an administrator has turned the assistant on in Settings, the header shows "Ask AI" and ⌘K opens
+  `/ai-assistant`. Answers read the records the person may see and stream in; a draft opens the normal work order or
+  request form to review and save. Nothing is saved by the assistant. Off or not set up, `/ai-assistant` says so and
+  links to Settings.
 - **Switch company.** A super account switches from My account, Sessions. Saved offline data is cleared first.
 - **Delete an account.** From My account, Sessions. A mailed link, valid for 20 minutes, opens a page
   that asks once more. For a

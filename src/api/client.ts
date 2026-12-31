@@ -31,7 +31,7 @@ export const failureText = (error: unknown): string =>
  * Sends a request and gives the raw reply. Anything but a success throws.
  * `userId`: who it is from; the server refuses it when the session is someone else's by now.
  */
-export async function send(method: string, path: string, body?: unknown, userId?: number): Promise<Response> {
+export async function send(method: string, path: string, body?: unknown, userId?: number, signal?: AbortSignal): Promise<Response> {
   const headers: Record<string, string> = { Accept: "application/json" };
   // The server words errors and e-mails in the language the app is showing.
   if (i18next.language) headers["x-locale"] = i18next.language;
@@ -44,7 +44,9 @@ export async function send(method: string, path: string, body?: unknown, userId?
     headers,
     credentials: "same-origin",
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-  }).catch(() => {
+    signal,
+  }).catch((error: unknown) => {
+    if (signal?.aborted) throw error;
     throw unreachable();
   });
 

@@ -68,12 +68,15 @@ export type WOForm = {
   customFields: CustomFieldValueInput[];
 };
 
-export type Prefill = { asset?: number | null; location?: number | null; dueDate?: string | null };
+export type Prefill = Partial<Pick<WOForm, "title" | "description" | "priority" | "dueDate">> & {
+  asset?: number | null;
+  location?: number | null;
+};
 
 export const blankForm = (prefill?: Prefill): WOForm => ({
-  title: "",
-  description: "",
-  priority: "NONE",
+  title: prefill?.title ?? "",
+  description: prefill?.description ?? "",
+  priority: prefill?.priority ?? "NONE",
   dueDate: prefill?.dueDate ?? null,
   estimatedStartDate: null,
   estimatedDuration: 0,

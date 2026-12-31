@@ -56,6 +56,11 @@ for (const [address, prefix] of [
 /** Whether a webhook may connect here. */
 export const isPublicAddress = (address: string): boolean => !blocked.check(address, isIP(address) === 6 ? "ipv6" : "ipv4");
 
+export const pinnedLookup = (address: string, family: 4 | 6): LookupFunction => (_host, options, callback) => {
+  if (options.all) callback(null, [{ address, family }]);
+  else callback(null, address, family);
+};
+
 /** A URL that passed the check, with the address the check approved. */
 export interface WebhookTarget {
   url: URL;
@@ -98,10 +103,6 @@ export async function assertWebhookUrl(url: string | null | undefined): Promise<
  */
 export function postToTarget(target: WebhookTarget, headers: Record<string, string>, body: string, timeoutMs: number): Promise<number> {
   const { url, address, family } = target;
-  const pinned: LookupFunction = (_host, options, callback) => {
-    if (options.all) callback(null, [{ address, family }]);
-    else callback(null, address, family);
-  };
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
   const { promise, resolve, reject } = Promise.withResolvers<number>();
   const req = send(
@@ -111,7 +112,7 @@ export function postToTarget(target: WebhookTarget, headers: Record<string, stri
       path: `${url.pathname}${url.search}`,
       method: "POST",
       headers: { ...headers, "content-length": Buffer.byteLength(body) },
-      lookup: pinned,
+      lookup: pinnedLookup(address, family),
     },
     (res) => {
       res.resume();

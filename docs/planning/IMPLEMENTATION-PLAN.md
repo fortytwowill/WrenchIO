@@ -22,7 +22,7 @@ the last Java version. The repository does not say whether a production installa
 | 1. Project on a test link | Partly done |
 | 2. Database and login | Done |
 | 3. Main user path | Done |
-| 4. Remaining features | Partly done |
+| 4. Remaining features | Partly done (Ask AI assistant added: streamed, company-configured provider, drafts only) |
 | 5. Errors, security and speed | Partly done |
 | 6. Launch and roll back | Partly done |
 

@@ -207,7 +207,7 @@ const COMPANY_TABLES = [
   "api_key", "asset", "asset_downtime", "comment", "custom_sequence", "customer", "deprecation", "file", "labor",
   "location", "meter", "mobile_offline_device", "mobile_offline_preparation", "mobile_offline_receipt", "multi_parts",
   "own_user", "part", "part_quantity", "part_transaction", "preventive_maintenance", "purchase_order", "relation",
-  "request", "request_portal", "request_portal_field", "saved_work_order_view", "subscription_change_request", "task", "task_base",
+  "request", "request_portal", "request_portal_field", "saved_work_order_view", "ai_setting", "subscription_change_request", "task", "task_base",
   "task_option", "team", "vendor", "webhook_endpoint", "work_order", "work_order_meter_trigger", "workflow",
   "workflow_action", "workflow_condition",
 ];

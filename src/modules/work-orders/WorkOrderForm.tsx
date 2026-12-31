@@ -31,11 +31,13 @@ export function WorkOrderForm({
   record,
   template,
   prefill,
+  onSaved,
   onClose,
 }: {
   record?: WorkOrder;
   template?: WorkOrder;
   prefill?: Prefill;
+  onSaved?: (saved: WorkOrder) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("work-orders");
@@ -66,7 +68,11 @@ export function WorkOrderForm({
       ["files", t("fields.files"), form.files],
     ]);
     if (missing.length) throw new Error(t("form.missing", { fields: missing.join(", ") }));
-    if (!template) return save.mutateAsync({ id: record?.id, values: formBody(form) });
+    if (!template) {
+      const saved = await save.mutateAsync({ id: record?.id, values: formBody(form) });
+      onSaved?.(saved);
+      return;
+    }
     const tasks = await api.get<{ taskBase: TaskBase }[]>(`tasks/work-order/${template.id}`);
     const copy = await save.mutateAsync({
       values: { ...formBody(form), tasks: taskBodies(tasks.map((x) => draftFrom(x.taskBase))) },

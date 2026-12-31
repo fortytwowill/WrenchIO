@@ -11,12 +11,12 @@ const key = Buffer.from(hkdfSync("sha256", config.BETTER_AUTH_SECRET, "", "wrenc
 
 export const isSealed = (stored: string) => stored.startsWith(PREFIX);
 
-export function seal(plain: string): string {
+export function seal(plain: string, max = MAX_STORED): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const text = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   const stored = PREFIX + Buffer.concat([iv, cipher.getAuthTag(), text]).toString("base64url");
-  if (stored.length > MAX_STORED) throw new Error("The secret is too long to store sealed");
+  if (stored.length > max) throw new Error("The secret is too long to store sealed");
   return stored;
 }
 

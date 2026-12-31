@@ -19,6 +19,9 @@ const LIMITS = {
   /** Megabytes uploaded through one request portal, from all addresses together. */
   portalUploadTotal: [band(500, HOUR), band(2000, 24 * HOUR)],
   upload: [band(20, MINUTE), band(200, HOUR)],
+  /** Assistant turns one person asks, and turns one company asks in all (each turn is several provider calls). */
+  assistant: [band(10, MINUTE), band(100, HOUR)],
+  assistantCompany: [band(60, MINUTE), band(600, HOUR)],
   uploadBypass: [band(2, MINUTE), band(4, 24 * HOUR)],
   publicMini: [band(10, MINUTE), band(60, HOUR)],
   authenticated: [band(100, MINUTE), band(1000, HOUR)],
@@ -125,6 +128,14 @@ export async function tryInvite(companyId: number, emails: string[]): Promise<bo
 /** Reports mailed to customers, counted the same way. */
 export async function tryReport(companyId: number, emails: string[]): Promise<boolean> {
   return tryAll([...emails.map((email): [Limit, string, number] => ["reportRecipient", `${companyId}|${email.toLowerCase()}`, 1]), ["report", `${companyId}`, emails.length]]);
+}
+
+/** One assistant turn: counted for the person and for the company. */
+export async function tryAssistantTurn(userId: number, companyId: number): Promise<boolean> {
+  return tryAll([
+    ["assistant", `${userId}`, 1],
+    ["assistantCompany", `${companyId}`, 1],
+  ]);
 }
 
 /** Takes from every bucket, or from none. */

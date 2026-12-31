@@ -7,7 +7,7 @@ const PAGES = [
   "/work-orders", "/preventive-maintenances", "/requests", "/requests/portals", "/assets", "/locations",
   "/meters", "/parts", "/part-sets", "/purchase-orders", "/purchase-orders/new", "/vendors", "/customers",
   "/people", "/categories", "/analytics", "/files", "/imports", "/scan", "/notifications", "/settings",
-  "/settings/account",
+  "/settings/account", "/ai-assistant", "/settings?tab=aiAssistant",
 ];
 
 /** One record of each kind, so detail pages render with data. Filled by the first test. */

@@ -27,3 +27,4 @@ Words used in code, screens and documents. Screen words are shown in Canadian En
 | Customer | Somebody the company does work for. | client |
 | Custom field | A field a company adds to a record type. | |
 | Workflow | An automation: when something happens and conditions hold, do an action. | |
+| Assistant | The company's AI chat ("Ask AI"): answers from records the person may see and prepares drafts they review. | AI assistant (in code: `ai-assistant`) |

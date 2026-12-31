@@ -84,6 +84,7 @@ const schema = z.object({
 
   /** Limits per signed-in person or API key, and per address before sign-in. */
   RATE_LIMIT_ENABLED: flag(true),
+  AI_ALLOW_PRIVATE_ENDPOINTS: flag(),
   SENTRY_DSN: optional,
   APP_VERSION: z.string().default("dev"),
 });
